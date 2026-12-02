@@ -1,0 +1,116 @@
+# API de contrôle
+
+`pgated` expose une API HTTP (port 8080 par défaut) à côté du port PostgreSQL.
+La CLI s'en sert pour échanger un token Keycloak contre un certificat client
+de courte durée.
+
+| Route | Authentification | Rôle |
+|---|---|---|
+| `POST /api/v1/certs` | `Authorization: Bearer <access token>` | Signe un CSR pour l'identité du token. |
+| `GET /api/v1/ca` | aucune | Certificats des CA utilisateurs acceptées (PEM). |
+| `GET /api/v1/info` | aucune | Nom et version du service. |
+| `GET /health`, `GET /metrics` | aucune | Sonde et métriques Prometheus. |
+
+## Validation du token
+
+Le token d'accès est vérifié à chaque requête, hors ligne, avec les clés
+publiques du realm (JWKS chargé au démarrage puis mis en cache) :
+
+- signature, expiration (tolérance `leeway_secs`) ;
+- `iss` = `pgate.auth.issuer` ;
+- `aud` contient `pgate.auth.audience` (`pgate-api`).
+
+Un token absent, mal formé, expiré, signé par une autre clé ou émis pour un
+autre service reçoit `401`.
+
+L'identité portée par le certificat vient **uniquement** du token :
+
+| Champ | Source dans le token |
+|---|---|
+| `sub` | `sub` |
+| `username` | `preferred_username` (à défaut `sub`) |
+| `groups` | claim `groups` |
+| `admin` | rôle `pgate-admin` dans `resource_access.pgate-api.roles` |
+
+Les rôles de realm ou d'un autre client ne donnent pas le droit admin.
+
+## `POST /api/v1/certs`
+
+```json
+{ "csr": "-----BEGIN CERTIFICATE REQUEST-----\n…", "ttl_secs": 3600 }
+```
+
+- `csr` : PKCS#10 en PEM. Seule sa clé publique est reprise (voir
+  [`certificates.md`](certificates.md)) ; la clé privée ne quitte jamais le
+  poste de l'utilisateur.
+- `ttl_secs` (optionnel) : durée demandée. Elle est plafonnée par
+  `pgate.ca.cert_ttl_secs` ; absente, c'est ce plafond qui s'applique.
+
+Réponse `200` :
+
+```json
+{
+  "certificate": "-----BEGIN CERTIFICATE-----\n…",
+  "ca_chain": "-----BEGIN CERTIFICATE-----\n…",
+  "serial": "5f0c…",
+  "not_after": 1796212800
+}
+```
+
+`not_after` est en secondes Unix.
+
+| Code | Cas |
+|---|---|
+| `400` | CSR illisible, signature de CSR invalide, type de clé refusé, `ttl_secs` = 0 |
+| `401` | token absent ou invalide |
+| `403` | identité verrouillée, ou identité trop volumineuse (plus de 128 groupes) |
+| `429` | trop d'émissions pour cette identité ; en-tête `Retry-After` |
+
+### Limite de débit
+
+`pgate.api.cert_rate_limit` : `max` émissions par fenêtre de `window_secs`
+secondes et par `sub` (10 par minute par défaut ; `max: 0` désactive). Le
+compteur est en mémoire, donc propre à chaque instance de `pgated`.
+
+### Journal d'audit
+
+Chaque émission et chaque refus produit une ligne de log sur la cible
+`pgate::audit` (`event` = `cert_issued` ou `cert_refused`) avec `sub`,
+`username`, `serial`, `not_after` et `client_ip`. Ni le token ni le CSR ne sont
+journalisés.
+
+`client_ip` est l'adresse du pair TCP. Derrière un reverse proxy de confiance,
+`pgate.api.trust_forwarded_for: true` fait lire `X-Forwarded-For` ; ne pas
+l'activer si `pgated` est joignable directement, l'en-tête serait falsifiable.
+
+## Configuration
+
+| Clé (`pgate.…`) | Variable | Défaut | |
+|---|---|---|---|
+| `auth.issuer` | `PGATE_AUTH_ISSUER` | `http://localhost:8081/realms/pgate` | URL du realm ; doit égaler `iss`. |
+| `auth.jwks_url` | `PGATE_AUTH_JWKS_URL` | `<issuer>/protocol/openid-connect/certs` | À surcharger si `pgated` joint Keycloak par une autre adresse. |
+| `auth.audience` | — | `pgate-api` | Audience exigée, et client qui porte le rôle admin. |
+| `auth.admin_role` | — | `pgate-admin` | |
+| `auth.leeway_secs` | — | `30` | Tolérance d'horloge. |
+| `auth.allow_insecure_jwks_url` | — | `false` | `true` dans le fichier de dev (Keycloak en HTTP). **Jamais en production.** |
+| `api.trust_forwarded_for` | — | `false` | |
+| `api.cert_rate_limit.max` / `.window_secs` | — | `10` / `60` | |
+| `ca.cert`, `ca.key` | `PGATE_CA_CERT`, `PGATE_CA_KEY` | `../../dev/certs/user-ca.{crt,key}` | CA qui signe ; `pgated` refuse de démarrer sans elle. |
+
+Le verrouillage d'identité est pour l'instant un registre en mémoire sans
+commande d'administration ; il sera branché sur la base d'état avec la
+révocation (#1586).
+
+## Essayer à la main
+
+```sh
+token=$(dev/keycloak/token.sh alice | jq -r .access_token)
+openssl ecparam -name prime256v1 -genkey -noout -out /tmp/alice.key
+openssl req -new -key /tmp/alice.key -subj "/CN=ignored" -out /tmp/alice.csr
+jq -n --rawfile csr /tmp/alice.csr '{csr: $csr}' \
+  | curl -sS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+      --data @- http://localhost:8080/api/v1/certs | jq .
+```
+
+Le test `cargo test -p pgate-proxy --test keycloak -- --ignored` rejoue ce
+parcours contre le Keycloak de `docker compose`.

@@ -22,6 +22,8 @@ pub struct RootConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct PgateSettings {
     pub listener: ListenerSettings,
+    pub auth: AuthSettings,
+    pub api: ApiSettings,
     pub ca: CaSettings,
     /// Target databases, keyed by the name users type (`pgate db connect <name>`).
     pub databases: BTreeMap<String, DatabaseSettings>,
@@ -69,6 +71,78 @@ impl ListenerSettings {
     }
 }
 
+/// Validation of the Keycloak access tokens presented to the control API.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct AuthSettings {
+    /// Expected `iss`: the realm URL, exactly as Keycloak advertises it.
+    pub issuer: String,
+    /// JWKS endpoint; defaults to `<issuer>/protocol/openid-connect/certs`.
+    pub jwks_url: Option<String>,
+    /// Expected `aud`. Also the client whose roles carry [`Self::admin_role`].
+    pub audience: String,
+    /// Client role (on the `audience` client) that makes a user a pgate admin.
+    pub admin_role: String,
+    /// Clock skew tolerated on `exp` / `nbf`.
+    pub leeway_secs: u64,
+    /// Accept an `http://` JWKS URL. Local development only: on plain HTTP a
+    /// network attacker can substitute the signing keys.
+    pub allow_insecure_jwks_url: bool,
+}
+
+impl Default for AuthSettings {
+    fn default() -> Self {
+        Self {
+            issuer: String::new(),
+            jwks_url: None,
+            audience: "pgate-api".into(),
+            admin_role: "pgate-admin".into(),
+            leeway_secs: 30,
+            allow_insecure_jwks_url: false,
+        }
+    }
+}
+
+impl AuthSettings {
+    pub fn jwks_url(&self) -> String {
+        match self.jwks_url.as_deref() {
+            Some(url) if !url.is_empty() => url.to_owned(),
+            _ => format!(
+                "{}/protocol/openid-connect/certs",
+                self.issuer.trim_end_matches('/')
+            ),
+        }
+    }
+}
+
+/// The HTTP control API.
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct ApiSettings {
+    /// Log the leftmost `X-Forwarded-For` address as the client address.
+    /// Enable only behind a reverse proxy that overwrites the header.
+    pub trust_forwarded_for: bool,
+    pub cert_rate_limit: RateLimitSettings,
+}
+
+/// Certificates one identity may request: `max` per `window_secs`.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct RateLimitSettings {
+    /// 0 disables the limit.
+    pub max: u64,
+    pub window_secs: u64,
+}
+
+impl Default for RateLimitSettings {
+    fn default() -> Self {
+        Self {
+            max: 10,
+            window_secs: 60,
+        }
+    }
+}
+
 /// The internal CA that signs user certificates.
 #[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
@@ -81,7 +155,8 @@ pub struct CaSettings {
     /// still accepted. The signing CA is always trusted; list the previous
     /// CA here while rotating.
     pub trusted: Vec<String>,
-    /// Lifetime of an issued user certificate.
+    /// Lifetime of an issued user certificate; also the most a client may
+    /// ask for.
     pub cert_ttl_secs: u64,
 }
 

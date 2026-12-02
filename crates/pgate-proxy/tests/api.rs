@@ -1,16 +1,18 @@
 //! Boots the real `PgatedApp` in-process (no port bound) and checks the
 //! control API skeleton and the typed configuration schema.
 
+mod common;
+
 use pgate_proxy::PgatedApp;
 use pgate_proxy::config::{PgateSettings, UpstreamTls};
 use r2e_test::TestApp;
 
-#[r2e::test(app = PgatedApp)]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()))]
 async fn health_is_up(app: TestApp) {
     app.get("/health").send().await.assert_ok();
 }
 
-#[r2e::test(app = PgatedApp)]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()))]
 async fn info_describes_the_proxy(app: TestApp) {
     let response = app.get("/api/v1/info").send().await;
     response
@@ -21,12 +23,12 @@ async fn info_describes_the_proxy(app: TestApp) {
     assert!(response.json::<serde_json::Value>()["pg_listen"].is_null());
 }
 
-#[r2e::test(app = PgatedApp)]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()))]
 async fn metrics_are_exposed(app: TestApp) {
     app.get("/metrics").send().await.assert_ok();
 }
 
-#[r2e::test(app = PgatedApp)]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()))]
 async fn dev_configuration_matches_the_schema(app: TestApp, #[inject] settings: PgateSettings) {
     let _ = app;
     assert_eq!(settings.listener.max_sessions, 512);
@@ -47,7 +49,7 @@ async fn dev_configuration_matches_the_schema(app: TestApp, #[inject] settings: 
     assert_eq!(writers.roles, ["demo_ro", "demo_rw"]);
 }
 
-#[r2e::test(app = PgatedApp)]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()))]
 async fn secrets_are_redacted_in_debug_output(app: TestApp, #[inject] settings: PgateSettings) {
     let _ = app;
     let dump = format!("{settings:?}");

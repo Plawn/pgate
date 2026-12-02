@@ -5,7 +5,7 @@ manière de Teleport. L'utilisateur se connecte avec `pgate login`, reçoit un
 certificat valable quelques heures, puis atteint ses bases à travers `pgated`,
 qui applique une politique *groupes Keycloak → (base, rôle PostgreSQL)*.
 
-> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`). `pgated` démarre, expose l'API de contrôle et
+> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (#1580, voir [`docs/api.md`](docs/api.md)). `pgated` démarre, signe des certificats et
 > ouvre le port PostgreSQL, mais ferme encore chaque connexion ; les commandes
 > de la CLI sont déclarées et répondent « not implemented yet ».
 
@@ -30,12 +30,14 @@ OpenSSL.
 docker compose up -d      # Keycloak, base cible (TLS), base d'état
 
 cd crates/pgate-proxy     # application.yaml est lu depuis le répertoire courant
+# une fois : CA des certificats utilisateurs
+cargo run -- ca init --cert ../../dev/certs/user-ca.crt --key ../../dev/certs/user-ca.key
 cargo run                 # pgated
 ```
 
 | Service | Adresse | Identifiants de dev |
 |---|---|---|
-| API de contrôle `pgated` | http://localhost:8080 (`/api/v1/info`, `/health`, `/metrics`) | — |
+| API de contrôle `pgated` | http://localhost:8080 (`/api/v1/certs`, `/api/v1/ca`, `/api/v1/info`, `/health`, `/metrics`) | — |
 | Port PostgreSQL `pgated` | `localhost:6432` | — |
 | Keycloak | http://localhost:8081 | `admin` / `admin` |
 | Base cible `demo` (TLS obligatoire) | `localhost:5441` | `demo_ro` / `demo_ro`, `demo_rw` / `demo_rw` |
@@ -55,6 +57,8 @@ valeurs sensibles ou propres à un environnement se surchargent par variable :
 | `PGATE_STORE_URL` | base d'état locale | URL de la base d'état |
 | `PGATE_DEMO_HOST`, `PGATE_DEMO_TLS_CA` | `localhost`, `../../dev/certs/target-ca.crt` | base cible de démo |
 | `PGATE_DEMO_RO_PASSWORD`, `PGATE_DEMO_RW_PASSWORD` | `demo_ro`, `demo_rw` | mots de passe des rôles partagés |
+| `PGATE_CA_CERT`, `PGATE_CA_KEY` | `../../dev/certs/user-ca.{crt,key}` | CA des certificats utilisateurs |
+| `PGATE_AUTH_ISSUER`, `PGATE_AUTH_JWKS_URL` | realm `pgate` local | realm Keycloak et son JWKS ([`docs/api.md`](docs/api.md)) |
 | `PGATE_LOG_FORMAT` | `pretty` | `json` en production |
 
 ## Développement
@@ -65,6 +69,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-`cargo test` n'a pas besoin de la stack Docker. La CI
+`cargo test` n'a pas besoin de la stack Docker ; seul
+`cargo test -p pgate-proxy --test keycloak -- --ignored` s'appuie dessus. La CI
 (`.gitea/workflows/ci.yml`) rejoue ces trois commandes et construit les deux
 binaires en release.

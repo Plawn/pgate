@@ -3,6 +3,7 @@
 //! This crate stays free of any runtime or framework dependency: it is linked
 //! into the CLI, which must not pull r2e.
 
+pub mod api;
 pub mod error;
 pub mod identity;
 

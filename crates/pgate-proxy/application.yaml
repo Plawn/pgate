@@ -17,10 +17,29 @@ pgate:
     handshake_timeout_secs: 10
     shutdown_timeout_secs: 5
 
+  auth:
+    # The Keycloak realm; see docs/keycloak.md.
+    issuer: ${PGATE_AUTH_ISSUER:http://localhost:8081/realms/pgate}
+    # Empty: <issuer>/protocol/openid-connect/certs.
+    jwks_url: ${PGATE_AUTH_JWKS_URL:}
+    audience: pgate-api
+    admin_role: pgate-admin
+    leeway_secs: 30
+    # Development only (Keycloak on plain HTTP). Production: false.
+    allow_insecure_jwks_url: true
+
+  api:
+    # true only behind a reverse proxy that overwrites X-Forwarded-For.
+    trust_forwarded_for: false
+    # Certificates one identity may request: `max` per window (0 = no limit).
+    cert_rate_limit:
+      max: 10
+      window_secs: 60
+
   ca:
     # Created with `pgated ca init --cert … --key …`; see docs/certificates.md.
-    # cert: /etc/pgate/user-ca.crt
-    # key: /run/secrets/pgate-user-ca.key
+    cert: ${PGATE_CA_CERT:../../dev/certs/user-ca.crt}
+    key: ${PGATE_CA_KEY:../../dev/certs/user-ca.key}
     # trusted: [/etc/pgate/user-ca-previous.crt]   # during a CA rotation
     cert_ttl_secs: 28800 # 8 h
 

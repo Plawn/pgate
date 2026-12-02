@@ -1,0 +1,125 @@
+use std::net::IpAddr;
+use std::time::{Duration, UNIX_EPOCH};
+
+use pgate_ca::CaError;
+use pgate_common::api::{CaResponse, CertRequest, CertResponse};
+use r2e::prelude::*;
+
+use crate::ca::UserCa;
+use crate::config::PgateSettings;
+use crate::locks::Locks;
+use crate::rate_limit::CertRateLimit;
+use crate::security::PgateIdentity;
+
+/// Certificate issuance. Every route needs a valid Keycloak access token,
+/// except the ones marked `#[anonymous]`.
+#[controller(path = "/api/v1")]
+pub struct CertsController {
+    #[inject(identity)]
+    user: PgateIdentity,
+    #[inject]
+    ca: UserCa,
+    #[inject]
+    locks: Locks,
+    #[inject]
+    settings: PgateSettings,
+}
+
+#[routes]
+impl CertsController {
+    /// Signs the caller's CSR into a short-lived certificate carrying the
+    /// identity found in the token.
+    #[post("/certs")]
+    #[guard(CertRateLimit::spec())]
+    async fn issue(
+        &self,
+        peer: PeerAddr,
+        headers: HeaderMap,
+        Json(request): Json<CertRequest>,
+    ) -> Result<Json<CertResponse>, HttpError> {
+        let identity = self.user.identity();
+        let client_ip = client_ip(self.settings.api.trust_forwarded_for, &headers, peer)
+            .map(|ip| ip.to_string())
+            .unwrap_or_else(|| "unknown".into());
+
+        if self.locks.is_locked(&identity.sub) {
+            tracing::warn!(
+                target: "pgate::audit",
+                event = "cert_refused",
+                reason = "locked",
+                sub = %identity.sub,
+                username = %identity.username,
+                client_ip = %client_ip,
+                "certificate refused: identity is locked"
+            );
+            return Err(HttpError::forbidden("this identity is locked"));
+        }
+
+        // The server decides the lifetime: a client may only ask for less.
+        let max_ttl = self.ca.cert_ttl();
+        let ttl = match request.ttl_secs {
+            None => max_ttl,
+            Some(0) => return Err(HttpError::bad_request("ttl_secs must be greater than 0")),
+            Some(secs) => Duration::from_secs(secs).min(max_ttl),
+        };
+
+        let issued = self
+            .ca
+            .authority()
+            .sign_csr(&request.csr, identity, ttl)
+            .map_err(|error| match error {
+                CaError::InvalidCsr(_) | CaError::InvalidRequest(_) => {
+                    HttpError::bad_request(error.to_string())
+                }
+                // The token is valid but cannot be carried by a certificate
+                // (too many groups, oversized subject).
+                CaError::IdentityTooLarge(_) => HttpError::forbidden(error.to_string()),
+                other => {
+                    tracing::error!(error = %other, "certificate signing failed");
+                    HttpError::internal("certificate signing failed")
+                }
+            })?;
+
+        let not_after = issued
+            .not_after
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or_default();
+        tracing::info!(
+            target: "pgate::audit",
+            event = "cert_issued",
+            sub = %identity.sub,
+            username = %identity.username,
+            serial = %issued.serial,
+            not_after,
+            client_ip = %client_ip,
+            "certificate issued"
+        );
+
+        Ok(Json(CertResponse {
+            certificate: issued.pem,
+            ca_chain: self.ca.chain_pem().to_owned(),
+            serial: issued.serial,
+            not_after,
+        }))
+    }
+
+    /// The CA certificates, public by nature: no token needed.
+    #[get("/ca")]
+    #[anonymous]
+    async fn ca(&self) -> Json<CaResponse> {
+        Json(CaResponse {
+            ca_chain: self.ca.chain_pem().to_owned(),
+        })
+    }
+}
+
+/// The address to log. `X-Forwarded-For` is believed only when the operator
+/// says a reverse proxy overwrites it.
+fn client_ip(trust_forwarded_for: bool, headers: &HeaderMap, peer: PeerAddr) -> Option<IpAddr> {
+    let forwarded = trust_forwarded_for
+        .then(|| headers.get("x-forwarded-for")?.to_str().ok())
+        .flatten()
+        .and_then(|value| r2e::parse_forwarded_ip(value.split(',').next()?));
+    forwarded.or(peer.0.map(|addr| addr.ip()))
+}

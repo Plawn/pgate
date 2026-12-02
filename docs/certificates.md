@@ -33,6 +33,9 @@ Configuration (`application.yaml`, section `pgate.ca`) :
 | `trusted`       | Chemins d'autres certificats de CA encore acceptés en vérification.  |
 | `cert_ttl_secs` | Durée de vie d'un certificat utilisateur (28800 = 8 h par défaut).   |
 
+`cert` et `key` se surchargent par `PGATE_CA_CERT` / `PGATE_CA_KEY`. L'émission
+elle-même passe par l'API de contrôle : voir [`api.md`](api.md).
+
 ## Format d'un certificat utilisateur
 
 | Champ                   | Valeur                                                        |

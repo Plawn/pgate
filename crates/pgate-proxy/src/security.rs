@@ -1,0 +1,94 @@
+//! Who is calling the control API: a Keycloak access token, validated by r2e
+//! against the realm's JWKS (signature, `iss`, `aud`, `exp`, `nbf`), turned
+//! into a [`pgate_common::Identity`].
+//!
+//! The identity comes from the token and from nothing else: no handler reads
+//! a user name or a group from the request.
+
+use std::sync::Arc;
+
+use pgate_common::Identity;
+use r2e::prelude::*;
+use r2e::r2e_security::openid::extract_string_array;
+use r2e::r2e_security::{
+    FromValidatedJwtClaims, JwksCache, JwtClaimsValidator, RoleBasedIdentity, SecurityConfig,
+    impl_claims_identity_extractor,
+};
+use serde::Serialize;
+
+use crate::config::PgateSettings;
+
+/// The authenticated caller. `Serialize` only: never built from a body.
+#[derive(Clone, Debug, Serialize)]
+pub struct PgateIdentity {
+    identity: Identity,
+    roles: Vec<String>,
+}
+
+impl PgateIdentity {
+    pub fn identity(&self) -> &Identity {
+        &self.identity
+    }
+}
+
+impl r2e::Identity for PgateIdentity {
+    fn sub(&self) -> &str {
+        &self.identity.sub
+    }
+}
+
+impl RoleBasedIdentity for PgateIdentity {
+    fn roles(&self) -> &[String] {
+        &self.roles
+    }
+}
+
+impl<S: BeanLookup + Send + Sync> FromValidatedJwtClaims<S> for PgateIdentity {
+    async fn from_jwt_claims(claims: StandardClaims, state: &S) -> Result<Self, HttpError> {
+        let settings = state
+            .bean_ref::<PgateSettings>()
+            .ok_or_else(|| HttpError::internal("configuration unavailable"))?;
+        let auth = &settings.auth;
+
+        // Roles of our own client only: a role granted on another client or
+        // on the realm gives nothing here.
+        let roles = claims.client_roles(&auth.audience).to_vec();
+        let is_admin = roles.contains(&auth.admin_role);
+        let groups = claims
+            .get("groups")
+            .map(|value| extract_string_array(value, &[]))
+            .unwrap_or_default();
+        let username = claims
+            .preferred_username
+            .clone()
+            .unwrap_or_else(|| claims.sub.clone());
+
+        Ok(Self {
+            identity: Identity::new(claims.sub, username, groups).with_admin(is_admin),
+            roles,
+        })
+    }
+}
+
+impl_claims_identity_extractor!(PgateIdentity);
+
+/// Builds the token validator from `pgate.auth`. Fetches the JWKS once at
+/// boot: a wrong issuer URL stops `pgated` instead of failing every request.
+#[producer]
+pub async fn create_jwt_validator(
+    settings: PgateSettings,
+) -> Result<Arc<JwtClaimsValidator>, BootError> {
+    let auth = &settings.auth;
+    if auth.issuer.is_empty() {
+        return Err("pgate.auth.issuer is not set (the Keycloak realm URL)".into());
+    }
+    let mut config =
+        SecurityConfig::new(auth.jwks_url(), &auth.issuer, &auth.audience).with_leeway(auth.leeway_secs);
+    if auth.allow_insecure_jwks_url {
+        config = config.allow_insecure_jwks_url();
+    }
+    let jwks = JwksCache::new(config.clone())
+        .await
+        .map_err(|e| format!("cannot load the JWKS from {}: {e}", auth.jwks_url()))?;
+    Ok(Arc::new(JwtClaimsValidator::new(Arc::new(jwks), config)))
+}

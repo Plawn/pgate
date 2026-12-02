@@ -7,12 +7,17 @@ use r2e::prelude::*;
 use r2e::r2e_executor::Executor;
 use r2e::r2e_prometheus::Prometheus;
 
+pub mod ca;
 pub mod config;
 pub mod controllers;
 pub mod env;
+pub mod locks;
 pub mod pg;
+pub mod rate_limit;
+pub mod security;
 
 use config::RootConfig;
+use controllers::certs::CertsController;
 use controllers::info::InfoController;
 use env::{AppEnv, setup_env};
 use pg::listener::PgListener;
@@ -32,6 +37,10 @@ impl App for PgatedApp {
             // Picked up by r2e at `prepare()`: lets the PG listener trigger a
             // graceful shutdown when its port cannot be bound.
             .provide(StopHandle::new())
+            .provide(locks::Locks::default())
+            .register::<security::CreateJwtValidator>()
+            .register::<ca::LoadUserCa>()
+            .register::<rate_limit::CreateCertRateLimiter>()
             .plugin(Health)
             .plugin(HttpTrace::new())
             .plugin(
@@ -48,6 +57,7 @@ impl App for PgatedApp {
             .plugin(PgListener)
             .try_build_state()
             .await?
-            .register_controller::<InfoController>())
+            .register_controller::<InfoController>()
+            .register_controller::<CertsController>())
     }
 }

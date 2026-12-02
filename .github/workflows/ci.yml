@@ -1,4 +1,4 @@
-# CI — Gitea Actions (the syntax is GitHub Actions compatible).
+# CI — GitHub Actions, on the systems pgate supports: Linux and macOS.
 # The toolchain comes from rust-toolchain.toml; the lockfile is authoritative.
 name: ci
 
@@ -13,7 +13,12 @@ env:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 

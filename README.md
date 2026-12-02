@@ -82,5 +82,6 @@ cargo test --workspace
 `cargo test` n'a pas besoin de la stack Docker ; seuls
 `cargo test -p pgate-proxy --test keycloak --test postgres -- --ignored`
 s'appuient dessus (le second demande aussi `psql`). La CI
-(`.gitea/workflows/ci.yml`) rejoue ces trois commandes et construit les deux
-binaires en release.
+(`.github/workflows/ci.yml`, sous Linux et macOS) rejoue ces trois commandes
+et construit les deux binaires en release. Ce qui est connu et remis à plus
+tard est dans [`TECH_DEBT.md`](TECH_DEBT.md).

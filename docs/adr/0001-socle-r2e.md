@@ -90,5 +90,5 @@ se lance depuis `crates/pgate-proxy/` en développement.
 - **Dev-reload** : le hook est enregistré « à chaque cycle » pour reprendre le
   socket, mais le pool de sessions est fermé en fin de cycle. À revoir si
   `r2e dev` devient le mode de travail courant.
-- **Dépôt distant et CI** : dépôt local pour l'instant ; le workflow
-  `.gitea/workflows/ci.yml` n'a encore jamais tourné sur un runner.
+- **Dépôt distant et CI** : le dépôt est sur GitHub ; le workflow
+  `.github/workflows/ci.yml` tourne sous Linux et macOS.

@@ -8,6 +8,8 @@
 //!     key.pem                  private key (0600), never leaves this machine
 //!     cert.pem                 short-lived client certificate
 //!     ca.pem                   CA that signed it
+//!     server-ca.pem            CA of the server's PostgreSQL port, when the
+//!                              server hands one out
 //!     refresh_token            0600, only when no system keyring is used
 //! ```
 
@@ -66,6 +68,15 @@ pub struct Profile {
     /// End of validity of the certificate, seconds since the Unix epoch.
     pub not_after: u64,
     pub token_store: TokenStore,
+    /// Where the PostgreSQL port of the server is, as of the last login.
+    #[serde(default)]
+    pub pg: Option<PgEndpoint>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PgEndpoint {
+    pub host: String,
+    pub port: u16,
 }
 
 pub struct Home {
@@ -136,6 +147,26 @@ impl ProfileDir {
 
     pub fn ca_path(&self) -> PathBuf {
         self.dir.join("ca.pem")
+    }
+
+    /// The CA the PostgreSQL port of the server is verified against; `None`
+    /// when the server relies on the trust store of the machine.
+    pub fn server_ca_path(&self) -> Option<PathBuf> {
+        let path = self.dir.join("server-ca.pem");
+        path.is_file().then_some(path)
+    }
+
+    pub fn save_server_ca(&self, ca_pem: Option<&str>) -> Result<()> {
+        let path = self.dir.join("server-ca.pem");
+        match ca_pem {
+            Some(pem) => write_atomic(&path, pem.as_bytes(), false),
+            None => match fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Err(fail(format!("{}: {e}", path.display())))
+                }
+                _ => Ok(()),
+            },
+        }
     }
 
     fn token_path(&self) -> PathBuf {

@@ -128,6 +128,25 @@ fournit que l'adresse de `pgated`. `issuer` est `pgate.auth.issuer`,
 `client_id` est `pgate.auth.cli_client_id` (client public, `pgate-cli` par
 défaut). Rien de secret : la route est publique.
 
+## `GET /api/v1/proxy`
+
+```json
+{ "host": null, "port": 6432, "ca": "-----BEGIN CERTIFICATE-----\n…" }
+```
+
+Où est le port PostgreSQL et comment le vérifier ; `pgate login` enregistre la
+réponse dans le profil. `host` vaut `pgate.listener.public_host`, ou `null`
+quand c'est l'hôte de cette API. `port` vaut `public_port`, sinon le port
+réellement écouté. `ca` est le contenu de `pgate.listener.tls_ca` (la CA du
+certificat **serveur**, rien à voir avec `/api/v1/ca`), ou `null` si les clients
+doivent s'en remettre au magasin de leur système. Publique : elle ne dit rien
+qu'un scan de ports et une poignée de main TLS ne disent déjà.
+
+La CA est donc obtenue par le même canal que le reste du login : en production
+l'API de contrôle doit être servie en HTTPS, sans quoi un attaquant sur le
+réseau peut substituer cette CA comme il pourrait substituer l'adresse de
+Keycloak.
+
 ## `GET /api/v1/databases`
 
 Ce que la politique ouvre aux groupes du token, trié par nom de base :

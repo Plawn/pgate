@@ -20,7 +20,7 @@ pub mod security;
 use config::RootConfig;
 use controllers::certs::CertsController;
 use controllers::databases::DatabasesController;
-use controllers::info::InfoController;
+use controllers::info::{InfoController, ProxyController};
 use env::{AppEnv, setup_env};
 use pg::listener::PgListener;
 
@@ -64,6 +64,7 @@ impl App for PgatedApp {
             .await?
             .register_controller::<InfoController>()
             .register_controller::<CertsController>()
-            .register_controller::<DatabasesController>())
+            .register_controller::<DatabasesController>()
+            .register_controller::<ProxyController>())
     }
 }

@@ -122,6 +122,7 @@ fn serves_both_ports_and_stops_on_sigterm() {
         .env("PGATE_CA_KEY", &ca_key)
         .env("PGATE_PG_TLS_CERT", &tls_cert)
         .env("PGATE_PG_TLS_KEY", &tls_key)
+        .env("PGATE_PG_TLS_CA", &tls_cert)
         // Any CA: nothing connects to the demo target here.
         .env("PGATE_DEMO_TLS_CA", &tls_cert)
         .env("PGATE_AUTH_JWKS_URL", format!("http://{jwks}/jwks"))

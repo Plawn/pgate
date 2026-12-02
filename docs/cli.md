@@ -67,7 +67,8 @@ pgate status --profile staging
 | `profiles/<nom>/key.pem` | Clé privée, `0600`. Régénérée à chaque certificat. |
 | `profiles/<nom>/cert.pem` | Certificat client. |
 | `profiles/<nom>/ca.pem` | CA des certificats utilisateurs renvoyée par `pgated`. |
-| `profiles/<nom>/profile.json` | Serveur, realm, identité, série et expiration du certificat. |
+| `profiles/<nom>/server-ca.pem` | CA du certificat **serveur** du port PostgreSQL, quand `pgated` en annonce une (`GET /api/v1/proxy`). Absent si le serveur a un certificat de CA publique. |
+| `profiles/<nom>/profile.json` | Serveur, realm, identité, série et expiration du certificat, adresse du port PostgreSQL. |
 | `profiles/<nom>/refresh_token` | Refresh token, `0600` — seulement sans trousseau. |
 
 Le refresh token va dans le trousseau du système (service `pgate`) quand il
@@ -91,6 +92,87 @@ de groupes : `pgate login` en émet un nouveau.
 Avec un seul rôle sur une base, inutile de le nommer : le proxy le prend par
 défaut.
 
+## Ouvrir une base
+
+Trois façons de donner le certificat du login à un client PostgreSQL. Dans les
+trois, `--role <rôle>` choisit le rôle PostgreSQL ; sans lui, `pgated` prend
+votre seul rôle sur la base, et refuse en listant les rôles possibles s'il y
+en a plusieurs.
+
+### `pgate db connect` — psql
+
+```console
+$ pgate db connect demo
+psql (17.1)
+SSL connection (protocol: TLSv1.3, …)
+demo=>
+$ pgate db connect demo --role demo_ro -- -c 'select count(*) from orders'
+```
+
+Lance `psql` (qui doit être dans le `PATH`) vers `pgated` en
+`sslmode=verify-full`, avec le certificat, la clé et la CA serveur du profil.
+Ce qui suit `--` est passé tel quel à `psql`. `pgate` laisse sa place à `psql` :
+Ctrl-C et le code de sortie sont les siens.
+
+### `pgate db env` — tout client libpq
+
+```console
+$ pgate db env demo
+export PGHOST=pgate.example.com
+export PGPORT=6432
+export PGDATABASE=demo
+export PGUSER=alice
+export PGSSLMODE=verify-full
+export PGSSLCERT=/home/alice/.pgate/profiles/pgate.example.com/cert.pem
+export PGSSLKEY=/home/alice/.pgate/profiles/pgate.example.com/key.pem
+export PGSSLROOTCERT=/home/alice/.pgate/profiles/pgate.example.com/server-ca.pem
+$ eval "$(pgate db env demo)" && pg_dump --schema-only > schema.sql
+```
+
+Pour `pg_dump`, `pgbench`, un script : tout ce qui lit les variables `PG*` se
+connecte directement à `pgated`, sans tunnel. Les chemins restent valables
+après un `pgate login` (les fichiers sont remplacés sur place). Sans CA
+annoncée par le serveur, `PGSSLROOTCERT=system` (libpq 16 ou plus récent).
+
+### `pgate db proxy` — DBeaver, DataGrip, applications
+
+```console
+$ pgate db proxy demo --port 5433
+Tunnel open on 127.0.0.1:5433: database demo as alice, through pgate.example.com:6432.
+Certificate valid for 7h 58m; after a `pgate login` the tunnel uses the new one.
+
+  URL   postgresql://alice@127.0.0.1:5433/demo?sslmode=disable
+  JDBC  jdbc:postgresql://127.0.0.1:5433/demo?user=alice&sslmode=disable
+
+No TLS, no password: the tunnel authenticates for you. …
+Ctrl-C closes it.
+```
+
+Pour les clients qui ne savent pas présenter un certificat client, ou pour ne
+rien configurer : le tunnel écoute en clair sur la boucle locale et ouvre, pour
+chaque connexion, sa propre connexion mTLS à `pgated` avec le certificat du
+profil. Dans DBeaver ou DataGrip : hôte `127.0.0.1`, le port, la base, un nom
+d'utilisateur quelconque, pas de mot de passe, SSL désactivé (ou « prefer »).
+
+- **La base et le rôle sont ceux de la ligne de commande**, quoi que demande le
+  client : le tunnel réécrit `user` et `database` du message de démarrage. Un
+  tunnel par base (ports différents).
+- Le certificat est relu à chaque connexion : `pgate login` dans un autre
+  terminal le renouvelle sans relancer le tunnel. Une fois expiré, les
+  nouvelles connexions reçoivent une erreur PostgreSQL en clair
+  (`your pgate certificate has expired: run \`pgate login\``) ; les sessions
+  déjà ouvertes continuent.
+- L'annulation de requête (Ctrl-C dans psql, « Cancel » d'un IDE, JDBC
+  `Statement.cancel()`) traverse le tunnel.
+- `--port 0` prend un port libre et l'affiche.
+- **Tout programme de la machine peut utiliser le tunnel tant qu'il tourne**,
+  sans mot de passe, avec vos droits. Il n'écoute que sur `127.0.0.1` ;
+  `--bind <adresse>` hors boucle locale est refusé sans `--allow-remote`, qui
+  ouvre la base à quiconque atteint cette adresse — à réserver à un conteneur
+  ou à un réseau qui vous appartient.
+- Un client configuré en `sslmode=require` échoue : le tunnel ne propose pas
+  TLS (le chiffrement est entre le tunnel et `pgated`).
+
 ## Erreurs courantes
 
 | Message | Cause |
@@ -100,7 +182,11 @@ défaut.
 | `login timed out` | Aucun retour du navigateur dans le délai. |
 | `… refused to issue a certificate: this identity is locked` | Compte verrouillé par un admin. |
 | `your session has expired or was revoked: run \`pgate login\`` | Session Keycloak terminée : `db ls` ne peut plus obtenir de token. |
-| `your certificate has expired: run \`pgate login\`` | Certificat expiré (8 h par défaut). |
+| `your certificate has expired: run \`pgate login\`` | Certificat expiré (8 h par défaut). `db connect`, `db env` et `db proxy` le vérifient avant toute connexion. |
+| `psql was not found in your PATH` | `db connect` a besoin du client PostgreSQL ; sinon `db proxy` et un autre client. |
+| `127.0.0.1:5433 is already in use` | Un autre tunnel ou un PostgreSQL local occupe le port : `--port`. |
+| `FATAL: cannot reach pgated: …` (dans le client) | Le tunnel n'atteint pas le port PostgreSQL de `pgated`, ou ne peut pas vérifier son certificat ; le détail est aussi dans le terminal du tunnel. Si le certificat du serveur a changé, `pgate login` récupère la nouvelle CA. |
+| `FATAL: … is not allowed to connect to database …` | Refus de la politique ; l'indice liste vos rôles. |
 
-Codes de sortie : `0` succès, `1` erreur, `2` commande pas encore disponible
-ou arguments invalides.
+Codes de sortie : `0` succès, `1` erreur, `2` arguments invalides ;
+`db connect` rend celui de `psql`.

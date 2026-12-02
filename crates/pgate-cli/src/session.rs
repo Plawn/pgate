@@ -5,13 +5,13 @@ use std::time::SystemTime;
 
 use pgate_ca::{TrustStore, VerifiedCertificate};
 use pgate_common::api::{
-    AuthConfigResponse, CertRequest, CertResponse, DatabaseAccess, DatabasesResponse,
+    AuthConfigResponse, CertRequest, CertResponse, DatabaseAccess, DatabasesResponse, ProxyResponse,
 };
 
 use crate::error::{Result, fail};
 use crate::http::Http;
 use crate::oidc::{self, RefreshError};
-use crate::store::{Profile, ProfileDir, TokenStorePreference};
+use crate::store::{PgEndpoint, Profile, ProfileDir, TokenStorePreference};
 
 pub const LOGIN_AGAIN: &str = "your session has expired or was revoked: run `pgate login`";
 
@@ -52,6 +52,42 @@ pub fn auth_config(http: &Http, server: &str) -> Result<AuthConfigResponse> {
         )));
     }
     reply.json("answer from pgated")
+}
+
+/// `GET /api/v1/proxy`: where the PostgreSQL port of `server` is, and the CA
+/// (PEM) to verify it against when the system trust store will not do.
+pub fn pg_endpoint(http: &Http, server: &str) -> Result<(PgEndpoint, Option<String>)> {
+    let reply = http.get(&format!("{server}/api/v1/proxy"))?;
+    if !reply.is_success() {
+        return Err(fail(format!(
+            "{server} did not say where its PostgreSQL port is (HTTP {} on /api/v1/proxy)",
+            reply.status
+        )));
+    }
+    let answer: ProxyResponse = reply.json("answer from pgated")?;
+    let host = match answer.host.filter(|host| !host.is_empty()) {
+        Some(host) => host,
+        // Same machine as the API. An IPv6 literal comes in brackets.
+        None => url::Url::parse(server)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .map(|host| host.trim_matches(['[', ']']).to_owned())
+            .ok_or_else(|| fail(format!("no host in server URL {server}")))?,
+    };
+    let endpoint = PgEndpoint {
+        host,
+        port: answer.port,
+    };
+    Ok((endpoint, answer.ca.filter(|ca| !ca.trim().is_empty())))
+}
+
+/// Asks the server where its PostgreSQL port is and records the answer in
+/// the profile and its directory.
+pub fn refresh_pg_endpoint(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<()> {
+    let (endpoint, ca) = pg_endpoint(http, &profile.server)?;
+    dir.save_server_ca(ca.as_deref())?;
+    profile.pg = Some(endpoint);
+    dir.save(profile)
 }
 
 /// A freshly issued certificate with its private key.

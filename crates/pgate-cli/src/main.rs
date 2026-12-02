@@ -2,12 +2,15 @@
 
 mod callback;
 mod commands;
+mod db;
 mod error;
 mod http;
 mod oidc;
 mod session;
 mod store;
+mod tunnel;
 
+use std::net::IpAddr;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -61,12 +64,38 @@ enum DbCommand {
     /// List the databases and roles you may use.
     Ls,
     /// Open psql on a database.
-    Connect { database: String },
+    Connect {
+        database: String,
+        /// PostgreSQL role to use. Needed only when several are open to you.
+        #[arg(long)]
+        role: Option<String>,
+        /// Passed to psql as they are, after `--`.
+        #[arg(last = true)]
+        psql_args: Vec<String>,
+    },
+    /// Print the PG* environment of a connection, for `eval "$(pgate db env <database>)"`.
+    Env {
+        database: String,
+        /// PostgreSQL role to use. Needed only when several are open to you.
+        #[arg(long)]
+        role: Option<String>,
+    },
     /// Open a local tunnel for other clients (DBeaver, DataGrip, apps).
     Proxy {
         database: String,
+        /// PostgreSQL role to use. Needed only when several are open to you.
+        #[arg(long)]
+        role: Option<String>,
+        /// Local port; 0 picks a free one.
         #[arg(long, default_value_t = 5433)]
         port: u16,
+        /// Local address to listen on.
+        #[arg(long, default_value = "127.0.0.1")]
+        bind: IpAddr,
+        /// Accept a --bind address other machines can reach. The tunnel asks
+        /// for no password: whoever reaches it uses the database as you.
+        #[arg(long)]
+        allow_remote: bool,
     },
 }
 
@@ -90,10 +119,26 @@ fn main() -> ExitCode {
         Command::Status => commands::status(cli.profile),
         Command::Logout => commands::logout(cli.profile),
         Command::Db(DbCommand::Ls) => commands::db_ls(cli.profile),
-        Command::Db(DbCommand::Connect { .. } | DbCommand::Proxy { .. }) => {
-            eprintln!("pgate: this command is not implemented yet (task #1585)");
-            return ExitCode::from(2);
-        }
+        Command::Db(DbCommand::Connect {
+            database,
+            role,
+            psql_args,
+        }) => db::connect(cli.profile, database, role, psql_args),
+        Command::Db(DbCommand::Env { database, role }) => db::env(cli.profile, database, role),
+        Command::Db(DbCommand::Proxy {
+            database,
+            role,
+            port,
+            bind,
+            allow_remote,
+        }) => db::proxy(db::ProxyOptions {
+            profile: cli.profile,
+            database,
+            role,
+            bind,
+            port,
+            allow_remote,
+        }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -118,11 +163,38 @@ mod tests {
     fn proxy_port_defaults_to_5433() {
         let cli = Cli::parse_from(["pgate", "db", "proxy", "analytics"]);
         match cli.command {
-            Command::Db(DbCommand::Proxy { database, port }) => {
+            Command::Db(DbCommand::Proxy {
+                database,
+                port,
+                bind,
+                allow_remote,
+                ..
+            }) => {
                 assert_eq!(database, "analytics");
                 assert_eq!(port, 5433);
+                assert!(bind.is_loopback());
+                assert!(!allow_remote);
             }
             _ => panic!("expected `db proxy`"),
+        }
+    }
+
+    #[test]
+    fn psql_arguments_follow_a_double_dash() {
+        let cli = Cli::parse_from([
+            "pgate", "db", "connect", "demo", "--role", "demo_ro", "--", "-c", "select 1",
+        ]);
+        match cli.command {
+            Command::Db(DbCommand::Connect {
+                database,
+                role,
+                psql_args,
+            }) => {
+                assert_eq!(database, "demo");
+                assert_eq!(role.as_deref(), Some("demo_ro"));
+                assert_eq!(psql_args, ["-c", "select 1"]);
+            }
+            _ => panic!("expected `db connect`"),
         }
     }
 

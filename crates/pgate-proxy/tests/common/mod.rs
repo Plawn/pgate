@@ -42,7 +42,10 @@ pub fn server_cert() -> (String, String) {
 /// TLS for the PostgreSQL port, with a throwaway server certificate.
 pub fn pg_tls() -> PgTls {
     let (cert, key) = server_cert();
-    PgTls::from_pem(&cert, &key).unwrap()
+    PgTls::from_pem(&cert, &key)
+        .unwrap()
+        .with_ca(&cert)
+        .unwrap()
 }
 
 /// The catalog of `application.yaml` (database `demo`, roles `demo_ro` and

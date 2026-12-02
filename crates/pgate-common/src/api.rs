@@ -58,3 +58,15 @@ pub struct DatabaseAccess {
     /// The PostgreSQL roles the caller may use there.
     pub roles: Vec<String>,
 }
+
+/// Answer of `GET /api/v1/proxy`: where the PostgreSQL port is and how to
+/// trust it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ProxyResponse {
+    /// Host of the PostgreSQL port; `None` when it is the host of this API.
+    pub host: Option<String>,
+    pub port: u16,
+    /// CA certificates (PEM) the server certificate of the port chains to;
+    /// `None` when clients are expected to trust it already.
+    pub ca: Option<String>,
+}

@@ -37,7 +37,7 @@ pub fn login(options: LoginOptions) -> Result<()> {
         && let Ok(access_token) = session::access_token(&http, &dir, &mut profile)
     {
         let credentials = session::request_certificate(&http, &server, &access_token)?;
-        store_login(&dir, &mut profile, &credentials)?;
+        store_login(&http, &dir, &mut profile, &credentials)?;
         home.set_current(&dir.name)?;
         eprintln!("Session still valid: certificate renewed.");
         return print_logged_in(&profile);
@@ -79,8 +79,9 @@ pub fn login(options: LoginOptions) -> Result<()> {
         serial: String::new(),
         not_after: 0,
         token_store,
+        pg: None,
     };
-    store_login(&dir, &mut profile, &credentials)?;
+    store_login(&http, &dir, &mut profile, &credentials)?;
     home.set_current(&dir.name)?;
     print_logged_in(&profile)
 }
@@ -169,7 +170,12 @@ fn device_flow(http: &Http, provider: &Provider, client_id: &str) -> Result<Toke
     })
 }
 
-fn store_login(dir: &ProfileDir, profile: &mut Profile, credentials: &Credentials) -> Result<()> {
+fn store_login(
+    http: &Http,
+    dir: &ProfileDir,
+    profile: &mut Profile,
+    credentials: &Credentials,
+) -> Result<()> {
     let certificate = &credentials.certificate;
     profile.identity = certificate.identity.clone();
     profile.serial = certificate.serial.clone();
@@ -179,7 +185,13 @@ fn store_login(dir: &ProfileDir, profile: &mut Profile, credentials: &Credential
         &credentials.cert_pem,
         &credentials.ca_pem,
     )?;
-    dir.save(profile)
+    dir.save(profile)?;
+    // Last: a server that cannot say where its PostgreSQL port is must not
+    // cost the user the login they just went through.
+    if let Err(error) = session::refresh_pg_endpoint(http, dir, profile) {
+        eprintln!("warning: {error}");
+    }
+    Ok(())
 }
 
 fn print_logged_in(profile: &Profile) -> Result<()> {
@@ -196,7 +208,10 @@ fn print_logged_in(profile: &Profile) -> Result<()> {
 }
 
 /// The profile a command works on: `--profile`, else the current one.
-fn selected_profile(home: &Home, name: Option<String>) -> Result<(ProfileDir, Option<Profile>)> {
+pub(crate) fn selected_profile(
+    home: &Home,
+    name: Option<String>,
+) -> Result<(ProfileDir, Option<Profile>)> {
     let name = match name {
         Some(name) if !is_valid_profile_name(&name) => {
             return Err(fail(format!("invalid profile name `{name}`")));
@@ -209,7 +224,7 @@ fn selected_profile(home: &Home, name: Option<String>) -> Result<(ProfileDir, Op
     Ok((dir, profile))
 }
 
-fn not_logged_in() -> crate::error::CliError {
+pub(crate) fn not_logged_in() -> crate::error::CliError {
     fail("not logged in: run `pgate login --server <url>`")
 }
 
@@ -305,14 +320,14 @@ pub fn logout(profile: Option<String>) -> Result<()> {
     Ok(())
 }
 
-fn unix_secs(time: SystemTime) -> u64 {
+pub(crate) fn unix_secs(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or_default()
 }
 
 /// `7h 59m`, `12m`, `45s`.
-fn human_duration(secs: u64) -> String {
+pub(crate) fn human_duration(secs: u64) -> String {
     let (days, hours, minutes) = (secs / 86_400, secs % 86_400 / 3600, secs % 3600 / 60);
     if days > 0 {
         format!("{days}d {hours}h")

@@ -3,7 +3,7 @@
 
 mod common;
 
-use pgate_common::api::{DatabaseAccess, DatabasesResponse};
+use pgate_common::api::{DatabaseAccess, DatabasesResponse, ProxyResponse};
 use pgate_proxy::PgatedApp;
 use pgate_proxy::config::{PgateSettings, UpstreamTls};
 use pgate_proxy::locks::Locks;
@@ -124,4 +124,36 @@ async fn databases_needs_a_token_and_an_unlocked_identity(
         .send()
         .await
         .assert_forbidden();
+}
+
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
+async fn proxy_endpoint_is_public(app: TestApp, #[inject] settings: PgateSettings) {
+    let response = app.get("/api/v1/proxy").send().await;
+    response.assert_ok();
+    let body: ProxyResponse = response.json();
+    // No public host configured: the client uses the host of the API. No port
+    // is bound in a test boot: the one of `listen`.
+    assert_eq!(body.host, None);
+    assert!(
+        settings
+            .listener
+            .listen
+            .ends_with(&format!(":{}", body.port))
+    );
+    let ca = body.ca.unwrap();
+    assert!(ca.starts_with("-----BEGIN CERTIFICATE-----"));
+    assert!(!ca.contains("PRIVATE KEY"));
+}
+
+#[r2e::test(
+    app = PgatedApp,
+    with = |b| b
+        .override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets())
+        .override_config_value("pgate.listener.public_host", "db.example.com")
+        .override_config_value("pgate.listener.public_port", 5432)
+)]
+async fn proxy_endpoint_advertises_the_public_address(app: TestApp) {
+    let body: ProxyResponse = app.get("/api/v1/proxy").send().await.json();
+    assert_eq!(body.host.as_deref(), Some("db.example.com"));
+    assert_eq!(body.port, 5432);
 }

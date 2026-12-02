@@ -17,6 +17,11 @@ pgate:
     # Development: dev/gen-certs.sh.
     tls_cert: ${PGATE_PG_TLS_CERT:../../dev/certs/pgated.crt}
     tls_key: ${PGATE_PG_TLS_KEY:../../dev/certs/pgated.key}
+    # What `pgate db connect` verifies the port against (GET /api/v1/proxy).
+    # Set it empty when tls_cert comes from a CA the client machines trust.
+    tls_ca: ${PGATE_PG_TLS_CA:../../dev/certs/pgated.crt}
+    # Where clients reach the port, when it is not the host of the API.
+    public_host: ${PGATE_PG_PUBLIC_HOST:}
     max_sessions: 512
     handshake_timeout_secs: 10
     shutdown_timeout_secs: 5

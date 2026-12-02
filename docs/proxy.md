@@ -222,6 +222,8 @@ l'a ouvert) suivi de `pg_session_end` (`reason` : `closed`,
 |---|---|---|
 | `listen` | `0.0.0.0:6432` | Adresse d'écoute (`PGATE_PG_LISTEN`). |
 | `tls_cert`, `tls_key` | — (obligatoires) | Certificat serveur (chaîne PEM, feuille en premier) et sa clé (`PGATE_PG_TLS_CERT`, `PGATE_PG_TLS_KEY`). `pgated` refuse de démarrer sans. |
+| `tls_ca` | — | CA (PEM) à laquelle remonte `tls_cert` (`PGATE_PG_TLS_CA`). Distribuée aux clients par `GET /api/v1/proxy` : c'est avec elle que `pgate db connect` et le tunnel vérifient le port. À laisser vide quand le certificat vient d'une CA publique : les clients utilisent alors le magasin de leur système. |
+| `public_host`, `public_port` | hôte de l'API, port de `listen` | Adresse à laquelle les clients atteignent le port, si ce n'est pas celle-là (autre nom DNS, répartiteur TCP ; `PGATE_PG_PUBLIC_HOST`). |
 | `max_sessions` | 512 | Sessions authentifiées simultanées ; au-delà, erreur `53300`. |
 | `handshake_timeout_secs` | 10 | Budget du accept jusqu'à la fin de l'authentification ; dépassé, la connexion est fermée. |
 | `shutdown_timeout_secs` | 5 | Délai laissé aux sessions ouvertes à l'arrêt. |
@@ -237,19 +239,25 @@ fermée sans message.
 
 ## Se connecter à la main
 
-`pgate db connect` (#1585) fera ceci tout seul. En attendant, avec les fichiers
-écrits par `pgate login` (`~/.pgate/profiles/<profil>/`) :
+`pgate db connect`, `pgate db env` et `pgate db proxy` le font tout seuls (voir
+[`cli.md`](cli.md#ouvrir-une-base)). Ce qu'ils font, avec les fichiers écrits
+par `pgate login` (`~/.pgate/profiles/<profil>/`) :
 
 ```sh
 psql "host=localhost port=6432 dbname=demo user=demo_ro sslmode=verify-full \
-      sslrootcert=dev/certs/pgated.crt \
+      sslrootcert=$HOME/.pgate/profiles/localhost-8080/server-ca.pem \
       sslcert=$HOME/.pgate/profiles/localhost-8080/cert.pem \
       sslkey=$HOME/.pgate/profiles/localhost-8080/key.pem"
 ```
 
-`sslrootcert` vérifie le **serveur** (le certificat de `pgated`, ou la CA qui
-l'a signé) ; `ca.pem` du profil est la CA des certificats utilisateurs et ne
-sert pas ici.
+`sslrootcert` vérifie le **serveur** : `server-ca.pem` est la CA annoncée par
+`pgate.listener.tls_ca`. `ca.pem` du profil est la CA des certificats
+utilisateurs et ne sert pas ici.
+
+Le tunnel de `pgate db proxy` est un client comme un autre pour `pgated` : il
+demande TLS (`SSLRequest`), présente le certificat de l'utilisateur, et envoie
+le message de démarrage du client local en y fixant `user` et `database`. Une
+demande d'annulation locale est rejouée sur une connexion TLS à part.
 
 ## Limites connues
 

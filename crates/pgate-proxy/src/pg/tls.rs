@@ -26,6 +26,9 @@ pub const ALPN_POSTGRESQL: &[u8] = b"postgresql";
 #[derive(Clone)]
 pub struct PgTls {
     config: Arc<ServerConfig>,
+    /// What clients verify the server certificate against, when they cannot
+    /// rely on their system trust store.
+    ca_pem: Option<Arc<str>>,
 }
 
 impl PgTls {
@@ -55,7 +58,25 @@ impl PgTls {
         config.alpn_protocols = vec![ALPN_POSTGRESQL.to_vec()];
         Ok(Self {
             config: Arc::new(config),
+            ca_pem: None,
         })
+    }
+
+    /// Advertises `ca_pem` (one or more CA certificates) as the trust anchor
+    /// of the server certificate.
+    pub fn with_ca(mut self, ca_pem: &str) -> Result<Self, String> {
+        let certificates = CertificateDer::pem_slice_iter(ca_pem.as_bytes())
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("server CA: {e}"))?;
+        if certificates.is_empty() {
+            return Err("server CA: no certificate found".into());
+        }
+        self.ca_pem = Some(ca_pem.into());
+        Ok(self)
+    }
+
+    pub fn ca_pem(&self) -> Option<&str> {
+        self.ca_pem.as_deref()
     }
 
     pub fn acceptor(&self) -> TlsAcceptor {
@@ -130,9 +151,16 @@ pub async fn load_pg_tls(settings: PgateSettings) -> Result<PgTls, BootError> {
                 .into(),
         );
     };
-    PgTls::from_pem(
+    let tls = PgTls::from_pem(
         &read(cert, "server certificate")?,
         &read(key, "server private key")?,
     )
-    .map_err(|e| format!("PostgreSQL port TLS ({cert}): {e}").into())
+    .map_err(|e| format!("PostgreSQL port TLS ({cert}): {e}"))?;
+    // An empty path is an unset `${PGATE_PG_TLS_CA:}`.
+    match listener.tls_ca.as_deref().filter(|path| !path.is_empty()) {
+        Some(ca) => tls
+            .with_ca(&read(ca, "server CA")?)
+            .map_err(|e| format!("PostgreSQL port TLS ({ca}): {e}").into()),
+        None => Ok(tls),
+    }
 }

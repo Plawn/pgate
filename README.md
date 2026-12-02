@@ -5,8 +5,7 @@ manière de Teleport. L'utilisateur se connecte avec `pgate login`, reçoit un
 certificat valable quelques heures, puis atteint ses bases à travers `pgated`,
 qui applique une politique *groupes Keycloak → (base, rôle PostgreSQL)*.
 
-> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (#1580, voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (#1581, voir [`docs/cli.md`](docs/cli.md)). Port PostgreSQL en mTLS avec identité tirée du certificat (#1582) puis relais vers la base cible sous le rôle accordé (#1583, voir [`docs/proxy.md`](docs/proxy.md)). Politique *groupes → (base, rôle)* rechargeable sur SIGHUP, `GET /api/v1/databases` et `pgate db ls` (#1584). `psql` passe déjà à travers `pgated` avec les fichiers de `pgate login` ;
-> `pgate db connect` et `pgate db proxy` répondent encore « not implemented yet » (#1585).
+> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (#1580, voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (#1581, voir [`docs/cli.md`](docs/cli.md)). Port PostgreSQL en mTLS avec identité tirée du certificat (#1582) puis relais vers la base cible sous le rôle accordé (#1583, voir [`docs/proxy.md`](docs/proxy.md)). Politique *groupes → (base, rôle)* rechargeable sur SIGHUP, `GET /api/v1/databases` et `pgate db ls` (#1584). `pgate db connect` (psql), `pgate db env` (variables `PG*`) et `pgate db proxy` (tunnel local pour DBeaver, DataGrip, applications) (#1585).
 
 ## Organisation
 
@@ -36,7 +35,7 @@ cargo run                 # pgated
 
 | Service | Adresse | Identifiants de dev |
 |---|---|---|
-| API de contrôle `pgated` | http://localhost:8080 (`/api/v1/certs`, `/api/v1/ca`, `/api/v1/info`, `/health`, `/metrics`) | — |
+| API de contrôle `pgated` | http://localhost:8080 (`/api/v1/certs`, `/api/v1/ca`, `/api/v1/proxy`, `/api/v1/databases`, `/api/v1/info`, `/health`, `/metrics`) | — |
 | Port PostgreSQL `pgated` (mTLS, voir [`docs/proxy.md`](docs/proxy.md)) | `localhost:6432` | certificat de `pgate login` |
 | Keycloak | http://localhost:8081 | `admin` / `admin` |
 | Base cible `demo` (TLS obligatoire) | `localhost:5441` | `demo_ro` / `demo_ro`, `demo_rw` / `demo_rw` |
@@ -47,6 +46,9 @@ La CLI (voir [`docs/cli.md`](docs/cli.md)) :
 ```sh
 cargo run -p pgate-cli -- login --server http://localhost:8080   # alice / alice
 cargo run -p pgate-cli -- status
+cargo run -p pgate-cli -- db ls
+cargo run -p pgate-cli -- db connect demo                # psql à travers pgated
+cargo run -p pgate-cli -- db proxy demo --port 5433      # tunnel local, sans TLS ni mot de passe
 ```
 
 ### Configuration
@@ -58,6 +60,8 @@ valeurs sensibles ou propres à un environnement se surchargent par variable :
 |---|---|---|
 | `PGATE_PG_LISTEN` | `0.0.0.0:6432` | adresse du port PostgreSQL |
 | `PGATE_PG_TLS_CERT`, `PGATE_PG_TLS_KEY` | `../../dev/certs/pgated.{crt,key}` | certificat serveur du port PostgreSQL |
+| `PGATE_PG_TLS_CA` | `../../dev/certs/pgated.crt` | CA de ce certificat, distribuée aux clients (`GET /api/v1/proxy`) ; vide = CA publique |
+| `PGATE_PG_PUBLIC_HOST` | — | hôte du port PostgreSQL vu des clients, s'il diffère de celui de l'API |
 | `R2E_SERVER_PORT` | `8080` | port de l'API de contrôle |
 | `PGATE_STORE_URL` | base d'état locale | URL de la base d'état |
 | `PGATE_POLICY_FILE` | aucun | fichier de règles relu sur `SIGHUP` ([`docs/proxy.md`](docs/proxy.md#autorisation)) |

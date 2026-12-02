@@ -42,6 +42,15 @@ pub struct ListenerSettings {
     pub tls_cert: Option<String>,
     /// Path of its private key (PEM).
     pub tls_key: Option<String>,
+    /// Path of the CA bundle (PEM) `tls_cert` chains to, handed to clients by
+    /// `GET /api/v1/proxy` so they can verify the port. Leave unset when the
+    /// certificate comes from a CA client machines already trust.
+    pub tls_ca: Option<String>,
+    /// Host clients reach the PostgreSQL port at, when it is not the host of
+    /// the control API (another DNS name, a TCP load balancer).
+    pub public_host: Option<String>,
+    /// Port clients reach it at, when it is not the one of `listen`.
+    pub public_port: Option<u16>,
     /// Authenticated sessions open at once; further ones are refused.
     pub max_sessions: u64,
     /// Budget from accept to the end of authentication.
@@ -56,6 +65,9 @@ impl Default for ListenerSettings {
             listen: "0.0.0.0:6432".into(),
             tls_cert: None,
             tls_key: None,
+            tls_ca: None,
+            public_host: None,
+            public_port: None,
             max_sessions: 512,
             handshake_timeout_secs: 10,
             shutdown_timeout_secs: 5,

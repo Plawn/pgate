@@ -1,0 +1,123 @@
+{
+  "realm": "pgate",
+  "enabled": true,
+  "displayName": "pgate (dev)",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": false,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 36000,
+  "ssoSessionMaxLifespan": 36000,
+  "oauth2DeviceCodeLifespan": 600,
+  "oauth2DevicePollingInterval": 5,
+  "groups": [
+    { "name": "db-app-read" },
+    { "name": "db-app-write" }
+  ],
+  "clients": [
+    {
+      "clientId": "pgate-api",
+      "name": "pgate control API",
+      "description": "Resource server: the audience of pgate tokens. Never logs anyone in.",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    },
+    {
+      "clientId": "pgate-cli",
+      "name": "pgate CLI",
+      "description": "Public native client: Authorization Code + PKCE on a loopback redirect, device flow as a fallback.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://127.0.0.1/*"],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "oauth2.device.authorization.grant.enabled": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "pgate-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "pgate-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "roles": {
+    "client": {
+      "pgate-api": [
+        {
+          "name": "pgate-admin",
+          "description": "Administration commands of pgate (locks, sessions, audit)."
+        }
+      ]
+    }
+  },
+  "clientScopeMappings": {
+    "pgate-api": [
+      { "client": "pgate-cli", "roles": ["pgate-admin"] }
+    ]
+  },
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "alice@pgate.test",
+      "firstName": "Alice",
+      "lastName": "Reader",
+      "credentials": [{ "type": "password", "value": "alice", "temporary": false }],
+      "groups": ["/db-app-read"]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "bob@pgate.test",
+      "firstName": "Bob",
+      "lastName": "Writer",
+      "credentials": [{ "type": "password", "value": "bob", "temporary": false }],
+      "groups": ["/db-app-read", "/db-app-write"]
+    },
+    {
+      "username": "carol",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "carol@pgate.test",
+      "firstName": "Carol",
+      "lastName": "Admin",
+      "credentials": [{ "type": "password", "value": "carol", "temporary": false }],
+      "groups": ["/db-app-write"],
+      "clientRoles": { "pgate-api": ["pgate-admin"] }
+    }
+  ]
+}

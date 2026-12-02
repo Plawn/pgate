@@ -41,8 +41,8 @@ async fn dev_configuration_matches_the_schema(app: TestApp, #[inject] settings: 
         .policy
         .rules
         .iter()
-        .find(|rule| rule.group == "/pgate/demo-writers")
-        .expect("demo-writers rule");
+        .find(|rule| rule.group == "db-app-write")
+        .expect("db-app-write rule");
     assert_eq!(writers.database, "demo");
     assert_eq!(writers.roles, ["demo_ro", "demo_rw"]);
 }

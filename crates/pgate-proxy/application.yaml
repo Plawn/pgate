@@ -35,10 +35,10 @@ pgate:
 
   policy:
     rules:
-      - group: /pgate/demo-readers
+      - group: db-app-read
         database: demo
         roles: [demo_ro]
-      - group: /pgate/demo-writers
+      - group: db-app-write
         database: demo
         roles: [demo_ro, demo_rw]
 

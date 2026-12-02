@@ -192,10 +192,34 @@ pub struct DatabaseSettings {
     /// Postgres roles the proxy may log in as, with their credentials.
     #[serde(default)]
     pub roles: BTreeMap<String, RoleSettings>,
+    /// Budget to reach the target and log in, before the client is told the
+    /// database is unreachable.
+    #[serde(default = "default_connect_timeout_secs")]
+    pub connect_timeout_secs: u64,
+}
+
+impl DatabaseSettings {
+    /// A target reached without TLS and with no role yet. For a database on
+    /// the same host, and for tests.
+    pub fn plaintext(host: &str, port: u16) -> Self {
+        Self {
+            host: host.to_owned(),
+            port,
+            dbname: None,
+            tls: UpstreamTls::Disable,
+            tls_ca: None,
+            roles: BTreeMap::new(),
+            connect_timeout_secs: default_connect_timeout_secs(),
+        }
+    }
 }
 
 fn default_pg_port() -> u16 {
     5432
+}
+
+fn default_connect_timeout_secs() -> u64 {
+    10
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]

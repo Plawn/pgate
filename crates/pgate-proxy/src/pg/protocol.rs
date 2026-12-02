@@ -18,6 +18,10 @@ pub mod sqlstate {
     pub const TOO_MANY_CONNECTIONS: &str = "53300";
     pub const PROTOCOL_VIOLATION: &str = "08P01";
     pub const FEATURE_NOT_SUPPORTED: &str = "0A000";
+    /// The proxy could not reach the target.
+    pub const CONNECTION_FAILURE: &str = "08006";
+    /// The target would not let the proxy in.
+    pub const CONNECTION_REJECTED: &str = "08004";
 }
 
 /// The first message of a connection (there is no type byte yet).

@@ -3,11 +3,14 @@
 //! r2e's `TestJwt`.)
 #![allow(dead_code)]
 
+pub mod pg;
+
 use std::time::Duration;
 
 use pgate_ca::CertificateAuthority;
 use pgate_proxy::ca::UserCa;
 use pgate_proxy::pg::tls::PgTls;
+use pgate_proxy::pg::upstream::Targets;
 
 pub const CERT_TTL: Duration = Duration::from_secs(8 * 3600);
 
@@ -39,4 +42,9 @@ pub fn server_cert() -> (String, String) {
 pub fn pg_tls() -> PgTls {
     let (cert, key) = server_cert();
     PgTls::from_pem(&cert, &key).unwrap()
+}
+
+/// No target database: a test boot reads no CA bundle from the disk.
+pub fn targets() -> Targets {
+    Targets::default()
 }

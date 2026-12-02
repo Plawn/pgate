@@ -26,7 +26,7 @@ fn now_secs() -> u64 {
         .as_secs()
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
 async fn issues_a_certificate_carrying_the_token_identity(
     app: TestApp,
     jwt: TestJwt,
@@ -56,7 +56,7 @@ async fn issues_a_certificate_carrying_the_token_identity(
     assert!(body.not_after.abs_diff(expected) <= 5, "{}", body.not_after);
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
 async fn admin_comes_from_the_role_of_our_client_only(
     app: TestApp,
     jwt: TestJwt,
@@ -94,7 +94,7 @@ async fn admin_comes_from_the_role_of_our_client_only(
     assert!(!issue(lookalike).await.is_admin);
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
 async fn identity_in_the_request_is_ignored(app: TestApp, jwt: TestJwt, #[inject] ca: UserCa) {
     // Extra body fields and a CSR subject must not leak into the certificate.
     let key = rcgen::KeyPair::generate().unwrap();
@@ -129,7 +129,7 @@ async fn identity_in_the_request_is_ignored(app: TestApp, jwt: TestJwt, #[inject
     assert!(!identity.is_admin);
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
 async fn rejects_missing_and_invalid_tokens(app: TestApp, jwt: TestJwt) {
     let body = json!({ "csr": common::csr() });
     let post = |token: Option<String>| {
@@ -173,7 +173,7 @@ async fn rejects_missing_and_invalid_tokens(app: TestApp, jwt: TestJwt) {
         .assert_unauthorized();
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
 async fn ttl_is_capped_by_the_server(app: TestApp, jwt: TestJwt) {
     let issue = async |ttl: serde_json::Value| {
         app.post("/api/v1/certs")
@@ -195,7 +195,7 @@ async fn ttl_is_capped_by_the_server(app: TestApp, jwt: TestJwt) {
     issue(json!(0)).await.assert_bad_request();
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
 async fn rejects_a_bad_csr(app: TestApp, jwt: TestJwt) {
     let bearer = token(&jwt, "sub-alice", "alice", &[]);
     app.post("/api/v1/certs")
@@ -219,7 +219,7 @@ async fn rejects_a_bad_csr(app: TestApp, jwt: TestJwt) {
         .assert_forbidden();
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
 async fn a_locked_identity_gets_no_certificate(app: TestApp, jwt: TestJwt, #[inject] locks: Locks) {
     locks.lock("sub-bob");
     let issue = async |sub: &str| {
@@ -239,7 +239,7 @@ async fn a_locked_identity_gets_no_certificate(app: TestApp, jwt: TestJwt, #[inj
 #[r2e::test(
     app = PgatedApp,
     with = |b| b
-        .override_bean(common::user_ca()).override_bean(common::pg_tls())
+        .override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets())
         .override_config_value("pgate.api.cert_rate_limit.max", 3)
         .override_config_value("pgate.api.cert_rate_limit.window_secs", 3600)
 )]
@@ -262,7 +262,7 @@ async fn issuance_is_rate_limited_per_identity(app: TestApp, jwt: TestJwt) {
     issue("sub-bob").await.assert_ok();
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
 async fn ca_is_public(app: TestApp, #[inject] ca: UserCa) {
     let response = app.get("/api/v1/ca").send().await;
     response.assert_ok();
@@ -272,7 +272,7 @@ async fn ca_is_public(app: TestApp, #[inject] ca: UserCa) {
     assert!(!body.ca_chain.contains("PRIVATE KEY"));
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
 async fn login_parameters_are_public(app: TestApp) {
     let response = app.get("/api/v1/auth").send().await;
     response.assert_ok();

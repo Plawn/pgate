@@ -5,9 +5,8 @@ manière de Teleport. L'utilisateur se connecte avec `pgate login`, reçoit un
 certificat valable quelques heures, puis atteint ses bases à travers `pgated`,
 qui applique une politique *groupes Keycloak → (base, rôle PostgreSQL)*.
 
-> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (#1580, voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (#1581, voir [`docs/cli.md`](docs/cli.md)). Port PostgreSQL en mTLS avec identité tirée du certificat (#1582, voir [`docs/proxy.md`](docs/proxy.md)). `pgated` démarre, signe des certificats et
-> authentifie les clients PostgreSQL, mais ne relaie pas encore vers les bases ;
-> `pgate db …` répond « not implemented yet ».
+> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (#1580, voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (#1581, voir [`docs/cli.md`](docs/cli.md)). Port PostgreSQL en mTLS avec identité tirée du certificat (#1582) puis relais vers la base cible sous le rôle accordé (#1583, voir [`docs/proxy.md`](docs/proxy.md)). `psql` passe déjà à travers `pgated` avec les fichiers de `pgate login` ;
+> `pgate db …` répond encore « not implemented yet ».
 
 ## Organisation
 
@@ -75,7 +74,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-`cargo test` n'a pas besoin de la stack Docker ; seul
-`cargo test -p pgate-proxy --test keycloak -- --ignored` s'appuie dessus. La CI
+`cargo test` n'a pas besoin de la stack Docker ; seuls
+`cargo test -p pgate-proxy --test keycloak --test postgres -- --ignored`
+s'appuient dessus (le second demande aussi `psql`). La CI
 (`.gitea/workflows/ci.yml`) rejoue ces trois commandes et construit les deux
 binaires en release.

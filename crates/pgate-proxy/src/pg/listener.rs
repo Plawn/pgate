@@ -13,6 +13,8 @@ use crate::config::PgateSettings;
 use crate::locks::Locks;
 use crate::pg::session::{self, SessionContext};
 use crate::pg::tls::PgTls;
+use crate::pg::upstream::Targets;
+use crate::policy::Policy;
 
 /// Connections that may be in their handshake, or being told why they are
 /// refused, on top of `max_sessions` authenticated sessions.
@@ -63,16 +65,17 @@ pub struct PgListener;
 
 impl Plugin for PgListener {
     type Provided = (PgListenerHandle, SessionPool);
-    type Deps = (PgateSettings, StopHandle, UserCa, Locks, PgTls);
+    type Deps = (PgateSettings, StopHandle, UserCa, Locks, PgTls, Targets);
     type Config = ();
     type Controllers = ();
 
     async fn build(
         self,
-        (settings, stop, ca, locks, tls): Self::Deps,
+        (settings, stop, ca, locks, tls, targets): Self::Deps,
         _config: Option<()>,
         ctx: &mut PluginBuildContext,
     ) -> Result<Self::Provided, PluginBuildError> {
+        let policy = Policy::new(&settings.policy);
         let listener = settings.listener;
         let handle = PgListenerHandle::default();
         let pool = SessionPool {
@@ -83,7 +86,9 @@ impl Plugin for PgListener {
                 queue_capacity: 0,
                 shutdown_timeout: listener.shutdown_timeout(),
             }),
-            context: Arc::new(SessionContext::new(tls, ca, locks, &listener)),
+            context: Arc::new(SessionContext::new(
+                tls, ca, locks, targets, policy, &listener,
+            )),
         };
 
         let serve_handle = handle.clone();

@@ -9,16 +9,22 @@
 //!   ├─ CancelRequest ────────────────► handled without authentication
 //!   └─ StartupMessage in clear ──────► refused: TLS is mandatory
 //! TLS ─► StartupMessage ─► client certificate ─► identity ─► authorization
+//!     ─► connection to the target ─► relay
 //! ```
 //!
 //! A refusal after the TLS handshake is a PostgreSQL `ErrorResponse`, so the
-//! user reads why in their client. Nothing is sent to a target database from
-//! here.
+//! user reads why in their client. Nothing is sent to a target database
+//! before the client is authenticated and the policy has said yes.
+//!
+//! Once the target answers `ReadyForQuery` the session is a pipe: bytes go
+//! both ways unparsed, so everything PostgreSQL speaks works (extended
+//! protocol, `COPY`, `LISTEN`, replication…). The one thing rewritten is the
+//! `BackendKeyData`: the client gets a key of ours (`pg::cancel`).
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use pgate_ca::CaError;
 use pgate_common::Identity;
@@ -29,34 +35,61 @@ use tokio_rustls::server::TlsStream;
 use crate::ca::UserCa;
 use crate::config::ListenerSettings;
 use crate::locks::Locks;
+use crate::pg::cancel::CancelRegistry;
 use crate::pg::protocol::{
     self, CancelKey, ErrorResponse, FirstMessage, ProtocolError, Startup, sqlstate,
 };
 use crate::pg::tls::{ALPN_POSTGRESQL, PgTls};
+use crate::pg::upstream::{self, Targets, UpstreamError};
+use crate::policy::Policy;
 
 /// First byte of a TLS record carrying a handshake message.
 const TLS_HANDSHAKE: u8 = 0x16;
 
 const LOGIN_HINT: &str = "Run `pgate login`, then connect again.";
 
+/// `AuthenticationOk`: the client is in. Sent only once the target is too.
+const AUTHENTICATION_OK: [u8; 9] = [b'R', 0, 0, 0, 8, 0, 0, 0, 0];
+
+/// Budget for passing a cancel request on to a target.
+const CANCEL_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// What every connection needs, built once by the listener.
 pub struct SessionContext {
     tls: PgTls,
     ca: UserCa,
     locks: Locks,
+    targets: Targets,
+    policy: Policy,
+    cancels: Arc<CancelRegistry>,
     handshake_timeout: Duration,
     sessions: SessionCounter,
 }
 
 impl SessionContext {
-    pub fn new(tls: PgTls, ca: UserCa, locks: Locks, settings: &ListenerSettings) -> Self {
+    pub fn new(
+        tls: PgTls,
+        ca: UserCa,
+        locks: Locks,
+        targets: Targets,
+        policy: Policy,
+        settings: &ListenerSettings,
+    ) -> Self {
         Self {
             tls,
             ca,
             locks,
+            targets,
+            policy,
+            cancels: Arc::default(),
             handshake_timeout: settings.handshake_timeout(),
             sessions: SessionCounter::new(settings.max_sessions),
         }
+    }
+
+    /// Sessions whose queries can be cancelled right now: the ones relaying.
+    pub fn relayed_sessions(&self) -> usize {
+        self.cancels.len()
     }
 
     /// Authenticated sessions open right now.
@@ -149,30 +182,195 @@ pub async fn run(
             tracing::debug!(%peer, timeout = ?ctx.handshake_timeout, "pg handshake timed out");
         }
         Ok(Handshake::Closed) => {}
-        Ok(Handshake::Cancel(key)) => {
-            // Routed to the session it targets by #1583.
-            tracing::debug!(%peer, process_id = key.process_id, "cancel request ignored: no session to cancel");
-        }
-        Ok(Handshake::Session(mut stream, session, _slot)) => {
-            authorize(&mut *stream, &session).await;
+        Ok(Handshake::Cancel(key)) => cancel(&ctx, &key, peer).await,
+        Ok(Handshake::Session(stream, session, _slot)) => {
+            serve(&ctx, *stream, &session, shutdown).await;
         }
     }
 }
 
-/// The authorization step: which target, as which role. Until the relay
-/// exists (#1583) and the policy is enforced (#1584) nobody gets through.
-async fn authorize<S>(stream: &mut S, session: &ClientSession)
-where
-    S: AsyncWrite + Unpin,
-{
-    let refusal = ErrorResponse::fatal(
-        sqlstate::FEATURE_NOT_SUPPORTED,
-        format!(
-            "authenticated as {}, but pgate does not relay to databases yet (database \"{}\", role \"{}\")",
-            session.identity.username, session.startup.database, session.startup.user
-        ),
+/// Passes a cancel request on to the backend its key stands for. Whatever
+/// happens the requester learns nothing: it is not authenticated.
+async fn cancel(ctx: &SessionContext, key: &CancelKey, peer: SocketAddr) {
+    let Some((target, backend)) = ctx.cancels.resolve(key) else {
+        tracing::debug!(%peer, "cancel request with an unknown key");
+        return;
+    };
+    match rt::timeout(CANCEL_TIMEOUT, upstream::cancel(&target, &backend)).await {
+        Ok(Ok(())) => tracing::debug!(%peer, database = %target.name, "cancel request relayed"),
+        Ok(Err(error)) => {
+            tracing::warn!(%peer, database = %target.name, %error, "cancel request not relayed");
+        }
+        Err(_) => {
+            tracing::warn!(%peer, database = %target.name, "cancel request timed out");
+        }
+    }
+}
+
+/// From an authenticated client to the end of its session: authorization,
+/// the connection to the target, then the relay.
+async fn serve(
+    ctx: &SessionContext,
+    mut client: TlsStream<TcpStream>,
+    session: &ClientSession,
+    shutdown: CancelToken,
+) {
+    let (database, role) = (&session.startup.database, &session.startup.user);
+    let identity = &session.identity;
+
+    // One answer for "no such database", "no such role" and "not for you":
+    // the port does not say what exists to somebody who may not use it.
+    let granted = ctx
+        .targets
+        .get(database)
+        .filter(|_| ctx.policy.allows(identity, database, role))
+        .and_then(|target| Some((target, target.role(role)?)));
+    let Some((target, auth)) = granted else {
+        tracing::warn!(
+            target: "pgate::audit",
+            event = "pg_access_denied",
+            peer = %session.peer,
+            sub = %identity.sub,
+            username = %identity.username,
+            %database,
+            %role,
+            "pg access denied"
+        );
+        let refusal = ErrorResponse::fatal(
+            sqlstate::INVALID_AUTHORIZATION,
+            format!(
+                "{} is not allowed to connect to database \"{database}\" as role \"{role}\"",
+                identity.username
+            ),
+        );
+        refuse(&mut client, &refusal).await;
+        return;
+    };
+
+    let connecting = rt::timeout(
+        target.connect_timeout(),
+        upstream::connect(target, role, auth, &session.startup),
     );
-    refuse(stream, &refusal).await;
+    let connected = rt::select! {
+        _ = shutdown.cancelled() => return,
+        connected = connecting => connected,
+    };
+    let upstream = match connected {
+        Ok(Ok(upstream)) => upstream,
+        failed => {
+            let refusal = match &failed {
+                // Past authentication the target speaks to the role, about
+                // the session (connection limit, database gone): pass it on.
+                Ok(Err(UpstreamError::Refused {
+                    authenticated: true,
+                    raw,
+                    ..
+                })) => raw.clone(),
+                // Anything else is about how pgate reaches or logs in to the
+                // target: hosts, credentials, pg_hba. That stays in our logs.
+                Ok(Err(UpstreamError::Auth(_) | UpstreamError::Refused { .. })) => {
+                    ErrorResponse::fatal(
+                        sqlstate::CONNECTION_REJECTED,
+                        format!(
+                            "pgate could not log in to database \"{database}\" as role \"{role}\""
+                        ),
+                    )
+                    .hint("This is a pgate configuration problem: contact your administrator.")
+                    .encode()
+                }
+                _ => ErrorResponse::fatal(
+                    sqlstate::CONNECTION_FAILURE,
+                    format!("pgate could not reach database \"{database}\""),
+                )
+                .hint("Try again later; if it lasts, contact your administrator.")
+                .encode(),
+            };
+            let error = match failed {
+                Ok(Err(error)) => error.to_string(),
+                _ => format!("no answer within {:?}", target.connect_timeout()),
+            };
+            tracing::warn!(
+                target: "pgate::audit",
+                event = "pg_upstream_failed",
+                peer = %session.peer,
+                sub = %identity.sub,
+                username = %identity.username,
+                %database,
+                %role,
+                %error,
+                "could not open the session on the target"
+            );
+            if client.write_all(&refusal).await.is_ok() {
+                let _ = client.shutdown().await;
+            }
+            return;
+        }
+    };
+
+    let upstream::Upstream {
+        stream: mut server,
+        negotiation,
+        parameters,
+        backend_key,
+        ready,
+    } = upstream;
+    // Lives as long as the relay: the client's key dies with the session.
+    let registration = backend_key.map(|key| ctx.cancels.register(target.clone(), key));
+
+    let mut greeting = negotiation;
+    greeting.extend(AUTHENTICATION_OK);
+    greeting.extend(parameters);
+    if let Some(registration) = &registration {
+        greeting.extend(registration.backend_key_data());
+    }
+    greeting.extend(ready);
+    if client.write_all(&greeting).await.is_err() || client.flush().await.is_err() {
+        return;
+    }
+    let _ = client.get_ref().0.set_nodelay(true);
+
+    tracing::info!(
+        target: "pgate::audit",
+        event = "pg_session_start",
+        peer = %session.peer,
+        sub = %identity.sub,
+        username = %identity.username,
+        serial = %session.cert_serial,
+        %database,
+        %role,
+        "pg session opened"
+    );
+    let started = Instant::now();
+    let relayed = rt::select! {
+        relayed = tokio::io::copy_bidirectional(&mut client, &mut server) => Some(relayed),
+        _ = shutdown.cancelled() => None,
+    };
+    let (reason, sent, received) = match &relayed {
+        // Each side saw the other close, in order.
+        Some(Ok((sent, received))) => ("closed", Some(*sent), Some(*received)),
+        Some(Err(_)) => ("connection_lost", None, None),
+        None => ("shutdown", None, None),
+    };
+    if relayed.is_none() {
+        // `pgated` is stopping. Tell both sides instead of resetting them;
+        // the target rolls back whatever was open.
+        let _ = server.shutdown().await;
+        let _ = client.shutdown().await;
+    }
+    tracing::info!(
+        target: "pgate::audit",
+        event = "pg_session_end",
+        peer = %session.peer,
+        sub = %identity.sub,
+        username = %identity.username,
+        %database,
+        %role,
+        reason,
+        bytes_from_client = sent,
+        bytes_to_client = received,
+        duration_ms = started.elapsed().as_millis() as u64,
+        "pg session closed"
+    );
 }
 
 async fn handshake(ctx: &SessionContext, mut stream: TcpStream, peer: SocketAddr) -> Handshake {

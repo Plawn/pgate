@@ -122,6 +122,8 @@ fn serves_both_ports_and_stops_on_sigterm() {
         .env("PGATE_CA_KEY", &ca_key)
         .env("PGATE_PG_TLS_CERT", &tls_cert)
         .env("PGATE_PG_TLS_KEY", &tls_key)
+        // Any CA: nothing connects to the demo target here.
+        .env("PGATE_DEMO_TLS_CA", &tls_cert)
         .env("PGATE_AUTH_JWKS_URL", format!("http://{jwks}/jwks"))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -208,8 +210,11 @@ fn psql_goes_through_mtls(pg: SocketAddr, dir: &std::path::Path) {
         return;
     };
     // The server certificate was verified, the client certificate accepted,
-    // and the session stops at the authorization step.
-    assert!(with_cert.contains("authenticated as alice"), "{with_cert}");
+    // and the policy has no rule for a database called `app`.
+    assert!(
+        with_cert.contains("alice is not allowed to connect"),
+        "{with_cert}"
+    );
 
     // Explicitly none: libpq would otherwise pick ~/.postgresql/postgresql.crt.
     let missing = dir.join("missing");

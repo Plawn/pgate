@@ -13,6 +13,7 @@ pub mod controllers;
 pub mod env;
 pub mod locks;
 pub mod pg;
+pub mod policy;
 pub mod rate_limit;
 pub mod security;
 
@@ -41,6 +42,7 @@ impl App for PgatedApp {
             .register::<security::CreateJwtValidator>()
             .register::<ca::LoadUserCa>()
             .register::<pg::tls::LoadPgTls>()
+            .register::<pg::upstream::LoadTargets>()
             .register::<rate_limit::CreateCertRateLimiter>()
             .plugin(Health)
             .plugin(HttpTrace::new())

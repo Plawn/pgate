@@ -4,10 +4,10 @@
 défaut). Un client s'y authentifie avec le certificat court obtenu par
 `pgate login` : aucun mot de passe ne circule côté client.
 
-État : terminaison TLS, lecture du startup et identité (#1582). Le relais vers
-la base cible arrive avec #1583, la politique d'accès avec #1584 ; d'ici là une
-connexion authentifiée s'arrête à l'étape d'autorisation avec une erreur
-`0A000`.
+État : terminaison TLS, lecture du startup et identité (#1582), puis connexion
+à la base cible sous le rôle demandé et relais transparent (#1583). La
+politique *groupes → (base, rôle)* est appliquée ; `pgate db ls` et le reste de
+#1584 viennent ensuite.
 
 ## Déroulé d'une connexion
 
@@ -16,9 +16,10 @@ accept TCP
   ├─ 1er octet 0x16 ──────────────► TLS direct (ALPN « postgresql » obligatoire)
   ├─ SSLRequest ── réponse « S » ─► TLS
   ├─ GSSENCRequest ── « N » ──────► (une fois) retour au début
-  ├─ CancelRequest ───────────────► traité sans authentification (#1583)
+  ├─ CancelRequest ───────────────► traduit vers la base cible, sans authentification
   └─ StartupMessage en clair ─────► refus : TLS obligatoire
 TLS ─► StartupMessage ─► certificat client ─► identité ─► autorisation
+    ─► connexion à la cible (TLS, SCRAM) ─► relais ─► fermeture
 ```
 
 - TLS 1.2 ou 1.3 (rustls). Les deux négociations de PostgreSQL sont acceptées :
@@ -61,6 +62,90 @@ Chaque refus et chaque authentification réussie produit une ligne d'audit
 `pg_authenticated` avec `sub`, `username`, `serial`, `database`, `role`,
 `peer`).
 
+## Autorisation
+
+Refus par défaut. Une connexion passe si une règle de `pgate.policy.rules`
+nomme un groupe de l'utilisateur, la base demandée et le rôle demandé, et si ce
+rôle est déclaré dans `pgate.databases.<base>.roles`. Sinon, une seule réponse,
+que la base n'existe pas, que le rôle n'existe pas ou que la politique refuse :
+
+```text
+FATAL 28000: alice is not allowed to connect to database "demo" as role "demo_rw"
+```
+
+La base cible n'est pas contactée, et l'audit reçoit `pg_access_denied`. Être
+admin de pgate n'ouvre aucune base.
+
+## Connexion à la base cible
+
+`pgated` ouvre **une connexion à la cible par session cliente** (pas de
+pooling), sous le rôle PostgreSQL accordé :
+
+- **TLS** (`tls: verify-full`, le défaut) : `SSLRequest`, puis vérification du
+  certificat de la cible contre `tls_ca` et du nom d'hôte contre `host`.
+  `tls_ca` est obligatoire dans ce mode : sans lui `pgated` refuse de démarrer.
+  `tls: disable` n'a de sens que pour une base sur la même machine.
+- **Authentification** : SCRAM-SHA-256 avec le mot de passe du rôle
+  (`roles.<rôle>.password`, à fournir par variable d'environnement ou secret
+  monté). Une cible qui demande le mot de passe en clair ou en MD5 est
+  refusée : `pgated` ne l'envoie pas. Le mécanisme est derrière
+  `pg::upstream::UpstreamAuth`, pour accueillir l'authentification par
+  certificat (#1591) sans toucher au relais.
+- **Startup** : `user` est le rôle accordé, `database` le `dbname` de la cible
+  (par défaut le nom de l'entrée) ; les autres paramètres du client
+  (`application_name`, `options`, `client_encoding`…) sont transmis tels
+  quels, dans la version de protocole du client.
+- Le tout dans `connect_timeout_secs` (10 s par défaut).
+
+Le client reçoit ensuite `AuthenticationOk`, les `ParameterStatus` de la cible,
+un `BackendKeyData` **propre au proxy** et `ReadyForQuery`. À partir de là
+`pgated` ne lit plus le protocole : les octets passent dans les deux sens sans
+être modifiés ni mis en tampon au-delà d'un bloc, donc requêtes simples et
+étendues, `COPY`, `LISTEN`/`NOTIFY` et gros résultats fonctionnent comme en
+direct.
+
+### Annulation (Ctrl+C)
+
+Le client ne voit jamais la clé d'annulation de la cible. `pgated` lui en donne
+une à lui (PID et secret aléatoires) et garde la correspondance le temps de la
+session. Un `CancelRequest` — en clair ou dans TLS, sans certificat, comme le
+fait libpq — portant cette clé est rejoué vers la cible avec la vraie ; toute
+autre clé est ignorée en silence.
+
+### Fin de session
+
+Quand un côté ferme, l'autre est fermé aussitôt et la clé d'annulation est
+oubliée. À l'arrêt de `pgated`, les sessions ouvertes sont fermées des deux
+côtés sans attendre la fin des requêtes en cours.
+
+### Ce que le client voit en cas d'échec
+
+| Situation | Erreur renvoyée |
+|---|---|
+| Cible injoignable, TLS invalide, délai dépassé | `08006` `pgate could not reach database "demo"` |
+| La cible refuse les identifiants de `pgated` (mot de passe faux, `pg_hba`, méthode non gérée) | `08004` `pgate could not log in to database "demo" as role "demo_ro"` |
+| La cible refuse la session après l'authentification (trop de connexions, base absente…) | l'erreur de la cible, telle quelle |
+
+Dans les deux premiers cas le détail (adresse, message de la cible) va dans les
+logs de `pgated` (`pg_upstream_failed`), jamais au client.
+
+### Audit
+
+`pg_authenticated`, puis `pg_access_denied`, `pg_upstream_failed`, ou
+`pg_session_start` suivi de `pg_session_end` (`reason` : `closed`,
+`connection_lost` ou `shutdown` ; octets dans chaque sens ; durée).
+
+### Configuration (`pgate.databases.<nom>`)
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `host`, `port` | —, 5432 | Adresse de la cible. |
+| `dbname` | le nom de l'entrée | Base sur la cible. |
+| `tls` | `verify-full` | `verify-full` ou `disable`. |
+| `tls_ca` | — | Bundle PEM des CA de la cible ; obligatoire en `verify-full`. |
+| `roles.<rôle>.password` | — | Mot de passe SCRAM du rôle partagé. |
+| `connect_timeout_secs` | 10 | Budget pour joindre la cible et s'y authentifier. |
+
 ## Configuration (`pgate.listener`)
 
 | Clé | Défaut | Rôle |
@@ -98,8 +183,14 @@ sert pas ici.
 
 ## Limites connues
 
-- Un `CancelRequest` est accepté puis ignoré tant qu'il n'y a pas de session à
-  annuler (#1583).
+- Les clés d'annulation vivent dans la mémoire d'une instance : avec plusieurs
+  `pgated` derrière un répartiteur, un `CancelRequest` qui arrive sur une autre
+  instance est ignoré et la requête continue.
+- Les mots de passe des rôles sont lus au démarrage : une rotation demande un
+  redémarrage.
+- Le PID que la cible met dans ses notifications (`NOTIFY`) et que renvoie
+  `pg_backend_pid()` est le sien, pas celui annoncé au client.
+- Pas d'authentification par certificat vers la cible (#1591), ni de pooling.
 - Pas de révocation par numéro de série avant expiration : seul le verrou
   d'identité s'applique (#1586).
 - La limite de connexions en handshake est globale, pas par adresse source.

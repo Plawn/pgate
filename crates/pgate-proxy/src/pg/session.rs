@@ -34,7 +34,7 @@ use tokio_rustls::server::TlsStream;
 
 use crate::ca::UserCa;
 use crate::config::ListenerSettings;
-use crate::locks::Locks;
+use crate::locks::{LockState, Locks, unix_now};
 use crate::pg::cancel::CancelRegistry;
 use crate::pg::protocol::{
     self, CancelKey, ErrorResponse, FirstMessage, ProtocolError, Startup, sqlstate,
@@ -42,6 +42,7 @@ use crate::pg::protocol::{
 use crate::pg::tls::{ALPN_POSTGRESQL, PgTls};
 use crate::pg::upstream::{self, Targets, UpstreamError};
 use crate::policy::{Decision, Policy};
+use crate::sessions::{CloseReason, NewSession, Sessions};
 
 /// First byte of a TLS record carrying a handshake message.
 const TLS_HANDSHAKE: u8 = 0x16;
@@ -50,6 +51,17 @@ const LOGIN_HINT: &str = "Run `pgate login`, then connect again.";
 
 /// `AuthenticationOk`: the client is in. Sent only once the target is too.
 const AUTHENTICATION_OK: [u8; 9] = [b'R', 0, 0, 0, 8, 0, 0, 0, 0];
+
+/// Budget to tell a client why its session is closed: it may not be reading.
+const FAREWELL_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How a relayed session came to its end.
+enum End {
+    Relayed(std::io::Result<(u64, u64)>),
+    Shutdown,
+    Closed(CloseReason),
+    Expired,
+}
 
 /// Budget for passing a cancel request on to a target.
 const CANCEL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -64,6 +76,7 @@ pub struct SessionContext {
     cancels: Arc<CancelRegistry>,
     handshake_timeout: Duration,
     sessions: SessionCounter,
+    registry: Sessions,
 }
 
 impl SessionContext {
@@ -73,6 +86,7 @@ impl SessionContext {
         locks: Locks,
         targets: Targets,
         policy: Policy,
+        registry: Sessions,
         settings: &ListenerSettings,
     ) -> Self {
         Self {
@@ -84,6 +98,7 @@ impl SessionContext {
             cancels: Arc::default(),
             handshake_timeout: settings.handshake_timeout(),
             sessions: SessionCounter::new(settings.max_sessions),
+            registry,
         }
     }
 
@@ -330,6 +345,31 @@ async fn serve(
         backend_key,
         ready,
     } = upstream;
+    // Registered before the last look at the locks: a lock written from now
+    // on finds the session, one written before is seen below.
+    let mut open = ctx
+        .registry
+        .open(NewSession {
+            sub: identity.sub.clone(),
+            username: identity.username.clone(),
+            database: database.clone(),
+            role: role.clone(),
+            client_addr: session.peer.to_string(),
+            started_at: unix_now(),
+            expires_at: session
+                .cert_not_after
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map(|at| at.as_secs())
+                .unwrap_or_default(),
+        })
+        .await;
+    if let Some((reason, refusal)) = lock_refusal(&ctx.locks, identity) {
+        audit_refusal(session.peer, reason, Some(identity), Some(&session.startup));
+        open.finish().await;
+        refuse(&mut client, &refusal).await;
+        return;
+    }
+
     // Lives as long as the relay: the client's key dies with the session.
     let registration = backend_key.map(|key| ctx.cancels.register(target.clone(), key));
 
@@ -352,28 +392,66 @@ async fn serve(
         sub = %identity.sub,
         username = %identity.username,
         serial = %session.cert_serial,
+        session = %open.id(),
         %database,
         %role,
             %group,
         "pg session opened"
     );
     let started = Instant::now();
-    let relayed = rt::select! {
-        relayed = tokio::io::copy_bidirectional(&mut client, &mut server) => Some(relayed),
-        _ = shutdown.cancelled() => None,
+    // The session never outlives the certificate that opened it.
+    let validity = session
+        .cert_not_after
+        .duration_since(SystemTime::now())
+        .unwrap_or_default();
+    let end = rt::select! {
+        relayed = tokio::io::copy_bidirectional(&mut client, &mut server) => End::Relayed(relayed),
+        _ = shutdown.cancelled() => End::Shutdown,
+        reason = open.closed() => End::Closed(reason),
+        _ = tokio::time::sleep(validity) => End::Expired,
     };
-    let (reason, sent, received) = match &relayed {
+    let (reason, sent, received) = match &end {
         // Each side saw the other close, in order.
-        Some(Ok((sent, received))) => ("closed", Some(*sent), Some(*received)),
-        Some(Err(_)) => ("connection_lost", None, None),
-        None => ("shutdown", None, None),
+        End::Relayed(Ok((sent, received))) => ("closed", Some(*sent), Some(*received)),
+        End::Relayed(Err(_)) => ("connection_lost", None, None),
+        End::Shutdown => ("shutdown", None, None),
+        End::Closed(CloseReason::Locked { .. }) => ("revoked", None, None),
+        End::Closed(CloseReason::Killed) => ("killed", None, None),
+        End::Expired => ("certificate_expired", None, None),
     };
-    if relayed.is_none() {
-        // `pgated` is stopping. Tell both sides instead of resetting them;
-        // the target rolls back whatever was open.
-        let _ = server.shutdown().await;
-        let _ = client.shutdown().await;
+    // Say why before closing, as PostgreSQL does for a terminated backend.
+    // Best effort: a message the relay was in the middle of is cut short, and
+    // the client then sees a lost connection instead.
+    let farewell = match &end {
+        End::Relayed(_) | End::Shutdown => None,
+        End::Closed(CloseReason::Locked { reason }) => Some(
+            termination("your access was revoked by an administrator")
+                .detail(format!("Reason: {reason}")),
+        ),
+        End::Closed(CloseReason::Killed) => {
+            Some(termination("this session was closed by an administrator"))
+        }
+        End::Expired => {
+            Some(termination("your pgate certificate has expired").hint(LOGIN_HINT))
+        }
+    };
+    if let Some(farewell) = &farewell {
+        let _ = rt::timeout(FAREWELL_TIMEOUT, async {
+            client.write_all(&farewell.encode()).await?;
+            client.flush().await
+        })
+        .await;
     }
+    if !matches!(end, End::Relayed(_)) {
+        // Tell both sides instead of resetting them; the target rolls back
+        // whatever was open.
+        let _ = rt::timeout(FAREWELL_TIMEOUT, async {
+            let _ = server.shutdown().await;
+            let _ = client.shutdown().await;
+        })
+        .await;
+    }
+    open.finish().await;
     tracing::info!(
         target: "pgate::audit",
         event = "pg_session_end",
@@ -498,9 +576,9 @@ async fn handshake(ctx: &SessionContext, mut stream: TcpStream, peer: SocketAddr
         }
     };
 
-    if ctx.locks.is_locked(&verified.identity.sub) {
-        audit_refusal(peer, "locked", Some(&verified.identity), Some(&startup));
-        refuse(&mut *stream, &auth_refusal("this identity is locked")).await;
+    if let Some((reason, refusal)) = lock_refusal(&ctx.locks, &verified.identity) {
+        audit_refusal(peer, reason, Some(&verified.identity), Some(&startup));
+        refuse(&mut *stream, &refusal).await;
         return Handshake::Closed;
     }
 
@@ -533,6 +611,33 @@ async fn handshake(ctx: &SessionContext, mut stream: TcpStream, peer: SocketAddr
         peer,
     };
     Handshake::Session(stream, Box::new(session), slot)
+}
+
+/// Why `identity` may not open a session, if it may not.
+fn lock_refusal(locks: &Locks, identity: &Identity) -> Option<(&'static str, ErrorResponse)> {
+    match locks.check(&identity.sub) {
+        LockState::Free => None,
+        LockState::Locked(lock) => Some((
+            "locked",
+            auth_refusal("this identity is locked")
+                .detail(format!("Reason: {}", lock.reason))
+                .hint("Contact your administrator."),
+        )),
+        // Failing closed: an identity locked a minute ago must not get in
+        // because the store that says so is down.
+        LockState::Unknown => Some((
+            "locks_unavailable",
+            ErrorResponse::fatal(
+                sqlstate::CANNOT_CONNECT_NOW,
+                "pgate cannot check revocations right now, try again later",
+            ),
+        )),
+    }
+}
+
+/// What a client is told when its session is closed under it.
+fn termination(message: impl Into<String>) -> ErrorResponse {
+    ErrorResponse::fatal(sqlstate::ADMIN_SHUTDOWN, message)
 }
 
 fn auth_refusal(message: &str) -> ErrorResponse {

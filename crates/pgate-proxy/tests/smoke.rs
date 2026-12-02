@@ -126,6 +126,8 @@ fn serves_both_ports_and_stops_on_sigterm() {
         // Any CA: nothing connects to the demo target here.
         .env("PGATE_DEMO_TLS_CA", &tls_cert)
         .env("PGATE_AUTH_JWKS_URL", format!("http://{jwks}/jwks"))
+        // No state database: locks and sessions stay in the process.
+        .env("PGATE_STORE_URL", "")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()

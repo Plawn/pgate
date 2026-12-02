@@ -297,3 +297,46 @@ async fn a_wrong_password_in_our_configuration_stays_ours() {
     // The other role is unaffected.
     assert_eq!(setup.run("demo_rw", "select 1").await.trim(), "1");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the docker-compose stack and psql"]
+async fn a_lock_drops_the_open_session_and_refuses_the_next() {
+    let setup = Setup::new("lock", DEV_PASSWORDS).await;
+    let mut command = setup.psql("demo_ro");
+    command.args(["-c", "select pg_sleep(60)"]);
+    let started = Instant::now();
+    let running = tokio::task::spawn_blocking(move || command.output().unwrap());
+
+    // The query is running on the target when the lock falls.
+    for _ in 0..500 {
+        if setup.server.context.relayed_sessions() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(setup.server.sessions.local().len(), 1);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    setup.server.locks.insert(common::lock("sub-bob"));
+    pgate_proxy::revocation::sync(&setup.server.locks, &setup.server.sessions).await;
+
+    let output = running.await.unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("your access was revoked by an administrator"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("left the company"), "{stderr}");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the session outlived the lock"
+    );
+
+    let refused = setup.output("demo_ro", "select 1").await;
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success());
+    assert!(stderr.contains("this identity is locked"), "{stderr}");
+
+    setup.server.locks.remove("sub-bob");
+    assert_eq!(setup.run("demo_ro", "select 1").await.trim(), "1");
+}

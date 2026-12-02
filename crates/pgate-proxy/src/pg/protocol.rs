@@ -15,6 +15,10 @@ const MAX_STARTUP_LEN: usize = 10_000;
 
 pub mod sqlstate {
     pub const INVALID_AUTHORIZATION: &str = "28000";
+    /// The session is terminated from the outside (what `pg_terminate_backend` gives).
+    pub const ADMIN_SHUTDOWN: &str = "57P01";
+    /// The server cannot take the connection now; trying later may work.
+    pub const CANNOT_CONNECT_NOW: &str = "57P03";
     pub const TOO_MANY_CONNECTIONS: &str = "53300";
     pub const PROTOCOL_VIOLATION: &str = "08P01";
     pub const FEATURE_NOT_SUPPORTED: &str = "0A000";
@@ -148,6 +152,7 @@ fn parse_startup(protocol: u32, mut rest: &[u8]) -> Result<Startup, ProtocolErro
 pub struct ErrorResponse {
     pub code: &'static str,
     pub message: String,
+    pub detail: Option<String>,
     pub hint: Option<String>,
 }
 
@@ -156,8 +161,14 @@ impl ErrorResponse {
         Self {
             code,
             message: message.into(),
+            detail: None,
             hint: None,
         }
+    }
+
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
     }
 
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
@@ -177,6 +188,9 @@ impl ErrorResponse {
         field(b'V', "FATAL");
         field(b'C', self.code);
         field(b'M', &self.message);
+        if let Some(detail) = &self.detail {
+            field(b'D', detail);
+        }
         if let Some(hint) = &self.hint {
             field(b'H', hint);
         }

@@ -706,3 +706,91 @@ async fn shutdown_closes_open_sessions_on_both_sides() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn locking_an_identity_closes_its_sessions() {
+    let mut target = FakePostgres::start(Script::Echo).await;
+    let server = proxy_in_front_of(&target).await;
+    let cert = server.login(&alice());
+    let mut client = server.tls(Some(&cert)).await;
+    open(&mut client, "demo_ro", "demo").await;
+    assert!(matches!(target.next_event().await, Event::Startup(_)));
+    assert_eq!(server.sessions.local().len(), 1);
+
+    server.locks.insert(common::lock("sub-alice"));
+    // What the revocation task does on a notification or a tick.
+    pgate_proxy::revocation::sync(&server.locks, &server.sessions).await;
+
+    let farewell = read_refusal(&mut client).await;
+    assert_eq!(farewell.code, "57P01", "{farewell:?}");
+    assert!(farewell.message.contains("revoked"), "{farewell:?}");
+    assert!(
+        farewell
+            .detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("left the company"),
+        "{farewell:?}"
+    );
+    assert_eq!(target.next_event().await, Event::Closed);
+    wait_until("the session was not released", || {
+        server.context.active_sessions() == 0 && server.sessions.local().is_empty()
+    })
+    .await;
+
+    // The certificate is still valid, and worth nothing.
+    let mut again = server.tls(Some(&cert)).await;
+    let refusal = connect_as(&mut again, "demo_ro", "demo").await;
+    assert_eq!(refusal.code, "28000", "{refusal:?}");
+    assert!(refusal.message.contains("locked"), "{refusal:?}");
+}
+
+#[tokio::test]
+async fn one_session_can_be_closed_without_the_others() {
+    let target = FakePostgres::start(Script::Echo).await;
+    let server = proxy_in_front_of(&target).await;
+    let bob = Identity::new("sub-bob", "bob", ["db-app-read"]);
+    let mut alice_client = server.tls(Some(&server.login(&alice()))).await;
+    open(&mut alice_client, "demo_ro", "demo").await;
+    let mut bob_client = server.tls(Some(&server.login(&bob))).await;
+    open(&mut bob_client, "demo_ro", "demo").await;
+
+    let sessions = server.sessions.local();
+    assert_eq!(sessions.len(), 2);
+    let doomed = sessions.iter().find(|s| s.username == "alice").unwrap();
+    assert_eq!(
+        (doomed.database.as_str(), doomed.role.as_str()),
+        ("demo", "demo_ro")
+    );
+    assert!(server.sessions.kill(&doomed.id).await.unwrap());
+
+    let farewell = read_refusal(&mut alice_client).await;
+    assert_eq!(farewell.code, "57P01", "{farewell:?}");
+    assert!(farewell.message.contains("administrator"), "{farewell:?}");
+
+    // Bob's session is untouched: the target still echoes him.
+    let query = message(b'Q', b"select 1\0");
+    bob_client.write_all(&query).await.unwrap();
+    let mut echoed = vec![0u8; query.len()];
+    bob_client.read_exact(&mut echoed).await.unwrap();
+    assert_eq!(echoed, query);
+    assert_eq!(server.sessions.local().len(), 1);
+}
+
+#[tokio::test]
+async fn a_session_ends_when_its_certificate_expires() {
+    let mut target = FakePostgres::start(Script::Echo).await;
+    let server = proxy_in_front_of(&target).await;
+    // Issued 3598 s ago for an hour: two seconds left.
+    let issued_at = std::time::SystemTime::now() - Duration::from_secs(3598);
+    let cert = ClientCert::issue(&server.ca, &alice(), issued_at);
+    let mut client = server.tls(Some(&cert)).await;
+    open(&mut client, "demo_ro", "demo").await;
+    assert!(matches!(target.next_event().await, Event::Startup(_)));
+
+    let farewell = read_refusal(&mut client).await;
+    assert_eq!(farewell.code, "57P01", "{farewell:?}");
+    assert!(farewell.message.contains("expired"), "{farewell:?}");
+    assert!(farewell.hint.is_some(), "{farewell:?}");
+    assert_eq!(target.next_event().await, Event::Closed);
+}

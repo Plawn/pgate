@@ -1,29 +1,261 @@
-//! Locked identities: a locked user gets no new certificate.
+//! Locked identities: no certificate, no new session, open sessions closed.
 //!
-//! In-memory placeholder so the issuance path already asks the question;
-//! task #1586 backs it with the state store and adds the admin API.
+//! The truth is in the state store; every instance keeps a copy in memory,
+//! refreshed on notification and on a timer (see [`crate::revocation`]), so
+//! the question "is this identity locked?" never waits on the network. When
+//! the copy is too old to be trusted the answer is [`LockState::Unknown`],
+//! and the callers refuse.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use pgate_common::Identity;
+use pgate_common::api::LockInfo;
+use r2e::prelude::*;
+
+use crate::config::PgateSettings;
+use crate::store::{Store, StoreError};
+
+/// What is known about one identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LockState {
+    Free,
+    Locked(LockInfo),
+    /// The store has not answered for too long: nobody can tell.
+    Unknown,
+}
 
 #[derive(Clone, Default)]
 pub struct Locks {
-    subs: Arc<RwLock<HashSet<String>>>,
+    inner: Arc<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    store: Store,
+    max_staleness: Duration,
+    state: RwLock<State>,
+}
+
+#[derive(Default)]
+struct State {
+    /// By `sub`.
+    locks: HashMap<String, LockInfo>,
+    /// User name → `sub`, for the identities this instance has seen.
+    known: HashMap<String, String>,
+    /// Last time `locks` was read from the store.
+    synced_at: Option<Instant>,
+}
+
+pub fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or_default()
+}
+
+fn in_force(lock: &LockInfo, now: u64) -> bool {
+    lock.expires_at.is_none_or(|at| at > now)
 }
 
 impl Locks {
-    pub fn is_locked(&self, sub: &str) -> bool {
-        self.subs.read().unwrap_or_else(|e| e.into_inner()).contains(sub)
+    pub fn new(store: Store, max_staleness: Duration) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                store,
+                max_staleness,
+                state: RwLock::default(),
+            }),
+        }
     }
 
-    pub fn lock(&self, sub: &str) {
-        self.subs
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, State> {
+        self.inner.state.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn write(&self) -> std::sync::RwLockWriteGuard<'_, State> {
+        self.inner.state.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn store(&self) -> &Store {
+        &self.inner.store
+    }
+
+    pub fn check(&self, sub: &str) -> LockState {
+        let state = self.read();
+        if self.inner.store.is_shared()
+            && state
+                .synced_at
+                .is_none_or(|at| at.elapsed() > self.inner.max_staleness)
+        {
+            return LockState::Unknown;
+        }
+        match state.locks.get(sub) {
+            Some(lock) if in_force(lock, unix_now()) => LockState::Locked(lock.clone()),
+            _ => LockState::Free,
+        }
+    }
+
+    /// The locks in force, oldest first.
+    pub fn list(&self) -> Vec<LockInfo> {
+        let now = unix_now();
+        let mut locks: Vec<LockInfo> = self
+            .read()
+            .locks
+            .values()
+            .filter(|lock| in_force(lock, now))
+            .cloned()
+            .collect();
+        locks.sort_by(|a, b| (a.created_at, &a.sub).cmp(&(b.created_at, &b.sub)));
+        locks
+    }
+
+    /// Locks an identity, here and (through the store) everywhere.
+    pub async fn lock(&self, lock: LockInfo) -> Result<(), StoreError> {
+        if self.inner.store.is_shared() {
+            self.inner.store.put_lock(&lock).await?;
+        }
+        self.insert(lock);
+        Ok(())
+    }
+
+    /// Removes the lock of `sub`. `false`: there was none.
+    pub async fn unlock(&self, sub: &str) -> Result<bool, StoreError> {
+        let stored = if self.inner.store.is_shared() {
+            self.inner.store.delete_lock(sub).await?
+        } else {
+            false
+        };
+        Ok(self.remove(sub) || stored)
+    }
+
+    /// Reads the locks again from the store. Without a store, nothing to do.
+    pub async fn resync(&self) -> Result<(), StoreError> {
+        if !self.inner.store.is_shared() {
+            return Ok(());
+        }
+        let locks = self.inner.store.locks().await?;
+        let mut state = self.write();
+        state.locks = locks
+            .into_iter()
+            .map(|lock| (lock.sub.clone(), lock))
+            .collect();
+        state.synced_at = Some(Instant::now());
+        Ok(())
+    }
+
+    /// Notes that `identity` exists, so it can later be locked by user name.
+    pub async fn remember(&self, identity: &Identity) {
+        let known = self
             .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(sub.to_owned());
+            .known
+            .insert(identity.username.clone(), identity.sub.clone());
+        let changed = known.as_deref() != Some(identity.sub.as_str());
+        if changed && self.inner.store.is_shared() {
+            let stored = self
+                .inner
+                .store
+                .remember(&identity.sub, &identity.username);
+            if let Err(error) = stored.await {
+                tracing::warn!(%error, username = %identity.username, "cannot record the identity in the store");
+            }
+        }
     }
 
-    pub fn unlock(&self, sub: &str) {
-        self.subs.write().unwrap_or_else(|e| e.into_inner()).remove(sub);
+    /// The `sub` last seen under `username`.
+    pub async fn find_sub(&self, username: &str) -> Result<Option<String>, StoreError> {
+        if let Some(sub) = self.read().known.get(username) {
+            return Ok(Some(sub.clone()));
+        }
+        if self.inner.store.is_shared() {
+            return self.inner.store.find_sub(username).await;
+        }
+        Ok(None)
+    }
+
+    /// The user name `sub` was seen under by this instance.
+    pub fn username_of(&self, sub: &str) -> Option<String> {
+        let state = self.read();
+        state
+            .known
+            .iter()
+            .find(|(_, known)| known.as_str() == sub)
+            .map(|(username, _)| username.clone())
+    }
+
+    /// Puts a lock in the local copy only.
+    pub fn insert(&self, lock: LockInfo) {
+        self.write().locks.insert(lock.sub.clone(), lock);
+    }
+
+    /// Drops a lock from the local copy only.
+    pub fn remove(&self, sub: &str) -> bool {
+        self.write().locks.remove(sub).is_some()
+    }
+}
+
+/// The locks, already read once: the first connection is not refused for
+/// want of an answer from the store.
+#[producer]
+pub async fn create_locks(store: Store, settings: PgateSettings) -> Result<Locks, BootError> {
+    let locks = Locks::new(store, settings.store.max_staleness());
+    locks
+        .resync()
+        .await
+        .map_err(|error| format!("cannot read the locks from the state store: {error}"))?;
+    Ok(locks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lock(sub: &str, expires_at: Option<u64>) -> LockInfo {
+        LockInfo {
+            sub: sub.into(),
+            username: None,
+            reason: "test".into(),
+            author: "admin".into(),
+            created_at: unix_now(),
+            expires_at,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lock_holds_until_removed_or_expired() {
+        let locks = Locks::default();
+        assert_eq!(locks.check("a"), LockState::Free);
+
+        locks.lock(lock("a", None)).await.unwrap();
+        locks.lock(lock("gone", Some(unix_now() - 1))).await.unwrap();
+        locks
+            .lock(lock("later", Some(unix_now() + 60)))
+            .await
+            .unwrap();
+        assert!(matches!(locks.check("a"), LockState::Locked(_)));
+        assert_eq!(locks.check("gone"), LockState::Free);
+        assert!(matches!(locks.check("later"), LockState::Locked(_)));
+        let listed: Vec<String> = locks.list().into_iter().map(|lock| lock.sub).collect();
+        assert_eq!(listed.len(), 2);
+        assert!(!listed.contains(&"gone".to_owned()));
+
+        assert!(locks.unlock("a").await.unwrap());
+        assert!(!locks.unlock("a").await.unwrap());
+        assert_eq!(locks.check("a"), LockState::Free);
+    }
+
+    #[tokio::test]
+    async fn identities_are_found_by_user_name_once_seen() {
+        let locks = Locks::default();
+        assert_eq!(locks.find_sub("alice").await.unwrap(), None);
+        locks
+            .remember(&Identity::new("sub-alice", "alice", ["g"]))
+            .await;
+        assert_eq!(
+            locks.find_sub("alice").await.unwrap().as_deref(),
+            Some("sub-alice")
+        );
+        assert_eq!(locks.username_of("sub-alice").as_deref(), Some("alice"));
     }
 }

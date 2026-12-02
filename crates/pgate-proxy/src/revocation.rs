@@ -1,0 +1,115 @@
+//! Keeps this instance in step with the state store: locks written by any
+//! instance reach the sessions held here, within seconds.
+//!
+//! Two paths lead to the same place. `LISTEN` brings a change the moment it
+//! is committed; a timer reads everything again every few seconds, so a lost
+//! notification or a dropped connection delays a revocation, never loses it.
+
+use std::time::Duration;
+
+use r2e::rt::CancelToken;
+
+use crate::locks::Locks;
+use crate::sessions::{CloseReason, Sessions};
+use crate::store::{KILL_CHANNEL, LOCKS_CHANNEL};
+
+/// Pause before listening again after the store connection failed.
+const RECONNECT_DELAY: Duration = Duration::from_secs(1);
+
+/// Reads the locks again and closes the sessions they condemn.
+pub async fn sync(locks: &Locks, sessions: &Sessions) -> bool {
+    let synced = match locks.resync().await {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(%error, "cannot read the locks from the state store");
+            false
+        }
+    };
+    // Even on a failed read: the copy we hold may already name them.
+    let closed = sessions.close_locked(locks);
+    if closed > 0 {
+        tracing::info!(closed, "closing the sessions of locked identities");
+    }
+    synced
+}
+
+/// Runs until `shutdown`. Without a store there is nothing to follow.
+pub async fn run(locks: Locks, sessions: Sessions, interval: Duration, shutdown: CancelToken) {
+    let store = locks.store().clone();
+    if !store.is_shared() {
+        return;
+    }
+    let mut ticker = tokio::time::interval(interval);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut healthy = true;
+
+    loop {
+        let mut listener = tokio::select! {
+            _ = shutdown.cancelled() => return,
+            listener = store.listen() => listener.ok(),
+        };
+        // Whatever was announced while nobody listened.
+        sync(&locks, &sessions).await;
+
+        loop {
+            let notified = async {
+                match listener.as_mut() {
+                    Some(listener) => listener.try_recv().await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                _ = shutdown.cancelled() => return,
+                _ = ticker.tick() => {
+                    let synced = sync(&locks, &sessions).await;
+                    if synced != healthy {
+                        healthy = synced;
+                        if synced {
+                            tracing::info!("state store reachable again");
+                        } else {
+                            tracing::error!(
+                                "state store unreachable: new connections and certificates \
+                                 will be refused until it answers"
+                            );
+                        }
+                    }
+                    if synced {
+                        if let Err(error) = sessions.sync_store().await {
+                            tracing::warn!(%error, "cannot refresh the sessions in the state store");
+                        }
+                        if let Err(error) = store.purge().await {
+                            tracing::warn!(%error, "cannot purge the state store");
+                        }
+                    }
+                    if listener.is_none() {
+                        break;
+                    }
+                }
+                notification = notified => match notification {
+                    Ok(Some(notification)) => match notification.channel() {
+                        LOCKS_CHANNEL => {
+                            sync(&locks, &sessions).await;
+                        }
+                        KILL_CHANNEL => {
+                            sessions.close(notification.payload(), CloseReason::Killed);
+                        }
+                        _ => {}
+                    },
+                    // The connection was lost and is back: catch up.
+                    Ok(None) => {
+                        sync(&locks, &sessions).await;
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "lost the notifications of the state store");
+                        listener = None;
+                        tokio::select! {
+                            _ = shutdown.cancelled() => return,
+                            _ = tokio::time::sleep(RECONNECT_DELAY) => {}
+                        }
+                        break;
+                    }
+                },
+            }
+        }
+    }
+}

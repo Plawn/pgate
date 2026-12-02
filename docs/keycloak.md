@@ -99,7 +99,7 @@ Le refresh token d'un client public vit aussi longtemps que la session SSO :
 contrôle (`db ls`, renouvellement) pendant toute la validité du certificat sans
 redemander de mot de passe. Fermer la session côté Keycloak (logout, désactivation
 du compte) invalide le refresh token ; l'access token en cours reste valable au
-plus 5 minutes, et le certificat jusqu'à sa révocation côté pgate (#1586, #1588).
+plus 5 minutes, et le certificat jusqu'au verrouillage de l'identité côté pgate ([`revocation.md`](revocation.md)).
 
 Si le realm de production impose des sessions SSO plus courtes que 8 h, deux
 options : réduire `pgate.ca.cert_ttl_secs` en dessous, ou surcharger les durées

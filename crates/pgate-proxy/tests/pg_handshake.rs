@@ -92,13 +92,13 @@ async fn a_certificate_of_another_ca_is_refused() {
 async fn a_locked_identity_is_refused() {
     let server = Server::start().await;
     let cert = server.login(&alice());
-    server.locks.lock("sub-alice");
+    server.locks.insert(common::lock("sub-alice"));
     let mut stream = server.tls(Some(&cert)).await;
     let refusal = connect_as(&mut stream, "app_ro", "app").await;
     assert_eq!(refusal.code, "28000", "{refusal:?}");
     assert!(refusal.message.contains("locked"), "{refusal:?}");
 
-    server.locks.unlock("sub-alice");
+    server.locks.remove("sub-alice");
     let mut stream = server.tls(Some(&cert)).await;
     assert!(connect_as(&mut stream, "app_ro", "app").await.is_denial());
 }

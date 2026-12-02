@@ -14,6 +14,7 @@ use crate::locks::Locks;
 use crate::pg::session::{self, SessionContext};
 use crate::pg::tls::PgTls;
 use crate::pg::upstream::Targets;
+use crate::sessions::Sessions;
 use crate::policy::Policy;
 
 /// Connections that may be in their handshake, or being told why they are
@@ -65,17 +66,28 @@ pub struct PgListener;
 
 impl Plugin for PgListener {
     type Provided = (PgListenerHandle, SessionPool);
-    type Deps = (PgateSettings, StopHandle, UserCa, Locks, PgTls, Targets, Policy);
+    type Deps = (
+        PgateSettings,
+        StopHandle,
+        UserCa,
+        Locks,
+        PgTls,
+        Targets,
+        Policy,
+        Sessions,
+    );
     type Config = ();
     type Controllers = ();
 
     async fn build(
         self,
-        (settings, stop, ca, locks, tls, targets, policy): Self::Deps,
+        (settings, stop, ca, locks, tls, targets, policy, sessions): Self::Deps,
         _config: Option<()>,
         ctx: &mut PluginBuildContext,
     ) -> Result<Self::Provided, PluginBuildError> {
         let listener = settings.listener;
+        let resync = settings.store.resync_interval();
+        let revocation = (locks.clone(), sessions.clone());
         let handle = PgListenerHandle::default();
         let pool = SessionPool {
             pool: PoolExecutor::new(ExecutorConfig {
@@ -91,6 +103,7 @@ impl Plugin for PgListener {
                 locks,
                 targets,
                 policy.clone(),
+                sessions,
                 &listener,
             )),
         };
@@ -103,6 +116,11 @@ impl Plugin for PgListener {
             serve.track_named(
                 "policy reload",
                 crate::policy::reload_on_sighup(policy, shutdown.clone()),
+            );
+            let (locks, sessions) = revocation.clone();
+            serve.track_named(
+                "revocation sync",
+                crate::revocation::run(locks, sessions, resync, shutdown.clone()),
             );
             serve.track_named("pg listener", async move {
                 let bound = match bind.await {

@@ -1,6 +1,7 @@
 use pgate_common::api::{DatabaseAccess, DatabasesResponse};
 use r2e::prelude::*;
 
+use crate::controllers::certs::ensure_unlocked;
 use crate::locks::Locks;
 use crate::policy::Policy;
 use crate::security::PgateIdentity;
@@ -23,9 +24,7 @@ impl DatabasesController {
     #[get("/")]
     async fn list(&self) -> Result<Json<DatabasesResponse>, HttpError> {
         let identity = self.user.identity();
-        if self.locks.is_locked(&identity.sub) {
-            return Err(HttpError::forbidden("this identity is locked"));
-        }
+        ensure_unlocked(&self.locks, &identity.sub).map_err(|(_, refusal)| refusal)?;
         let databases = self
             .policy
             .accesses(identity)

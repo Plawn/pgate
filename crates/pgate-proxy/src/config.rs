@@ -281,11 +281,45 @@ pub struct PolicyRule {
 }
 
 /// The state store (locks, sessions, audit).
-#[derive(Deserialize, Clone, Default)]
+#[derive(Deserialize, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct StoreSettings {
-    /// `postgres://…` URL of the state database.
+    /// `postgres://…` URL of the state database. Unset or empty: state is
+    /// kept in memory, which suits one instance and loses locks on restart.
     pub url: Option<String>,
+    /// How often the locks are read again from the store, on top of the
+    /// notifications that follow every change.
+    pub resync_secs: u64,
+    /// How old the last successful read may be before `pgated` stops
+    /// trusting it: past that, new connections and certificates are refused.
+    pub max_staleness_secs: u64,
+    /// Budget to reach the store at boot.
+    pub connect_timeout_secs: u64,
+}
+
+impl Default for StoreSettings {
+    fn default() -> Self {
+        Self {
+            url: None,
+            resync_secs: 3,
+            max_staleness_secs: 15,
+            connect_timeout_secs: 5,
+        }
+    }
+}
+
+impl StoreSettings {
+    pub fn url(&self) -> Option<&str> {
+        self.url.as_deref().filter(|url| !url.trim().is_empty())
+    }
+
+    pub fn resync_interval(&self) -> Duration {
+        Duration::from_secs(self.resync_secs.max(1))
+    }
+
+    pub fn max_staleness(&self) -> Duration {
+        Duration::from_secs(self.max_staleness_secs)
+    }
 }
 
 // Hand-written: the URL carries the store password.
@@ -293,6 +327,8 @@ impl std::fmt::Debug for StoreSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StoreSettings")
             .field("url", &self.url.as_ref().map(|_| "<redacted>"))
+            .field("resync_secs", &self.resync_secs)
+            .field("max_staleness_secs", &self.max_staleness_secs)
             .finish()
     }
 }

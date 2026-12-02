@@ -70,3 +70,72 @@ pub struct ProxyResponse {
     /// `None` when clients are expected to trust it already.
     pub ca: Option<String>,
 }
+
+/// A revocation lock: the identity gets no certificate and no session.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct LockInfo {
+    /// Keycloak `sub` of the locked identity.
+    pub sub: String,
+    /// Its user name, when pgate knows it.
+    pub username: Option<String>,
+    pub reason: String,
+    /// User name of the administrator who locked.
+    pub author: String,
+    /// Seconds since the Unix epoch.
+    pub created_at: u64,
+    /// End of the lock; `None`: until unlocked.
+    pub expires_at: Option<u64>,
+}
+
+/// Body of `POST /api/v1/admin/locks`. One of `user` and `sub`.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct LockRequest {
+    /// User name, for an identity pgate has already seen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    /// Keycloak `sub`: works for anybody, seen or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
+    pub reason: String,
+    /// Lifetime of the lock; absent: until unlocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ttl_secs: Option<u64>,
+}
+
+/// Answer of `POST /api/v1/admin/locks`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct LockResponse {
+    pub lock: LockInfo,
+    /// Sessions closed by the instance that answered. The other instances
+    /// close theirs within seconds.
+    pub sessions_closed: usize,
+}
+
+/// Answer of `GET /api/v1/admin/locks`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct LocksResponse {
+    pub locks: Vec<LockInfo>,
+}
+
+/// One open PostgreSQL session.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SessionInfo {
+    pub id: String,
+    pub sub: String,
+    pub username: String,
+    pub database: String,
+    pub role: String,
+    pub client_addr: String,
+    /// Seconds since the Unix epoch.
+    pub started_at: u64,
+    /// End of validity of the certificate: the session is closed then.
+    pub expires_at: u64,
+    /// The pgated instance that holds the session.
+    pub instance: String,
+}
+
+/// Answer of `GET /api/v1/admin/sessions`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SessionsResponse {
+    pub sessions: Vec<SessionInfo>,
+}

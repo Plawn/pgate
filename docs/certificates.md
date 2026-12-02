@@ -91,7 +91,9 @@ faire avant toute diffusion hors de l'organisation.
 - Une fois le certificat vérifié, on en tire
   `{ identity { sub, username, groups, is_admin }, serial, not_after }`.
 
-La révocation avant expiration (par numéro de série) relève de la tâche #1586.
+Avant expiration, un accès se coupe en verrouillant l'identité
+([`revocation.md`](revocation.md)) ; il n'y a pas de révocation par numéro de
+série.
 
 ## Rotation de la CA
 

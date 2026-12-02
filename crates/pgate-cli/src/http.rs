@@ -78,6 +78,16 @@ impl Http {
         )
     }
 
+    pub fn delete_auth(&self, url: &str, bearer: &str) -> Result<Reply> {
+        finish(
+            url,
+            self.agent
+                .delete(url)
+                .header("Authorization", &format!("Bearer {bearer}"))
+                .call(),
+        )
+    }
+
     pub fn post_form(&self, url: &str, form: &[(&str, &str)]) -> Result<Reply> {
         finish(url, self.agent.post(url).send_form(form.iter().copied()))
     }

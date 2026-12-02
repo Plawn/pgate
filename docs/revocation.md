@@ -1,0 +1,149 @@
+# Révocation : verrous et sessions
+
+Un certificat pgate vit quelques heures. Quand il faut couper un accès avant
+(départ, poste volé, compte compromis), un administrateur **verrouille
+l'identité** : plus de certificat, plus de nouvelle connexion, et les sessions
+ouvertes sont fermées — sur toutes les instances, en quelques secondes.
+
+## Commandes
+
+Réservées au rôle `pgate-admin` (rôle du client `pgate-api`, voir
+[`keycloak.md`](keycloak.md)) ; les autres reçoivent `403`.
+
+```console
+$ pgate admin lock alice --reason "poste volé" --ttl 8h
+alice is locked for 8h 00m: no certificate, no new session.
+1 open session closed.
+
+$ pgate admin locks
+USER   ID                                    LOCKED  EXPIRES    BY     REASON
+alice  bf0dd32e-2d4a-42f1-966a-ca8cbf8b1000  2m ago  in 7h 57m  carol  poste volé
+
+$ pgate admin unlock alice
+alice is unlocked.
+
+$ pgate admin sessions
+SESSION       USER  DATABASE  ROLE     CLIENT          OPENED  CERT EXPIRES  INSTANCE
+75e5d16c77a9  bob   demo      demo_ro  10.0.0.7:58847  3m ago  in 7h 41m     414b708d
+
+$ pgate admin sessions kill 75e5d16c77a9
+Session 75e5d16c77a9 closed (bob on demo as demo_ro).
+```
+
+- `--reason` est obligatoire : il est montré à l'utilisateur et gardé dans
+  l'audit.
+- `--ttl` (`30m`, `8h`, `7d`…) lève le verrou tout seul ; sans lui il tient
+  jusqu'à `unlock`.
+- Le verrou porte sur le `sub` Keycloak, pas sur un certificat : il couvre
+  tous les certificats de la personne, présents et à venir. `pgate` connaît le
+  `sub` d'un nom d'utilisateur dès que celui-ci a obtenu un certificat ; pour
+  quelqu'un qu'il n'a jamais vu, `pgate admin lock <sub> --sub --reason …`.
+- `sessions kill` ferme une session sans verrouiller : l'utilisateur peut se
+  reconnecter.
+
+## Ce que voit l'utilisateur
+
+| Moment | Erreur |
+|---|---|
+| Session ouverte, identité verrouillée | `FATAL 57P01 your access was revoked by an administrator`, `DETAIL: Reason: …` |
+| Session fermée par `sessions kill` | `FATAL 57P01 this session was closed by an administrator` |
+| Certificat arrivé à expiration en cours de session | `FATAL 57P01 your pgate certificate has expired`, avec l'indice `pgate login` |
+| Nouvelle connexion, identité verrouillée | `FATAL 28000 this identity is locked`, `DETAIL: Reason: …` |
+| `pgate login`, `pgate db ls` | `403 this identity is locked: <raison>` |
+| Base d'état injoignable depuis trop longtemps | `FATAL 57P03 pgate cannot check revocations right now, try again later` (API : `503`) |
+
+`57P01` est le code de `pg_terminate_backend` : les clients et les pools le
+traitent comme une fin de session venue du serveur. Le message est écrit avant
+la fermeture « quand c'est possible » : si le client est au milieu d'un envoi
+ou ne lit plus, il ne voit qu'une connexion coupée. La requête en cours sur la
+base cible est abandonnée avec la connexion (la transaction est annulée par
+PostgreSQL).
+
+Une session ne survit jamais à son certificat : un minuteur aligné sur son
+`not_after` la ferme, même si rien d'autre ne se passe.
+
+## Fonctionnement
+
+- Chaque instance tient le registre de ses sessions (identité, base, rôle,
+  adresse, expiration) et une copie des verrous en mémoire : la question « cette
+  identité est-elle verrouillée ? » ne coûte aucun aller-retour réseau.
+- La vérité est dans la **base d'état** PostgreSQL (`pgate.store.url`), dont
+  le schéma est migré au démarrage (`crates/pgate-proxy/migrations/`) :
+  `pgate_locks`, `pgate_identities` (nom → `sub`), `pgate_sessions`.
+- Un verrou écrit par une instance est annoncé par `NOTIFY` ; les autres le
+  reçoivent sur `LISTEN`, relisent les verrous et ferment les sessions
+  concernées. En pratique : moins d'une seconde.
+- En plus, chaque instance relit tout toutes les `resync_secs` (3 s) : une
+  notification perdue ou une connexion `LISTEN` tombée retarde une révocation
+  de quelques secondes, elle ne la perd pas. C'est ce qui borne le délai à
+  moins de 5 s.
+- `sessions kill` ferme la session sur place si l'instance qui reçoit l'appel
+  la tient, sinon l'annonce par `NOTIFY` à celle qui la tient.
+- Les verrous survivent aux redémarrages : une instance les lit **avant** de
+  servir quoi que ce soit, et refuse de démarrer si la base d'état configurée
+  ne répond pas. Les verrous expirés sont ignorés tout de suite et purgés au
+  fil des resynchronisations ; les sessions d'une instance disparue aussi
+  (ligne non rafraîchie depuis 60 s).
+
+### Si la base d'état tombe
+
+`pgated` **échoue fermé**. Tant que sa copie des verrous a moins de
+`max_staleness_secs` (15 s), il continue sur cette copie. Au-delà il ne peut
+plus affirmer qu'une identité n'a pas été verrouillée ailleurs : les nouvelles
+connexions (`57P03`) et les certificats (`503`) sont refusés jusqu'au retour de
+la base. Les sessions déjà ouvertes continuent — elles ont été autorisées par
+une copie fraîche et restent bornées par leur certificat. Le retour est
+automatique, sans redémarrage.
+
+La base d'état est donc une dépendance de disponibilité du plan de connexion :
+à déployer en conséquence (réplica, bascule).
+
+### Sans base d'état
+
+`PGATE_STORE_URL` vide : verrous et sessions restent dans la mémoire du
+processus. Tout fonctionne sur **une** instance, mais les verrous sont perdus
+au redémarrage et rien ne se propage — à réserver au développement et aux
+tests. `pgated` le signale au démarrage.
+
+## API
+
+Toutes sous `/api/v1/admin`, avec `Authorization: Bearer <access token>` d'un
+administrateur.
+
+| Route | Corps / réponse |
+|---|---|
+| `GET /locks` | `{ "locks": [ { "sub", "username", "reason", "author", "created_at", "expires_at" } ] }` |
+| `POST /locks` | `{ "user" \| "sub", "reason", "ttl_secs"? }` → `{ "lock": {…}, "sessions_closed": n }` (sessions fermées sur l'instance qui répond). `404` si le nom n'a jamais été vu. |
+| `DELETE /locks/{user}` | nom d'utilisateur ou `sub` → le verrou retiré ; `404` s'il n'y en a pas. |
+| `GET /sessions` | `{ "sessions": [ { "id", "sub", "username", "database", "role", "client_addr", "started_at", "expires_at", "instance" } ] }`, toutes instances confondues |
+| `DELETE /sessions/{id}` | la session fermée ; `404` si aucune instance ne la tient. |
+
+Les dates sont des secondes Unix. Verrouiller une identité déjà verrouillée
+remplace le verrou (raison, auteur, échéance).
+
+## Audit
+
+Sur la cible de log `pgate::audit` : `identity_locked` (`sub`, `username`,
+`reason`, `author`, `expires_at`, `sessions_closed`), `identity_unlocked`,
+`session_killed`, et `pg_session_end` avec `reason` = `revoked`, `killed` ou
+`certificate_expired`.
+
+## Configuration (`pgate.store`)
+
+| Clé | Variable | Défaut | |
+|---|---|---|---|
+| `url` | `PGATE_STORE_URL` | base d'état du `docker-compose` | `postgres://…` ; vide = mémoire |
+| `resync_secs` | — | `3` | relecture périodique des verrous |
+| `max_staleness_secs` | — | `15` | âge au-delà duquel la copie n'est plus crue (échec fermé) |
+| `connect_timeout_secs` | — | `5` | délai de connexion au démarrage |
+
+## Limites connues
+
+- Pas de révocation d'un certificat précis (par numéro de série) : le verrou
+  porte sur l'identité entière.
+- Le verrou n'agit pas sur Keycloak : désactiver le compte là-bas reste
+  nécessaire pour les autres applications.
+- `sessions_closed` ne compte que l'instance qui a répondu ; les autres ferment
+  les leurs dans la seconde.
+- Verrouiller par nom suppose que le nom n'a pas changé de propriétaire dans
+  Keycloak ; en cas de doute, verrouiller par `sub`.

@@ -34,6 +34,14 @@ pub struct State {
     pub databases: Value,
     /// What `GET /api/v1/proxy` answers; null for a port nothing listens on.
     pub proxy: Value,
+    /// Whether the signed-in user holds the administrator role.
+    pub admin: bool,
+    /// What `GET /api/v1/admin/locks` answers.
+    pub locks: Vec<Value>,
+    /// What `GET /api/v1/admin/sessions` answers.
+    pub sessions: Vec<Value>,
+    /// Bodies received by `POST /api/v1/admin/locks`.
+    pub lock_requests: Vec<Value>,
 }
 
 impl State {
@@ -107,6 +115,8 @@ impl Stub {
         format!("{redirect}?state={}&code={code}", params["state"])
     }
 }
+
+const ADMIN: &str = "/api/v1/admin/";
 
 pub fn serve(stream: TcpStream, addr: SocketAddr, state: &Mutex<State>, ca: &CertificateAuthority) {
     let mut reader = BufReader::new(stream);
@@ -261,6 +271,71 @@ pub fn serve(stream: TcpStream, addr: SocketAddr, state: &Mutex<State>, ca: &Cer
                         "not_after": not_after,
                     }),
                 )
+            }
+        }
+        (method, path) if path.starts_with(ADMIN) => {
+            let named = |segment: &str| {
+                url::form_urlencoded::parse(segment.as_bytes())
+                    .next()
+                    .map(|(name, _)| name.into_owned())
+                    .unwrap_or_default()
+            };
+            if !bearer.is_some_and(|token| state.access_tokens.contains(&token)) {
+                (401, json!({ "error": "Unauthorized" }))
+            } else if !state.admin {
+                (
+                    403,
+                    json!({ "error": "this needs the pgate administrator role" }),
+                )
+            } else {
+                match (method, &path[ADMIN.len()..]) {
+                    ("GET", "locks") => (200, json!({ "locks": state.locks })),
+                    ("POST", "locks") => {
+                        let request: Value = serde_json::from_slice(&body).unwrap();
+                        state.lock_requests.push(request.clone());
+                        if request["user"] == "ghost" {
+                            (
+                                404,
+                                json!({ "error": "pgate has never seen a user named \"ghost\"" }),
+                            )
+                        } else {
+                            let lock = json!({
+                                "sub": request["sub"].as_str().unwrap_or("sub-of-user"),
+                                "username": request["user"],
+                                "reason": request["reason"],
+                                "author": "carol",
+                                "created_at": 1_000,
+                                "expires_at": request["ttl_secs"].as_u64().map(|ttl| u64::MAX / 2 + ttl),
+                            });
+                            state.locks.push(lock.clone());
+                            (200, json!({ "lock": lock, "sessions_closed": 2 }))
+                        }
+                    }
+                    ("DELETE", rest) if rest.starts_with("locks/") => {
+                        let user = named(&rest["locks/".len()..]);
+                        let found = state
+                            .locks
+                            .iter()
+                            .position(|lock| lock["username"] == user || lock["sub"] == user);
+                        match found {
+                            Some(at) => (200, state.locks.remove(at)),
+                            None => (404, json!({ "error": format!("\"{user}\" is not locked") })),
+                        }
+                    }
+                    ("GET", "sessions") => (200, json!({ "sessions": state.sessions })),
+                    ("DELETE", rest) if rest.starts_with("sessions/") => {
+                        let id = named(&rest["sessions/".len()..]);
+                        match state
+                            .sessions
+                            .iter()
+                            .position(|session| session["id"] == id)
+                        {
+                            Some(at) => (200, state.sessions.remove(at)),
+                            None => (404, json!({ "error": format!("no open session \"{id}\"") })),
+                        }
+                    }
+                    _ => (404, json!({ "error": "not found" })),
+                }
             }
         }
         _ => (404, json!({ "error": "not found" })),

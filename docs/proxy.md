@@ -51,7 +51,8 @@ affiche, et non une alerte TLS illisible.
 | Certificat pas encore valide | `28000` | `your pgate certificate is not valid yet` |
 | Certificat d'une autre CA | `28000` | `the client certificate was not issued by this pgate` |
 | Certificat invalide (pas un certificat utilisateur) | `28000` | `the client certificate is not a valid pgate certificate` |
-| Identité verrouillée | `28000` | `this identity is locked` |
+| Identité verrouillée | `28000` | `this identity is locked` (+ raison) |
+| Base d'état injoignable depuis plus de `max_staleness_secs` | `57P03` | `pgate cannot check revocations right now, try again later` |
 | Limite de sessions atteinte | `53300` | `pgate has reached its session limit, try again later` |
 | Startup malformé | `08P01` | selon le défaut |
 | Protocole autre que 3.x | `0A000` | `unsupported frontend protocol …` |
@@ -187,6 +188,10 @@ Quand un côté ferme, l'autre est fermé aussitôt et la clé d'annulation est
 oubliée. À l'arrêt de `pgated`, les sessions ouvertes sont fermées des deux
 côtés sans attendre la fin des requêtes en cours.
 
+Une session est aussi fermée, avec une erreur `57P01`, quand son identité est
+verrouillée, quand un administrateur la ferme, ou quand son certificat expire :
+voir [`revocation.md`](revocation.md).
+
 ### Ce que le client voit en cas d'échec
 
 | Situation | Erreur renvoyée |
@@ -203,7 +208,8 @@ logs de `pgated` (`pg_upstream_failed`), jamais au client.
 `pg_authenticated`, puis `pg_access_denied`, `pg_upstream_failed`, ou
 `pg_session_start` (avec le rôle accordé et `group`, le groupe dont la règle
 l'a ouvert) suivi de `pg_session_end` (`reason` : `closed`,
-`connection_lost` ou `shutdown` ; octets dans chaque sens ; durée).
+`connection_lost`, `shutdown`, `revoked`, `killed` ou `certificate_expired` ;
+octets dans chaque sens ; durée).
 
 ### Configuration (`pgate.databases.<nom>`)
 
@@ -275,5 +281,5 @@ demande d'annulation locale est rejouée sur une connexion TLS à part.
   `pg_backend_pid()` est le sien, pas celui annoncé au client.
 - Pas d'authentification par certificat vers la cible (#1591), ni de pooling.
 - Pas de révocation par numéro de série avant expiration : seul le verrou
-  d'identité s'applique (#1586).
+  d'identité s'applique ([`revocation.md`](revocation.md)).
 - La limite de connexions en handshake est globale, pas par adresse source.

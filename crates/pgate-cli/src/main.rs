@@ -1,5 +1,6 @@
 //! `pgate` — the user-facing CLI. No r2e here: this binary ships to laptops.
 
+mod admin;
 mod callback;
 mod commands;
 mod db;
@@ -57,6 +58,42 @@ enum Command {
     /// Database access.
     #[command(subcommand)]
     Db(DbCommand),
+    /// Revocation: locks and open sessions (needs the administrator role).
+    #[command(subcommand)]
+    Admin(AdminCommand),
+}
+
+#[derive(Subcommand)]
+enum AdminCommand {
+    /// Lock a user: no certificate, no new session, open sessions closed.
+    Lock {
+        /// User name, as pgate last saw it (or a Keycloak id with --sub).
+        user: String,
+        /// Why; shown to the user and kept in the audit trail.
+        #[arg(long)]
+        reason: String,
+        /// Lift the lock by itself after this long (30m, 8h, 7d…).
+        #[arg(long, value_parser = admin::parse_ttl)]
+        ttl: Option<u64>,
+        /// USER is a Keycloak id (`sub`), for somebody pgate has never seen.
+        #[arg(long)]
+        sub: bool,
+    },
+    /// Remove a lock, named by user name or Keycloak id.
+    Unlock { user: String },
+    /// List the locks in force.
+    Locks,
+    /// List the open sessions, or close one.
+    Sessions {
+        #[command(subcommand)]
+        action: Option<SessionsCommand>,
+    },
+}
+
+#[derive(Subcommand)]
+enum SessionsCommand {
+    /// Close one session, by the id `pgate admin sessions` shows.
+    Kill { id: String },
 }
 
 #[derive(Subcommand)]
@@ -118,6 +155,24 @@ fn main() -> ExitCode {
         }),
         Command::Status => commands::status(cli.profile),
         Command::Logout => commands::logout(cli.profile),
+        Command::Admin(AdminCommand::Lock {
+            user,
+            reason,
+            ttl,
+            sub,
+        }) => admin::lock(admin::LockOptions {
+            profile: cli.profile,
+            user,
+            by_sub: sub,
+            reason,
+            ttl_secs: ttl,
+        }),
+        Command::Admin(AdminCommand::Unlock { user }) => admin::unlock(cli.profile, user),
+        Command::Admin(AdminCommand::Locks) => admin::locks(cli.profile),
+        Command::Admin(AdminCommand::Sessions { action: None }) => admin::sessions(cli.profile),
+        Command::Admin(AdminCommand::Sessions {
+            action: Some(SessionsCommand::Kill { id }),
+        }) => admin::kill(cli.profile, id),
         Command::Db(DbCommand::Ls) => commands::db_ls(cli.profile),
         Command::Db(DbCommand::Connect {
             database,

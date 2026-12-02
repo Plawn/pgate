@@ -5,7 +5,7 @@ manière de Teleport. L'utilisateur se connecte avec `pgate login`, reçoit un
 certificat valable quelques heures, puis atteint ses bases à travers `pgated`,
 qui applique une politique *groupes Keycloak → (base, rôle PostgreSQL)*.
 
-> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (#1580, voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (#1581, voir [`docs/cli.md`](docs/cli.md)). Port PostgreSQL en mTLS avec identité tirée du certificat (#1582) puis relais vers la base cible sous le rôle accordé (#1583, voir [`docs/proxy.md`](docs/proxy.md)). Politique *groupes → (base, rôle)* rechargeable sur SIGHUP, `GET /api/v1/databases` et `pgate db ls` (#1584). `pgate db connect` (psql), `pgate db env` (variables `PG*`) et `pgate db proxy` (tunnel local pour DBeaver, DataGrip, applications) (#1585).
+> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (#1580, voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (#1581, voir [`docs/cli.md`](docs/cli.md)). Port PostgreSQL en mTLS avec identité tirée du certificat (#1582) puis relais vers la base cible sous le rôle accordé (#1583, voir [`docs/proxy.md`](docs/proxy.md)). Politique *groupes → (base, rôle)* rechargeable sur SIGHUP, `GET /api/v1/databases` et `pgate db ls` (#1584). `pgate db connect` (psql), `pgate db env` (variables `PG*`) et `pgate db proxy` (tunnel local pour DBeaver, DataGrip, applications) (#1585). Révocation : verrou d'identité, coupure des sessions ouvertes sur toutes les instances, `pgate admin lock / unlock / locks / sessions` (#1586, voir [`docs/revocation.md`](docs/revocation.md)).
 
 ## Organisation
 
@@ -63,7 +63,7 @@ valeurs sensibles ou propres à un environnement se surchargent par variable :
 | `PGATE_PG_TLS_CA` | `../../dev/certs/pgated.crt` | CA de ce certificat, distribuée aux clients (`GET /api/v1/proxy`) ; vide = CA publique |
 | `PGATE_PG_PUBLIC_HOST` | — | hôte du port PostgreSQL vu des clients, s'il diffère de celui de l'API |
 | `R2E_SERVER_PORT` | `8080` | port de l'API de contrôle |
-| `PGATE_STORE_URL` | base d'état locale | URL de la base d'état |
+| `PGATE_STORE_URL` | base d'état locale | URL de la base d'état (verrous, sessions) ; vide = en mémoire, une seule instance ([`docs/revocation.md`](docs/revocation.md)) |
 | `PGATE_POLICY_FILE` | aucun | fichier de règles relu sur `SIGHUP` ([`docs/proxy.md`](docs/proxy.md#autorisation)) |
 | `PGATE_DEMO_HOST`, `PGATE_DEMO_TLS_CA` | `localhost`, `../../dev/certs/target-ca.crt` | base cible de démo |
 | `PGATE_DEMO_RO_PASSWORD`, `PGATE_DEMO_RW_PASSWORD` | `demo_ro`, `demo_rw` | mots de passe des rôles partagés |

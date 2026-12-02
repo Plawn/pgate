@@ -8,10 +8,12 @@ pub mod pg;
 use std::time::Duration;
 
 use pgate_ca::CertificateAuthority;
+use pgate_common::api::LockInfo;
 use pgate_proxy::ca::UserCa;
 use pgate_proxy::config::{DatabaseSettings, RoleSettings};
 use pgate_proxy::pg::tls::PgTls;
 use pgate_proxy::pg::upstream::{Target, Targets};
+use pgate_proxy::store::Store;
 
 pub const CERT_TTL: Duration = Duration::from_secs(8 * 3600);
 
@@ -46,6 +48,23 @@ pub fn pg_tls() -> PgTls {
         .unwrap()
         .with_ca(&cert)
         .unwrap()
+}
+
+/// No state database: locks and sessions live in the process.
+pub fn store() -> Store {
+    Store::memory()
+}
+
+/// A lock on `sub`, without an end.
+pub fn lock(sub: &str) -> LockInfo {
+    LockInfo {
+        sub: sub.into(),
+        username: None,
+        reason: "left the company".into(),
+        author: "root".into(),
+        created_at: pgate_proxy::locks::unix_now(),
+        expires_at: None,
+    }
 }
 
 /// The catalog of `application.yaml` (database `demo`, roles `demo_ro` and

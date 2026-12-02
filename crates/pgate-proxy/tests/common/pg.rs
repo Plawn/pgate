@@ -13,6 +13,7 @@ use pgate_proxy::pg::session::{self, SessionContext};
 use pgate_proxy::pg::tls::PgTls;
 use pgate_proxy::pg::upstream::Targets;
 use pgate_proxy::policy::Policy;
+use pgate_proxy::sessions::Sessions;
 use r2e::rt::CancelToken;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
@@ -30,6 +31,7 @@ pub struct Server {
     pub server_cert: String,
     pub ca: UserCa,
     pub locks: Locks,
+    pub sessions: Sessions,
     pub context: Arc<SessionContext>,
     pub shutdown: CancelToken,
 }
@@ -48,12 +50,14 @@ impl Server {
         let (server_cert, server_key) = super::server_cert();
         let tls = PgTls::from_pem(&server_cert, &server_key).unwrap();
         let (ca, locks) = (super::user_ca(), Locks::default());
+        let sessions = Sessions::default();
         let context = Arc::new(SessionContext::new(
             tls,
             ca.clone(),
             locks.clone(),
             targets,
             policy,
+            sessions.clone(),
             &settings,
         ));
         let shutdown = CancelToken::new();
@@ -76,6 +80,7 @@ impl Server {
             server_cert,
             ca,
             locks,
+            sessions,
             context,
             shutdown,
         }
@@ -179,6 +184,7 @@ pub fn startup_message(params: &[(&str, &str)]) -> Vec<u8> {
 pub struct Refusal {
     pub code: String,
     pub message: String,
+    pub detail: Option<String>,
     pub hint: Option<String>,
 }
 
@@ -202,6 +208,7 @@ pub async fn read_refusal<S: AsyncRead + Unpin>(stream: &mut S) -> Refusal {
     let refusal = Refusal {
         code: field(b'C').unwrap(),
         message: field(b'M').unwrap(),
+        detail: field(b'D'),
         hint: field(b'H'),
     };
     assert_closed(stream).await;

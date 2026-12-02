@@ -10,12 +10,12 @@ use pgate_proxy::locks::Locks;
 use r2e_test::{TestApp, TestJwt};
 use serde_json::json;
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()))]
 async fn health_is_up(app: TestApp) {
     app.get("/health").send().await.assert_ok();
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()))]
 async fn info_describes_the_proxy(app: TestApp) {
     let response = app.get("/api/v1/info").send().await;
     response
@@ -26,12 +26,12 @@ async fn info_describes_the_proxy(app: TestApp) {
     assert!(response.json::<serde_json::Value>()["pg_listen"].is_null());
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()))]
 async fn metrics_are_exposed(app: TestApp) {
     app.get("/metrics").send().await.assert_ok();
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()))]
 async fn dev_configuration_matches_the_schema(app: TestApp, #[inject] settings: PgateSettings) {
     let _ = app;
     assert_eq!(settings.listener.max_sessions, 512);
@@ -52,7 +52,7 @@ async fn dev_configuration_matches_the_schema(app: TestApp, #[inject] settings: 
     assert_eq!(writers.roles, ["demo_ro", "demo_rw"]);
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()))]
 async fn secrets_are_redacted_in_debug_output(app: TestApp, #[inject] settings: PgateSettings) {
     let _ = app;
     let dump = format!("{settings:?}");
@@ -77,7 +77,7 @@ fn token(jwt: &TestJwt, sub: &str, groups: &[&str]) -> String {
         .build()
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()))]
 async fn databases_lists_only_what_the_groups_grant(app: TestApp, jwt: TestJwt) {
     let list = async |groups: &[&str]| {
         let response = app
@@ -107,7 +107,7 @@ async fn databases_lists_only_what_the_groups_grant(app: TestApp, jwt: TestJwt) 
     assert!(list(&["db-app", "db-app-reader"]).await.is_empty());
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()))]
 async fn databases_needs_a_token_and_an_unlocked_identity(
     app: TestApp,
     jwt: TestJwt,
@@ -118,7 +118,7 @@ async fn databases_needs_a_token_and_an_unlocked_identity(
         .await
         .assert_unauthorized();
 
-    locks.lock("sub-bob");
+    locks.insert(common::lock("sub-bob"));
     app.get("/api/v1/databases")
         .bearer(&token(&jwt, "sub-bob", &["db-app-write"]))
         .send()
@@ -126,7 +126,7 @@ async fn databases_needs_a_token_and_an_unlocked_identity(
         .assert_forbidden();
 }
 
-#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()))]
 async fn proxy_endpoint_is_public(app: TestApp, #[inject] settings: PgateSettings) {
     let response = app.get("/api/v1/proxy").send().await;
     response.assert_ok();
@@ -148,7 +148,7 @@ async fn proxy_endpoint_is_public(app: TestApp, #[inject] settings: PgateSetting
 #[r2e::test(
     app = PgatedApp,
     with = |b| b
-        .override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets())
+        .override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store())
         .override_config_value("pgate.listener.public_host", "db.example.com")
         .override_config_value("pgate.listener.public_port", 5432)
 )]

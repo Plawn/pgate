@@ -173,6 +173,12 @@ d'utilisateur quelconque, pas de mot de passe, SSL désactivé (ou « prefer »)
 - Un client configuré en `sslmode=require` échoue : le tunnel ne propose pas
   TLS (le chiffrement est entre le tunnel et `pgated`).
 
+## Administration
+
+`pgate admin lock / unlock / locks / sessions` verrouillent une identité et
+ferment des sessions ; réservé au rôle `pgate-admin`. Voir
+[`revocation.md`](revocation.md).
+
 ## Erreurs courantes
 
 | Message | Cause |
@@ -186,6 +192,8 @@ d'utilisateur quelconque, pas de mot de passe, SSL désactivé (ou « prefer »)
 | `psql was not found in your PATH` | `db connect` a besoin du client PostgreSQL ; sinon `db proxy` et un autre client. |
 | `127.0.0.1:5433 is already in use` | Un autre tunnel ou un PostgreSQL local occupe le port : `--port`. |
 | `FATAL: cannot reach pgated: …` (dans le client) | Le tunnel n'atteint pas le port PostgreSQL de `pgated`, ou ne peut pas vérifier son certificat ; le détail est aussi dans le terminal du tunnel. Si le certificat du serveur a changé, `pgate login` récupère la nouvelle CA. |
+| `FATAL: your access was revoked by an administrator` | Identité verrouillée pendant la session ; la raison suit. |
+| `cannot …: this needs the pgate administrator role` | `pgate admin` sans le rôle `pgate-admin`. |
 | `FATAL: … is not allowed to connect to database …` | Refus de la politique ; l'indice liste vos rôles. |
 
 Codes de sortie : `0` succès, `1` erreur, `2` arguments invalides ;

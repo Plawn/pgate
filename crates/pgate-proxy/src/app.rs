@@ -15,9 +15,13 @@ pub mod locks;
 pub mod pg;
 pub mod policy;
 pub mod rate_limit;
+pub mod revocation;
 pub mod security;
+pub mod sessions;
+pub mod store;
 
 use config::RootConfig;
+use controllers::admin::AdminController;
 use controllers::certs::CertsController;
 use controllers::databases::DatabasesController;
 use controllers::info::{InfoController, ProxyController};
@@ -39,8 +43,10 @@ impl App for PgatedApp {
             // Picked up by r2e at `prepare()`: lets the PG listener trigger a
             // graceful shutdown when its port cannot be bound.
             .provide(StopHandle::new())
-            .provide(locks::Locks::default())
             .register::<security::CreateJwtValidator>()
+            .register::<store::LoadStore>()
+            .register::<locks::CreateLocks>()
+            .register::<sessions::CreateSessions>()
             .register::<ca::LoadUserCa>()
             .register::<pg::tls::LoadPgTls>()
             .register::<pg::upstream::LoadTargets>()
@@ -65,6 +71,7 @@ impl App for PgatedApp {
             .register_controller::<InfoController>()
             .register_controller::<CertsController>()
             .register_controller::<DatabasesController>()
-            .register_controller::<ProxyController>())
+            .register_controller::<ProxyController>()
+            .register_controller::<AdminController>())
     }
 }

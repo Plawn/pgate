@@ -8,6 +8,7 @@ de courte durée.
 |---|---|---|
 | `POST /api/v1/certs` | `Authorization: Bearer <access token>` | Signe un CSR pour l'identité du token. |
 | `GET /api/v1/databases` | `Authorization: Bearer <access token>` | Bases et rôles ouverts à l'identité du token. |
+| `/api/v1/admin/*` | token d'un administrateur (`pgate-admin`) | Verrous et sessions : [`revocation.md`](revocation.md). |
 | `GET /api/v1/ca` | aucune | Certificats des CA utilisateurs acceptées (PEM). |
 | `GET /api/v1/auth` | aucune | Où la CLI doit se connecter : `{ "issuer", "client_id" }`. |
 | `GET /api/v1/info` | aucune | Nom et version du service. |
@@ -99,9 +100,9 @@ l'activer si `pgated` est joignable directement, l'en-tête serait falsifiable.
 | `api.cert_rate_limit.max` / `.window_secs` | — | `10` / `60` | |
 | `ca.cert`, `ca.key` | `PGATE_CA_CERT`, `PGATE_CA_KEY` | `../../dev/certs/user-ca.{crt,key}` | CA qui signe ; `pgated` refuse de démarrer sans elle. |
 
-Le verrouillage d'identité est pour l'instant un registre en mémoire sans
-commande d'administration ; il sera branché sur la base d'état avec la
-révocation (#1586).
+Une identité verrouillée reçoit `403 this identity is locked: <raison>` ; si la
+base d'état ne répond plus depuis trop longtemps, `503`. Verrous, sessions et
+routes `/api/v1/admin/*` : [`revocation.md`](revocation.md).
 
 ## Essayer à la main
 

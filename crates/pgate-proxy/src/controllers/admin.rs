@@ -1,0 +1,181 @@
+use pgate_common::api::{
+    LockInfo, LockRequest, LockResponse, LocksResponse, SessionInfo, SessionsResponse,
+};
+use r2e::prelude::*;
+
+use crate::locks::{Locks, unix_now};
+use crate::security::PgateIdentity;
+use crate::sessions::{CloseReason, Sessions};
+use crate::store::StoreError;
+
+/// Longest reason kept with a lock.
+const MAX_REASON: usize = 500;
+
+/// Revocation. Every route needs a token carrying the administrator role
+/// (`pgate.auth.admin_role`, on the `pgate.auth.audience` client).
+#[controller(path = "/api/v1/admin")]
+pub struct AdminController {
+    #[inject(identity)]
+    user: PgateIdentity,
+    #[inject]
+    locks: Locks,
+    #[inject]
+    sessions: Sessions,
+}
+
+#[routes]
+impl AdminController {
+    #[get("/locks")]
+    async fn locks(&self) -> Result<Json<LocksResponse>, HttpError> {
+        admin(&self.user)?;
+        Ok(Json(LocksResponse {
+            locks: self.locks.list(),
+        }))
+    }
+
+    /// Locks an identity: no certificate, no new session, and the sessions it
+    /// has open are closed.
+    #[post("/locks")]
+    async fn lock(&self, Json(request): Json<LockRequest>) -> Result<Json<LockResponse>, HttpError> {
+        let author = admin(&self.user)?;
+        let reason = request.reason.trim();
+        if reason.is_empty() {
+            return Err(HttpError::bad_request("a reason is required"));
+        }
+        if reason.chars().count() > MAX_REASON {
+            return Err(HttpError::bad_request(format!(
+                "the reason is limited to {MAX_REASON} characters"
+            )));
+        }
+        let given = |value: &Option<String>| {
+            value
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+        };
+        let (sub, username) = match (given(&request.sub), given(&request.user)) {
+            (Some(sub), None) => {
+                let username = self.locks.username_of(&sub);
+                (sub, username)
+            }
+            (None, Some(user)) => match self.locks.find_sub(&user).await.map_err(store_error)? {
+                Some(sub) => (sub, Some(user)),
+                None => {
+                    return Err(HttpError::not_found(format!(
+                        "pgate has never seen a user named \"{user}\": \
+                         lock the identity by its Keycloak id (sub) instead"
+                    )));
+                }
+            },
+            _ => return Err(HttpError::bad_request("give either `user` or `sub`")),
+        };
+        if request.ttl_secs == Some(0) {
+            return Err(HttpError::bad_request("ttl_secs must be greater than 0"));
+        }
+        let now = unix_now();
+        let lock = LockInfo {
+            sub,
+            username,
+            reason: reason.to_owned(),
+            author: author.clone(),
+            created_at: now,
+            expires_at: request.ttl_secs.map(|ttl| now.saturating_add(ttl)),
+        };
+        self.locks.lock(lock.clone()).await.map_err(store_error)?;
+        // The sessions held here; the other instances are told by the store.
+        let sessions_closed = self.sessions.close_identity(
+            &lock.sub,
+            &CloseReason::Locked {
+                reason: lock.reason.clone(),
+            },
+        );
+        tracing::warn!(
+            target: "pgate::audit",
+            event = "identity_locked",
+            sub = %lock.sub,
+            username = lock.username.as_deref(),
+            reason = %lock.reason,
+            author,
+            expires_at = lock.expires_at,
+            sessions_closed,
+            "identity locked"
+        );
+        Ok(Json(LockResponse {
+            lock,
+            sessions_closed,
+        }))
+    }
+
+    /// Removes a lock, named by the `sub` or the user name it holds.
+    #[delete("/locks/{user}")]
+    async fn unlock(&self, Path(user): Path<String>) -> Result<Json<LockInfo>, HttpError> {
+        let author = admin(&self.user)?;
+        let lock = self
+            .locks
+            .list()
+            .into_iter()
+            .find(|lock| lock.sub == user || lock.username.as_deref() == Some(user.as_str()))
+            .ok_or_else(|| HttpError::not_found(format!("\"{user}\" is not locked")))?;
+        self.locks.unlock(&lock.sub).await.map_err(store_error)?;
+        tracing::warn!(
+            target: "pgate::audit",
+            event = "identity_unlocked",
+            sub = %lock.sub,
+            username = lock.username.as_deref(),
+            author,
+            "identity unlocked"
+        );
+        Ok(Json(lock))
+    }
+
+    /// The sessions open on every instance.
+    #[get("/sessions")]
+    async fn sessions(&self) -> Result<Json<SessionsResponse>, HttpError> {
+        admin(&self.user)?;
+        let sessions = self.sessions.all().await.map_err(store_error)?;
+        Ok(Json(SessionsResponse { sessions }))
+    }
+
+    /// Closes one session, whichever instance holds it.
+    #[delete("/sessions/{id}")]
+    async fn kill(&self, Path(id): Path<String>) -> Result<Json<SessionInfo>, HttpError> {
+        let author = admin(&self.user)?;
+        let all = self.sessions.all().await.map_err(store_error)?;
+        let session = all
+            .into_iter()
+            .find(|session| session.id == id)
+            .ok_or_else(|| HttpError::not_found(format!("no open session \"{id}\"")))?;
+        if !self.sessions.kill(&id).await.map_err(store_error)? {
+            return Err(HttpError::not_found(format!("no open session \"{id}\"")));
+        }
+        tracing::warn!(
+            target: "pgate::audit",
+            event = "session_killed",
+            session = %id,
+            sub = %session.sub,
+            username = %session.username,
+            author,
+            "session closed by an administrator"
+        );
+        Ok(Json(session))
+    }
+}
+
+/// The administrator's user name, or the refusal for anybody else.
+fn admin(user: &PgateIdentity) -> Result<String, HttpError> {
+    let identity = user.identity();
+    if identity.is_admin {
+        Ok(identity.username.clone())
+    } else {
+        Err(HttpError::forbidden("this needs the pgate administrator role"))
+    }
+}
+
+fn store_error(error: StoreError) -> HttpError {
+    tracing::error!(%error, "state store request failed");
+    HttpError::from_status(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "the state store is unreachable, try again later",
+    )
+}

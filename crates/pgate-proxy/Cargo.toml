@@ -29,7 +29,9 @@ thiserror = { workspace = true }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tracing = { workspace = true }
 postgres-protocol = "0.6"
-tokio = { version = "1", default-features = false, features = ["io-util", "net", "signal"] }
+tokio = { version = "1", default-features = false, features = ["io-util", "net", "signal", "sync", "time"] }
+# The state store. No query macros: nothing to check against a live database at build time.
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "migrate", "macros"] }
 getrandom = "0.3"
 
 [dev-dependencies]

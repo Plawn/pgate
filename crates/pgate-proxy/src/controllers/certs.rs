@@ -7,7 +7,7 @@ use r2e::prelude::*;
 
 use crate::ca::UserCa;
 use crate::config::PgateSettings;
-use crate::locks::Locks;
+use crate::locks::{LockState, Locks};
 use crate::rate_limit::CertRateLimit;
 use crate::security::PgateIdentity;
 
@@ -42,18 +42,20 @@ impl CertsController {
             .map(|ip| ip.to_string())
             .unwrap_or_else(|| "unknown".into());
 
-        if self.locks.is_locked(&identity.sub) {
+        if let Err((reason, refusal)) = ensure_unlocked(&self.locks, &identity.sub) {
             tracing::warn!(
                 target: "pgate::audit",
                 event = "cert_refused",
-                reason = "locked",
+                reason,
                 sub = %identity.sub,
                 username = %identity.username,
                 client_ip = %client_ip,
-                "certificate refused: identity is locked"
+                "certificate refused"
             );
-            return Err(HttpError::forbidden("this identity is locked"));
+            return Err(refusal);
         }
+        // From now on an administrator can lock this user by name.
+        self.locks.remember(identity).await;
 
         // The server decides the lifetime: a client may only ask for less.
         let max_ttl = self.ca.cert_ttl();
@@ -121,6 +123,24 @@ impl CertsController {
             issuer: self.settings.auth.issuer.clone(),
             client_id: self.settings.auth.cli_client_id.clone(),
         })
+    }
+}
+
+/// Refuses a locked identity, and everybody while the locks cannot be read.
+pub fn ensure_unlocked(locks: &Locks, sub: &str) -> Result<(), (&'static str, HttpError)> {
+    match locks.check(sub) {
+        LockState::Free => Ok(()),
+        LockState::Locked(lock) => Err((
+            "locked",
+            HttpError::forbidden(format!("this identity is locked: {}", lock.reason)),
+        )),
+        LockState::Unknown => Err((
+            "locks_unavailable",
+            HttpError::from_status(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "pgate cannot check revocations right now, try again later",
+            ),
+        )),
     }
 }
 

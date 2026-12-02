@@ -15,4 +15,21 @@ workspace = true
 
 [dependencies]
 pgate-common = { workspace = true }
-clap = { workspace = true }
+pgate-ca = { workspace = true }
+clap = { workspace = true, features = ["env"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = "0.22"
+getrandom = "0.3"
+keyring = "4"
+open = "5"
+rcgen = "0.14"
+sha2 = "0.10"
+time = "0.3"
+# Blocking client: the CLI has no async runtime. TLS is checked against the
+# operating system trust store, where internal CAs are installed.
+ureq = { version = "3", features = ["json", "platform-verifier"] }
+url = "2"
+
+[dev-dependencies]
+x509-parser = "0.18"

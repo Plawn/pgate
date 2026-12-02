@@ -1,0 +1,140 @@
+//! The loopback redirect of the Authorization Code flow (RFC 8252): a
+//! one-shot HTTP listener on `127.0.0.1` and an ephemeral port.
+
+use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::net::{TcpListener, TcpStream};
+use std::time::{Duration, Instant};
+
+use crate::error::{Result, fail};
+
+const PATH: &str = "/callback";
+
+pub struct Callback {
+    listener: TcpListener,
+    port: u16,
+}
+
+impl Callback {
+    pub fn bind() -> Result<Self> {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| {
+            fail(format!(
+                "cannot open a local port for the login callback: {e}"
+            ))
+        })?;
+        let port = listener
+            .local_addr()
+            .map_err(|e| fail(e.to_string()))?
+            .port();
+        Ok(Self { listener, port })
+    }
+
+    pub fn redirect_uri(&self) -> String {
+        format!("http://127.0.0.1:{}{PATH}", self.port)
+    }
+
+    /// Waits for the browser to come back and returns the authorization code.
+    /// Requests that do not carry `state` are answered and ignored: only the
+    /// browser we sent to the identity provider knows it.
+    pub fn wait_for_code(self, state: &str, timeout: Duration) -> Result<String> {
+        let io = |e: std::io::Error| fail(format!("login callback failed: {e}"));
+        self.listener.set_nonblocking(true).map_err(io)?;
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.listener.accept() {
+                Ok((stream, _)) => {
+                    if let Some(outcome) = handle(stream, state) {
+                        return outcome;
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    if Instant::now() >= deadline {
+                        return Err(fail("login timed out: nothing came back from the browser"));
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => return Err(io(e)),
+            }
+        }
+    }
+}
+
+/// Serves one connection. `None`: not the answer we are waiting for.
+fn handle(stream: TcpStream, state: &str) -> Option<Result<String>> {
+    stream.set_nonblocking(false).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    let mut reader = BufReader::new(stream);
+    let mut request_line = String::new();
+    reader.read_line(&mut request_line).ok()?;
+    // Drain the headers so the browser gets its answer cleanly.
+    let mut line = String::new();
+    while reader.read_line(&mut line).ok()? > 2 {
+        line.clear();
+    }
+    let mut stream = reader.into_inner();
+
+    let mut parts = request_line.split_whitespace();
+    let (method, target) = (parts.next()?, parts.next()?);
+    let url = url::Url::parse(&format!("http://127.0.0.1{target}")).ok()?;
+    if method != "GET" || url.path() != PATH {
+        respond(&mut stream, "404 Not Found", "Not found.");
+        return None;
+    }
+    let param = |name: &str| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    if param("state").as_deref() != Some(state) {
+        respond(
+            &mut stream,
+            "400 Bad Request",
+            "This login link does not belong to the running pgate login.",
+        );
+        return None;
+    }
+    if let Some(error) = param("error") {
+        respond(
+            &mut stream,
+            "200 OK",
+            "Login was not completed. You can close this tab.",
+        );
+        let detail = param("error_description").unwrap_or(error.clone());
+        return Some(Err(fail(if error == "access_denied" {
+            format!("login cancelled ({detail})")
+        } else {
+            format!("login failed: {detail}")
+        })));
+    }
+    match param("code") {
+        Some(code) => {
+            respond(
+                &mut stream,
+                "200 OK",
+                "You are logged in. You can close this tab and return to the terminal.",
+            );
+            Some(Ok(code))
+        }
+        None => {
+            respond(
+                &mut stream,
+                "400 Bad Request",
+                "Missing authorization code.",
+            );
+            None
+        }
+    }
+}
+
+fn respond(stream: &mut TcpStream, status: &str, message: &str) {
+    let body = format!(
+        "<!doctype html><meta charset=\"utf-8\"><title>pgate</title>\
+         <body style=\"font-family:sans-serif;margin:3em\"><h3>pgate</h3><p>{message}</p></body>"
+    );
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\n\
+         Content-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.flush();
+}

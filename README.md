@@ -5,9 +5,9 @@ manière de Teleport. L'utilisateur se connecte avec `pgate login`, reçoit un
 certificat valable quelques heures, puis atteint ses bases à travers `pgated`,
 qui applique une politique *groupes Keycloak → (base, rôle PostgreSQL)*.
 
-> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (#1580, voir [`docs/api.md`](docs/api.md)). `pgated` démarre, signe des certificats et
-> ouvre le port PostgreSQL, mais ferme encore chaque connexion ; les commandes
-> de la CLI sont déclarées et répondent « not implemented yet ».
+> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (#1580, voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (#1581, voir [`docs/cli.md`](docs/cli.md)). `pgated` démarre, signe des certificats et
+> ouvre le port PostgreSQL, mais ferme encore chaque connexion ; `pgate db …`
+> répond « not implemented yet ».
 
 ## Organisation
 
@@ -43,7 +43,12 @@ cargo run                 # pgated
 | Base cible `demo` (TLS obligatoire) | `localhost:5441` | `demo_ro` / `demo_ro`, `demo_rw` / `demo_rw` |
 | Base d'état | `localhost:5442` | `pgate` / `pgate` |
 
-La CLI : `cargo run -p pgate-cli -- --help`.
+La CLI (voir [`docs/cli.md`](docs/cli.md)) :
+
+```sh
+cargo run -p pgate-cli -- login --server http://localhost:8080   # alice / alice
+cargo run -p pgate-cli -- status
+```
 
 ### Configuration
 

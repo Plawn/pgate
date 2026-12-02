@@ -24,6 +24,8 @@ pgate:
     jwks_url: ${PGATE_AUTH_JWKS_URL:}
     audience: pgate-api
     admin_role: pgate-admin
+    # Public client the CLI logs in with.
+    cli_client_id: pgate-cli
     leeway_secs: 30
     # Development only (Keycloak on plain HTTP). Production: false.
     allow_insecure_jwks_url: true

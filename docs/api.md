@@ -8,6 +8,7 @@ de courte durée.
 |---|---|---|
 | `POST /api/v1/certs` | `Authorization: Bearer <access token>` | Signe un CSR pour l'identité du token. |
 | `GET /api/v1/ca` | aucune | Certificats des CA utilisateurs acceptées (PEM). |
+| `GET /api/v1/auth` | aucune | Où la CLI doit se connecter : `{ "issuer", "client_id" }`. |
 | `GET /api/v1/info` | aucune | Nom et version du service. |
 | `GET /health`, `GET /metrics` | aucune | Sonde et métriques Prometheus. |
 
@@ -114,3 +115,14 @@ jq -n --rawfile csr /tmp/alice.csr '{csr: $csr}' \
 
 Le test `cargo test -p pgate-proxy --test keycloak -- --ignored` rejoue ce
 parcours contre le Keycloak de `docker compose`.
+
+## `GET /api/v1/auth`
+
+```json
+{ "issuer": "https://sso.example.com/realms/pgate", "client_id": "pgate-cli" }
+```
+
+`pgate login --server <url>` commence par cette route : l'utilisateur ne
+fournit que l'adresse de `pgated`. `issuer` est `pgate.auth.issuer`,
+`client_id` est `pgate.auth.cli_client_id` (client public, `pgate-cli` par
+défaut). Rien de secret : la route est publique.

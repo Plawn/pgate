@@ -33,3 +33,12 @@ pub struct CaResponse {
     /// The CA certificates that sign user certificates (PEM bundle).
     pub ca_chain: String,
 }
+
+/// Answer of `GET /api/v1/auth`: where and how the CLI logs in.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct AuthConfigResponse {
+    /// OIDC issuer (the Keycloak realm URL).
+    pub issuer: String,
+    /// Public OIDC client of the CLI.
+    pub client_id: String,
+}

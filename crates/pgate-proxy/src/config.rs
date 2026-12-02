@@ -83,6 +83,8 @@ pub struct AuthSettings {
     pub audience: String,
     /// Client role (on the `audience` client) that makes a user a pgate admin.
     pub admin_role: String,
+    /// Public OIDC client the CLI logs in with; advertised by `GET /api/v1/auth`.
+    pub cli_client_id: String,
     /// Clock skew tolerated on `exp` / `nbf`.
     pub leeway_secs: u64,
     /// Accept an `http://` JWKS URL. Local development only: on plain HTTP a
@@ -97,6 +99,7 @@ impl Default for AuthSettings {
             jwks_url: None,
             audience: "pgate-api".into(),
             admin_role: "pgate-admin".into(),
+            cli_client_id: "pgate-cli".into(),
             leeway_secs: 30,
             allow_insecure_jwks_url: false,
         }

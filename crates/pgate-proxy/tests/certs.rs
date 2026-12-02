@@ -271,3 +271,12 @@ async fn ca_is_public(app: TestApp, #[inject] ca: UserCa) {
     assert!(body.ca_chain.starts_with("-----BEGIN CERTIFICATE-----"));
     assert!(!body.ca_chain.contains("PRIVATE KEY"));
 }
+
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()))]
+async fn login_parameters_are_public(app: TestApp) {
+    let response = app.get("/api/v1/auth").send().await;
+    response.assert_ok();
+    let body: pgate_common::api::AuthConfigResponse = response.json();
+    assert_eq!(body.client_id, "pgate-cli");
+    assert!(body.issuer.ends_with("/realms/pgate"), "{}", body.issuer);
+}

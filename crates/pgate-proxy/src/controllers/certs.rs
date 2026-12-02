@@ -2,7 +2,7 @@ use std::net::IpAddr;
 use std::time::{Duration, UNIX_EPOCH};
 
 use pgate_ca::CaError;
-use pgate_common::api::{CaResponse, CertRequest, CertResponse};
+use pgate_common::api::{AuthConfigResponse, CaResponse, CertRequest, CertResponse};
 use r2e::prelude::*;
 
 use crate::ca::UserCa;
@@ -110,6 +110,16 @@ impl CertsController {
     async fn ca(&self) -> Json<CaResponse> {
         Json(CaResponse {
             ca_chain: self.ca.chain_pem().to_owned(),
+        })
+    }
+
+    /// Where the CLI logs in. Public: it is needed before any token exists.
+    #[get("/auth")]
+    #[anonymous]
+    async fn auth_config(&self) -> Json<AuthConfigResponse> {
+        Json(AuthConfigResponse {
+            issuer: self.settings.auth.issuer.clone(),
+            client_id: self.settings.auth.cli_client_id.clone(),
         })
     }
 }

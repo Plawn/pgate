@@ -1,0 +1,121 @@
+//! Talking to pgated as the logged-in user: a fresh access token from the
+//! stored refresh token, and the certificate exchange.
+
+use std::time::SystemTime;
+
+use pgate_ca::{TrustStore, VerifiedCertificate};
+use pgate_common::api::{AuthConfigResponse, CertRequest, CertResponse};
+
+use crate::error::{Result, fail};
+use crate::http::Http;
+use crate::oidc::{self, RefreshError};
+use crate::store::{Profile, ProfileDir, TokenStorePreference};
+
+pub const LOGIN_AGAIN: &str = "your session has expired or was revoked: run `pgate login`";
+
+/// An access token for the control API, obtained with the profile's refresh
+/// token. It lives in memory only. Keycloak rotates refresh tokens: the new
+/// one replaces the old one in the store.
+pub fn access_token(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<String> {
+    let refresh_token = dir
+        .load_refresh_token(profile.token_store)
+        .ok_or_else(|| fail(LOGIN_AGAIN))?;
+    let tokens = oidc::refresh(
+        http,
+        &profile.token_endpoint,
+        &profile.client_id,
+        &refresh_token,
+    )
+    .map_err(|e| match e {
+        RefreshError::SessionEnded => fail(LOGIN_AGAIN),
+        RefreshError::Other(e) => e,
+    })?;
+    if let Some(rotated) = tokens.refresh_token.filter(|new| *new != refresh_token) {
+        let preference = match profile.token_store {
+            crate::store::TokenStore::Keyring => TokenStorePreference::Keyring,
+            crate::store::TokenStore::File => TokenStorePreference::File,
+        };
+        dir.save_refresh_token(&rotated, preference)?;
+    }
+    Ok(tokens.access_token)
+}
+
+/// `GET /api/v1/auth`: which identity provider and client to log in with.
+pub fn auth_config(http: &Http, server: &str) -> Result<AuthConfigResponse> {
+    let reply = http.get(&format!("{server}/api/v1/auth"))?;
+    if !reply.is_success() {
+        return Err(fail(format!(
+            "{server} does not look like a pgate server (HTTP {} on /api/v1/auth)",
+            reply.status
+        )));
+    }
+    reply.json("answer from pgated")
+}
+
+/// A freshly issued certificate with its private key.
+pub struct Credentials {
+    pub key_pem: String,
+    pub cert_pem: String,
+    pub ca_pem: String,
+    pub certificate: VerifiedCertificate,
+}
+
+/// Generates a key pair here, has pgated sign its CSR for the identity of
+/// `access_token`. The private key never leaves this process.
+pub fn request_certificate(http: &Http, server: &str, access_token: &str) -> Result<Credentials> {
+    let crypto = |e: rcgen::Error| fail(format!("could not generate a key pair: {e}"));
+    let key = rcgen::KeyPair::generate().map_err(crypto)?;
+    let csr = rcgen::CertificateParams::default()
+        .serialize_request(&key)
+        .and_then(|csr| csr.pem())
+        .map_err(crypto)?;
+
+    let reply = http.post_json(
+        &format!("{server}/api/v1/certs"),
+        access_token,
+        &CertRequest {
+            csr,
+            ttl_secs: None,
+        },
+    )?;
+    match reply.status {
+        200 => {}
+        401 => {
+            return Err(fail(format!(
+                "pgated did not accept your identity token: {}",
+                reply.reason()
+            )));
+        }
+        403 => {
+            return Err(fail(format!(
+                "pgated refused to issue a certificate: {}",
+                reply.reason()
+            )));
+        }
+        429 => {
+            return Err(fail(
+                "too many certificate requests for your account: wait a minute and retry",
+            ));
+        }
+        status => {
+            return Err(fail(format!(
+                "pgated could not issue a certificate (HTTP {status}): {}",
+                reply.reason()
+            )));
+        }
+    }
+    let response: CertResponse = reply.json("answer from pgated")?;
+
+    // Read the identity from what was actually signed, and catch a clock that
+    // is too far off before the first connection does.
+    let certificate = TrustStore::from_pems([response.ca_chain.as_str()])
+        .and_then(|trust| trust.verify_pem(&response.certificate, SystemTime::now()))
+        .map_err(|e| fail(format!("pgated returned an unusable certificate: {e}")))?;
+
+    Ok(Credentials {
+        key_pem: key.serialize_pem(),
+        cert_pem: response.certificate,
+        ca_pem: response.ca_chain,
+        certificate,
+    })
+}

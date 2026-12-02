@@ -1,0 +1,28 @@
+[package]
+name = "pgate-proxy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pgated"
+path = "src/main.rs"
+
+[features]
+dev-reload = ["r2e/dev-reload"]
+
+[lints]
+workspace = true
+
+[dependencies]
+pgate-common = { workspace = true }
+pgate-ca = { workspace = true }
+r2e = { workspace = true }
+serde = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+r2e-test = { workspace = true }
+serde_json = { workspace = true }

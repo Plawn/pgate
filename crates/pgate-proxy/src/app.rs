@@ -1,0 +1,53 @@
+// pgated — PostgreSQL access proxy + control API, one r2e application.
+//
+// Canonical application source: included by `lib.rs` (tests) and by
+// `app_main!` in `main.rs` (the binary).
+
+use r2e::prelude::*;
+use r2e::r2e_executor::Executor;
+use r2e::r2e_prometheus::Prometheus;
+
+pub mod config;
+pub mod controllers;
+pub mod env;
+pub mod pg;
+
+use config::RootConfig;
+use controllers::info::InfoController;
+use env::{AppEnv, setup_env};
+use pg::listener::PgListener;
+
+pub struct PgatedApp;
+
+impl App for PgatedApp {
+    type Env = AppEnv;
+
+    async fn setup() -> Result<AppEnv, BootError> {
+        setup_env().await
+    }
+
+    async fn build(b: AppBuilder, _env: Self::Env) -> Result<impl BootableApp, BootError> {
+        Ok(b
+            .load_config::<RootConfig>()
+            // Picked up by r2e at `prepare()`: lets the PG listener trigger a
+            // graceful shutdown when its port cannot be bound.
+            .provide(StopHandle::new())
+            .plugin(Health)
+            .plugin(HttpTrace::new())
+            .plugin(
+                Prometheus::builder()
+                    .endpoint("/metrics")
+                    .namespace("pgate")
+                    .exclude_path("/health")
+                    .exclude_path("/metrics")
+                    .build(),
+            )
+            // Shared pool: scheduler ticks and background services. PG sessions
+            // run on their own pool, owned by `PgListener`.
+            .plugin(Executor)
+            .plugin(PgListener)
+            .try_build_state()
+            .await?
+            .register_controller::<InfoController>())
+    }
+}

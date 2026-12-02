@@ -1,0 +1,174 @@
+//! Typed configuration of `pgated`, everything under the `pgate:` key of
+//! `application.yaml`.
+//!
+//! The schema is declared up front so the tasks that follow the bootstrap fill
+//! in behaviour, not keys. Plain serde structs (maps, lists and enums read as
+//! written) wrapped in [`SerdeConfig`]; `PgateSettings` and nothing else is the
+//! injectable bean.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use r2e::prelude::*;
+use serde::Deserialize;
+
+#[derive(ConfigProperties, Clone, Debug)]
+pub struct RootConfig {
+    #[config(section)]
+    pub pgate: SerdeConfig<PgateSettings>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct PgateSettings {
+    pub listener: ListenerSettings,
+    pub ca: CaSettings,
+    /// Target databases, keyed by the name users type (`pgate db connect <name>`).
+    pub databases: BTreeMap<String, DatabaseSettings>,
+    pub policy: PolicySettings,
+    pub store: StoreSettings,
+}
+
+/// The PostgreSQL port.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct ListenerSettings {
+    /// `host:port` the PostgreSQL port binds to.
+    pub listen: String,
+    /// Server certificate presented to clients (PEM). Required once mTLS lands.
+    pub tls_cert: Option<String>,
+    pub tls_key: Option<String>,
+    /// Sessions relayed concurrently; further connections are refused.
+    pub max_sessions: u64,
+    /// Budget for TLS + startup, before the upstream connection exists.
+    pub handshake_timeout_secs: u64,
+    /// How long open sessions get to finish when `pgated` stops.
+    pub shutdown_timeout_secs: u64,
+}
+
+impl Default for ListenerSettings {
+    fn default() -> Self {
+        Self {
+            listen: "0.0.0.0:6432".into(),
+            tls_cert: None,
+            tls_key: None,
+            max_sessions: 512,
+            handshake_timeout_secs: 10,
+            shutdown_timeout_secs: 5,
+        }
+    }
+}
+
+impl ListenerSettings {
+    pub fn handshake_timeout(&self) -> Duration {
+        Duration::from_secs(self.handshake_timeout_secs)
+    }
+
+    pub fn shutdown_timeout(&self) -> Duration {
+        Duration::from_secs(self.shutdown_timeout_secs)
+    }
+}
+
+/// The internal CA that signs user certificates.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct CaSettings {
+    /// CA certificate (PEM).
+    pub cert: Option<String>,
+    /// CA private key (PEM).
+    pub key: Option<String>,
+    /// Lifetime of an issued user certificate.
+    pub cert_ttl_secs: u64,
+}
+
+impl Default for CaSettings {
+    fn default() -> Self {
+        Self {
+            cert: None,
+            key: None,
+            cert_ttl_secs: 8 * 3600,
+        }
+    }
+}
+
+/// One target database.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct DatabaseSettings {
+    pub host: String,
+    #[serde(default = "default_pg_port")]
+    pub port: u16,
+    /// Database name on the target; defaults to the map key.
+    pub dbname: Option<String>,
+    #[serde(default)]
+    pub tls: UpstreamTls,
+    /// CA bundle (PEM) the target's certificate must chain to.
+    pub tls_ca: Option<String>,
+    /// Postgres roles the proxy may log in as, with their credentials.
+    #[serde(default)]
+    pub roles: BTreeMap<String, RoleSettings>,
+}
+
+fn default_pg_port() -> u16 {
+    5432
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum UpstreamTls {
+    Disable,
+    /// TLS with certificate and hostname verification.
+    #[default]
+    VerifyFull,
+}
+
+#[derive(Deserialize, Clone, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct RoleSettings {
+    /// Password of the role on the target. Use a `${VAR}` placeholder.
+    pub password: Option<String>,
+}
+
+// Hand-written: a derived `Debug` would print the password in boot logs.
+impl std::fmt::Debug for RoleSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RoleSettings")
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
+}
+
+/// Keycloak groups → (database, role).
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct PolicySettings {
+    pub rules: Vec<PolicyRule>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyRule {
+    /// Keycloak group path, e.g. `/data/analysts`.
+    pub group: String,
+    /// Key of `pgate.databases`.
+    pub database: String,
+    /// Postgres roles members of the group may use on that database.
+    pub roles: Vec<String>,
+}
+
+/// The state store (locks, sessions, audit).
+#[derive(Deserialize, Clone, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct StoreSettings {
+    /// `postgres://…` URL of the state database.
+    pub url: Option<String>,
+}
+
+// Hand-written: the URL carries the store password.
+impl std::fmt::Debug for StoreSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoreSettings")
+            .field("url", &self.url.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
+}

@@ -1,0 +1,66 @@
+//! Boots the real `PgatedApp` in-process (no port bound) and checks the
+//! control API skeleton and the typed configuration schema.
+
+use pgate_proxy::PgatedApp;
+use pgate_proxy::config::{PgateSettings, UpstreamTls};
+use r2e_test::TestApp;
+
+#[r2e::test(app = PgatedApp)]
+async fn health_is_up(app: TestApp) {
+    app.get("/health").send().await.assert_ok();
+}
+
+#[r2e::test(app = PgatedApp)]
+async fn info_describes_the_proxy(app: TestApp) {
+    let response = app.get("/api/v1/info").send().await;
+    response
+        .assert_ok()
+        .assert_json_path("name", "pgated")
+        .assert_json_path("version", env!("CARGO_PKG_VERSION"));
+    // A test boot skips the serve hooks: the PostgreSQL port is not bound.
+    assert!(response.json::<serde_json::Value>()["pg_listen"].is_null());
+}
+
+#[r2e::test(app = PgatedApp)]
+async fn metrics_are_exposed(app: TestApp) {
+    app.get("/metrics").send().await.assert_ok();
+}
+
+#[r2e::test(app = PgatedApp)]
+async fn dev_configuration_matches_the_schema(app: TestApp, #[inject] settings: PgateSettings) {
+    let _ = app;
+    assert_eq!(settings.listener.max_sessions, 512);
+    assert_eq!(settings.ca.cert_ttl_secs, 8 * 3600);
+
+    let demo = &settings.databases["demo"];
+    assert_eq!(demo.dbname.as_deref(), Some("demo"));
+    assert_eq!(demo.tls, UpstreamTls::VerifyFull);
+    assert!(demo.roles.contains_key("demo_ro") && demo.roles.contains_key("demo_rw"));
+
+    let writers = settings
+        .policy
+        .rules
+        .iter()
+        .find(|rule| rule.group == "/pgate/demo-writers")
+        .expect("demo-writers rule");
+    assert_eq!(writers.database, "demo");
+    assert_eq!(writers.roles, ["demo_ro", "demo_rw"]);
+}
+
+#[r2e::test(app = PgatedApp)]
+async fn secrets_are_redacted_in_debug_output(app: TestApp, #[inject] settings: PgateSettings) {
+    let _ = app;
+    let dump = format!("{settings:?}");
+    assert!(!dump.contains("pgate:pgate@"), "store URL leaked: {dump}");
+    assert!(
+        !dump.contains("\"demo_rw\")"),
+        "unexpected dump shape: {dump}"
+    );
+    for role in settings.databases["demo"].roles.values() {
+        let password = role
+            .password
+            .as_deref()
+            .expect("dev roles carry a password");
+        assert!(!format!("{role:?}").contains(password));
+    }
+}

@@ -1,0 +1,46 @@
+# pgated — defaults for local development (`docker compose up` at the repo root).
+# Environment-driven values use ${VAR:default} placeholders: kebab/underscore
+# keys are not addressable through R2E_* variables.
+
+server:
+  host: 0.0.0.0
+  port: 8080
+  drain-timeout: 10s
+
+tracing:
+  format: ${PGATE_LOG_FORMAT:pretty}
+
+pgate:
+  listener:
+    listen: ${PGATE_PG_LISTEN:0.0.0.0:6432}
+    max_sessions: 512
+    handshake_timeout_secs: 10
+    shutdown_timeout_secs: 5
+
+  ca:
+    cert_ttl_secs: 28800 # 8 h
+
+  databases:
+    demo:
+      host: ${PGATE_DEMO_HOST:localhost}
+      port: 5441
+      dbname: demo
+      tls: verify-full
+      tls_ca: dev/certs/target-ca.crt
+      roles:
+        demo_ro:
+          password: ${PGATE_DEMO_RO_PASSWORD:demo_ro}
+        demo_rw:
+          password: ${PGATE_DEMO_RW_PASSWORD:demo_rw}
+
+  policy:
+    rules:
+      - group: /pgate/demo-readers
+        database: demo
+        roles: [demo_ro]
+      - group: /pgate/demo-writers
+        database: demo
+        roles: [demo_ro, demo_rw]
+
+  store:
+    url: ${PGATE_STORE_URL:postgres://pgate:pgate@localhost:5442/pgate}

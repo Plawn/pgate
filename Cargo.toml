@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/pgate-common",
+    "crates/pgate-ca",
+    "crates/pgate-proxy",
+    "crates/pgate-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+pgate-common = { path = "crates/pgate-common" }
+pgate-ca = { path = "crates/pgate-ca" }
+
+# pgated only: the CLI must stay free of r2e.
+r2e = { version = "0.15", default-features = false, features = ["security", "executor", "scheduler", "prometheus"] }
+r2e-test = "0.13"
+
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

@@ -1,0 +1,129 @@
+//! `PgListener`: the plugin that serves the PostgreSQL port next to the HTTP
+//! control API, inside the same application lifecycle.
+
+use std::net::SocketAddr;
+use std::sync::{Arc, OnceLock};
+
+use r2e::prelude::*;
+use r2e::r2e_executor::{ExecutorConfig, PoolExecutor, RejectedError};
+use r2e::rt::stream::StreamExt;
+
+use crate::config::PgateSettings;
+use crate::pg::session;
+
+/// Diagnostic owner of the PG socket (namespaces it under `r2e dev`).
+const OWNER: &str = "pgate-pg";
+
+/// Read-only view of the listener, for the control API and for tests.
+#[derive(Clone, Default)]
+pub struct PgListenerHandle {
+    local_addr: Arc<OnceLock<SocketAddr>>,
+}
+
+impl PgListenerHandle {
+    /// The bound address, once the port is serving. With `listen: …:0` this is
+    /// where the kernel-assigned port shows up.
+    pub fn local_addr(&self) -> Option<SocketAddr> {
+        self.local_addr.get().copied()
+    }
+}
+
+/// The pool PG sessions run on.
+///
+/// Its own `PoolExecutor`, not the shared one: a session lives for hours, and
+/// on the shared pool `max_sessions` long-lived sessions would starve scheduler
+/// ticks and background services of permits. A newtype because beans are
+/// resolved by type and `PoolExecutor` is already the shared pool.
+#[derive(Clone)]
+pub struct SessionPool(PoolExecutor);
+
+impl SessionPool {
+    pub fn running(&self) -> u64 {
+        self.0.metrics().running
+    }
+}
+
+pub struct PgListener;
+
+impl Plugin for PgListener {
+    type Provided = (PgListenerHandle, SessionPool);
+    type Deps = (PgateSettings, StopHandle);
+    type Config = ();
+    type Controllers = ();
+
+    async fn build(
+        self,
+        (settings, stop): Self::Deps,
+        _config: Option<()>,
+        ctx: &mut PluginBuildContext,
+    ) -> Result<Self::Provided, PluginBuildError> {
+        let listener = settings.listener;
+        let handle = PgListenerHandle::default();
+        let pool = SessionPool(PoolExecutor::new(ExecutorConfig {
+            max_concurrent: listener.max_sessions,
+            // No queue: a connection that cannot run now is refused, not parked
+            // holding a socket.
+            queue_capacity: 0,
+            shutdown_timeout: listener.shutdown_timeout(),
+        }));
+
+        let serve_handle = handle.clone();
+        let serve_pool = pool.clone();
+        ctx.on_serve_each_cycle(move |serve| {
+            let shutdown = serve.shutdown_token();
+            let bind = serve.bind_tcp(OWNER, &listener.listen);
+            serve.track_named("pg listener", async move {
+                let bound = match bind.await {
+                    Ok(bound) => bound,
+                    Err(error) => {
+                        // A proxy without its PostgreSQL port is not a degraded
+                        // proxy, it is a broken one: stop the whole process.
+                        tracing::error!(listen = %listener.listen, %error, "cannot bind the PostgreSQL port");
+                        stop.stop();
+                        return;
+                    }
+                };
+                if let Ok(addr) = bound.listener.local_addr() {
+                    let _ = serve_handle.local_addr.set(addr);
+                    tracing::info!(%addr, "PostgreSQL port listening");
+                }
+
+                // Ends when the drain begins: no connection is accepted after.
+                let mut incoming = bound.into_incoming(shutdown.clone());
+                while let Some(accepted) = incoming.next().await {
+                    let stream = match accepted {
+                        Ok(stream) => stream,
+                        Err(error) => {
+                            tracing::warn!(%error, "accept failed on the PostgreSQL port");
+                            continue;
+                        }
+                    };
+                    let Ok(peer) = stream.peer_addr() else { continue };
+                    match serve_pool.0.try_submit(session::run(stream, peer, shutdown.clone())) {
+                        Ok(_) => {}
+                        Err(RejectedError::Shutdown) => break,
+                        Err(error) => {
+                            tracing::warn!(%peer, %error, "pg connection refused: session pool is full");
+                        }
+                    }
+                }
+                drop(incoming);
+
+                // Sessions observe `shutdown` themselves; this bounds how long
+                // they get. The tracked task ends only once they are gone, so
+                // the process never exits under a live session.
+                let timeout = listener.shutdown_timeout();
+                if !serve_pool.0.shutdown_graceful(timeout).await {
+                    tracing::warn!(
+                        ?timeout,
+                        running = serve_pool.running(),
+                        "pg sessions still open after the shutdown timeout, dropping them"
+                    );
+                }
+                tracing::info!("PostgreSQL port closed");
+            });
+        });
+
+        Ok((handle, pool))
+    }
+}

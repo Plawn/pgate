@@ -26,7 +26,7 @@ pgate:
       port: 5441
       dbname: demo
       tls: verify-full
-      tls_ca: dev/certs/target-ca.crt
+      tls_ca: ${PGATE_DEMO_TLS_CA:../../dev/certs/target-ca.crt}
       roles:
         demo_ro:
           password: ${PGATE_DEMO_RO_PASSWORD:demo_ro}

@@ -1,0 +1,56 @@
+# Local development stack for pgate. Run `./dev/gen-certs.sh` once first.
+#
+#   keycloak         http://localhost:8081  (admin / admin)   identity provider
+#   postgres-target  localhost:5441  TLS    demo_ro / demo_rw  the database users reach through pgated
+#   postgres-state   localhost:5442         pgate / pgate      pgated's own store (locks, sessions, audit)
+#
+# pgated itself runs on the host: `cd crates/pgate-proxy && cargo run`.
+name: pgate
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8081:8080"
+    volumes:
+      # Realm exports dropped here are imported at startup (task #1578).
+      - ./dev/keycloak:/opt/keycloak/data/import:ro
+
+  postgres-target:
+    image: postgres:17-alpine
+    entrypoint: ["/etc/pgate/entrypoint.sh"]
+    environment:
+      POSTGRES_DB: demo
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    ports:
+      - "5441:5432"
+    volumes:
+      - ./dev/certs:/certs:ro
+      - ./dev/postgres-target/entrypoint.sh:/etc/pgate/entrypoint.sh:ro
+      - ./dev/postgres-target/pg_hba.conf:/etc/pgate/pg_hba.conf:ro
+      - ./dev/postgres-target/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d demo"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  postgres-state:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: pgate
+      POSTGRES_USER: pgate
+      POSTGRES_PASSWORD: pgate
+    ports:
+      - "5442:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pgate -d pgate"]
+      interval: 2s
+      timeout: 2s
+      retries: 30

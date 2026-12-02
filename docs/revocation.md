@@ -38,6 +38,8 @@ Session 75e5d16c77a9 closed (bob on demo as demo_ro).
   tous les certificats de la personne, présents et à venir. `pgate` connaît le
   `sub` d'un nom d'utilisateur dès que celui-ci a obtenu un certificat ; pour
   quelqu'un qu'il n'a jamais vu, `pgate admin lock <sub> --sub --reason …`.
+- Un administrateur verrouillé perd aussi les routes d'administration : il ne
+  peut ni lever son verrou ni en poser un autre.
 - `sessions kill` ferme une session sans verrouiller : l'utilisateur peut se
   reconnecter.
 

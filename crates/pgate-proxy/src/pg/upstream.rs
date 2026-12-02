@@ -41,7 +41,7 @@ impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
 /// How `pgated` proves to a target that it may log in as a role.
 ///
 /// One variant per method; the session code only ever sees this type, so a
-/// new method (client certificates) is added here and nowhere else.
+/// new method (client certificates) starts here.
 #[derive(Clone)]
 pub enum UpstreamAuth {
     /// The target must let the role in without asking (`trust`, peer…).

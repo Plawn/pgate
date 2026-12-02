@@ -20,8 +20,12 @@ use pgate_common::Identity;
 use pgate_proxy::config::{
     DatabaseSettings, ListenerSettings, PolicyRule, RoleSettings, UpstreamTls,
 };
+use pgate_proxy::locks::{LockState, Locks};
 use pgate_proxy::pg::upstream::{Target, Targets};
 use pgate_proxy::policy::Policy;
+use pgate_proxy::sessions::Sessions;
+use pgate_proxy::store::Store;
+use r2e::rt::CancelToken;
 
 /// A proxy in front of the docker-compose target, and what `psql` needs to
 /// go through it as one user.
@@ -38,6 +42,19 @@ impl Drop for Setup {
 
 impl Setup {
     async fn new(test: &str, passwords: [(&str, &str); 2]) -> Self {
+        let (locks, sessions) = (Locks::default(), Sessions::default());
+        Self::on(test, passwords, "sub-bob", locks, sessions).await
+    }
+
+    /// As the identity `sub`, on a proxy that keeps its locks and its
+    /// sessions where the caller says.
+    async fn on(
+        test: &str,
+        passwords: [(&str, &str); 2],
+        sub: &str,
+        locks: Locks,
+        sessions: Sessions,
+    ) -> Self {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
         let ca = std::fs::read_to_string(format!("{root}/dev/certs/target-ca.crt"))
             .expect("run ./dev/gen-certs.sh first");
@@ -56,9 +73,10 @@ impl Setup {
             roles: vec!["demo_ro".into(), "demo_rw".into()],
         };
         let policy = Policy::new(vec![rule], &targets).unwrap();
-        let server = Server::start_full(ListenerSettings::default(), targets, policy).await;
+        let settings = ListenerSettings::default();
+        let server = Server::start_on(settings, targets, policy, locks, sessions).await;
 
-        let bob = Identity::new("sub-bob", "bob", ["db-app-write"]);
+        let bob = Identity::new(sub, "bob", ["db-app-write"]);
         let cert = server.login(&bob);
         let dir = std::env::temp_dir().join(format!("pgate-psql-{}-{test}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -339,4 +357,122 @@ async fn a_lock_drops_the_open_session_and_refuses_the_next() {
 
     setup.server.locks.remove("sub-bob");
     assert_eq!(setup.run("demo_ro", "select 1").await.trim(), "1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the docker-compose stack and psql"]
+async fn psql_without_a_certificate_is_told_to_log_in() {
+    let setup = Setup::new("no-cert", DEV_PASSWORDS).await;
+    // A path with nothing behind it: libpq then presents no certificate,
+    // whatever the home directory of who runs the tests holds.
+    let missing = setup.dir.join("missing.pem").display().to_string();
+    let mut command = Command::new("psql");
+    command
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap())
+        .env("PGCONNECT_TIMEOUT", "10")
+        .env("LC_ALL", "C")
+        .arg(format!(
+            "host=localhost port={} dbname=demo user=demo_ro sslmode=verify-full \
+             sslrootcert={} sslcert={missing} sslkey={missing}",
+            setup.server.addr.port(),
+            setup.dir.join("server.pem").display(),
+        ))
+        .args(["-X", "-A", "-t", "-q", "-c", "select 1"])
+        .stdin(Stdio::null());
+    let output = tokio::task::spawn_blocking(move || command.output().unwrap())
+        .await
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success(),
+        "psql got in without a certificate"
+    );
+    assert!(output.stdout.is_empty());
+    assert!(
+        stderr.contains("a client certificate is required"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("pgate login"), "{stderr}");
+    assert_eq!(setup.server.context.relayed_sessions(), 0);
+}
+
+/// The whole chain of a revocation: the lock is written to the state store
+/// by another instance, this one hears of it, the open `psql` is dropped and
+/// the next one refused.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the docker-compose stack and psql"]
+async fn a_lock_taken_on_another_instance_drops_the_session_here() {
+    const STORE: &str = "postgres://pgate:pgate@localhost:5442/pgate";
+    let connect = async || {
+        let store = Store::connect(STORE, Duration::from_secs(5))
+            .await
+            .expect("run `docker compose up -d` first");
+        let locks = Locks::new(store.clone(), Duration::from_secs(15));
+        locks.resync().await.unwrap();
+        (store, locks)
+    };
+    let sub = format!(
+        "test-e2e-{}-{}",
+        std::process::id(),
+        pgate_proxy::locks::unix_now()
+    );
+
+    // This instance: the proxy `psql` goes through. The timer is slower than
+    // what is asserted below, so only a notification can be in time.
+    let (store, locks) = connect().await;
+    let sessions = Sessions::new(store);
+    let shutdown = CancelToken::new();
+    tokio::spawn(pgate_proxy::revocation::run(
+        locks.clone(),
+        sessions.clone(),
+        Duration::from_secs(10),
+        shutdown.clone(),
+    ));
+    let setup = Setup::on("store-lock", DEV_PASSWORDS, &sub, locks, sessions).await;
+    // The other one: where the administrator's request lands.
+    let (_, elsewhere) = connect().await;
+
+    let mut command = setup.psql("demo_ro");
+    command.args(["-c", "select pg_sleep(60)"]);
+    let running = tokio::task::spawn_blocking(move || command.output().unwrap());
+    for _ in 0..500 {
+        if setup.server.context.relayed_sessions() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(setup.server.sessions.local().len(), 1);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    let locked_at = Instant::now();
+    elsewhere.lock(common::lock(&sub)).await.unwrap();
+    let output = running.await.unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("your access was revoked by an administrator"),
+        "{stderr}"
+    );
+    assert!(
+        locked_at.elapsed() < Duration::from_secs(5),
+        "the session outlived the lock by {:?}",
+        locked_at.elapsed()
+    );
+
+    let refused = setup.output("demo_ro", "select 1").await;
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success());
+    assert!(stderr.contains("this identity is locked"), "{stderr}");
+
+    // And back: the unlock travels the same way.
+    assert!(elsewhere.unlock(&sub).await.unwrap());
+    for _ in 0..500 {
+        if setup.server.locks.check(&sub) == LockState::Free {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(setup.run("demo_ro", "select 1").await.trim(), "1");
+    shutdown.cancel();
 }

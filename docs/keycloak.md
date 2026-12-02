@@ -74,9 +74,9 @@ Lecture côté `pgated` (`r2e-security`, `StandardClaims`) :
 
 Conséquences pour l'implémentation :
 
-- l'extracteur de rôles de `pgated` doit lire les **rôles client de
-  `pgate-api`**, pas `realm_access` : `#[roles("pgate-admin")]` ne fonctionne
-  qu'avec un `RoleExtractor` qui renvoie `claims.client_roles("pgate-api")` ;
+- `pgated` lit les **rôles client de `pgate-api`**
+  (`resource_access.pgate-api.roles`), pas `realm_access` : c'est ce qui donne
+  `is_admin` à l'identité, que les routes `/api/v1/admin/*` vérifient ;
 - un utilisateur sans rôle n'a **pas** de claim `resource_access` du tout, et un
   utilisateur sans groupe n'a pas de claim `groups` : les deux se lisent comme
   des listes vides ;

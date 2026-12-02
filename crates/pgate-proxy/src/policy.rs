@@ -153,18 +153,7 @@ impl Policy {
     /// the role it may use on that database, provided there is exactly one.
     pub fn authorize(&self, identity: &Identity, database: &str, requested: &str) -> Decision {
         let rules = self.rules();
-        // (role, the group that grants it), in rule order, each role once.
-        let mut usable: Vec<(&str, &str)> = Vec::new();
-        for rule in rules.iter() {
-            if rule.database != database || !identity.in_group(&rule.group) {
-                continue;
-            }
-            for role in &rule.roles {
-                if !usable.iter().any(|(known, _)| known == role) {
-                    usable.push((role, &rule.group));
-                }
-            }
-        }
+        let usable = usable(&rules, identity, database);
         let grant = |&(role, group): &(&str, &str), defaulted| {
             Decision::Allow(Grant {
                 role: role.to_owned(),
@@ -186,23 +175,39 @@ impl Policy {
     /// Everything `identity` may reach, sorted by database name.
     pub fn accesses(&self, identity: &Identity) -> Vec<Access> {
         let rules = self.rules();
-        let mut accesses: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-        for rule in rules.iter().filter(|rule| identity.in_group(&rule.group)) {
-            let roles = accesses.entry(&rule.database).or_default();
-            for role in &rule.roles {
-                if !roles.contains(role) {
-                    roles.push(role.clone());
-                }
-            }
-        }
-        accesses
+        let databases: BTreeSet<&str> = rules.iter().map(|rule| rule.database.as_str()).collect();
+        databases
             .into_iter()
-            .map(|(database, roles)| Access {
-                database: database.to_owned(),
-                roles,
+            .filter_map(|database| {
+                let roles: Vec<String> = usable(&rules, identity, database)
+                    .into_iter()
+                    .map(|(role, _)| role.to_owned())
+                    .collect();
+                (!roles.is_empty()).then(|| Access {
+                    database: database.to_owned(),
+                    roles,
+                })
             })
             .collect()
     }
+}
+
+/// The one place the rules are matched, for the PostgreSQL port and for the
+/// API alike: the roles `identity` may take on `database`, each with the
+/// group that grants it, in rule order and once each.
+fn usable<'a>(rules: &'a [PolicyRule], identity: &Identity, database: &str) -> Vec<(&'a str, &'a str)> {
+    let mut usable: Vec<(&str, &str)> = Vec::new();
+    for rule in rules {
+        if rule.database != database || !identity.in_group(&rule.group) {
+            continue;
+        }
+        for role in &rule.roles {
+            if !usable.iter().any(|(known, _)| known == role) {
+                usable.push((role, &rule.group));
+            }
+        }
+    }
+    usable
 }
 
 fn catalog(targets: &Targets) -> Catalog {
@@ -556,5 +561,30 @@ mod tests {
         assert_eq!(policy.reload().unwrap(), 1);
         assert_eq!(reach(&policy), ["demo/demo_ro"]);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /// The API lists a role if and only if the PostgreSQL port lets it in.
+    #[test]
+    fn what_is_listed_is_what_is_authorized() {
+        let policy = policy();
+        let groups = ["db-app-read", "db-app-write", "finance", "nobody"];
+        let roles = [("demo", "demo_ro"), ("demo", "demo_rw"), ("billing", "billing_ro")];
+        for mask in 0..1u32 << groups.len() {
+            let held = groups
+                .iter()
+                .enumerate()
+                .filter(|(bit, _)| mask & (1 << bit) != 0)
+                .map(|(_, group)| *group);
+            let identity = Identity::new("sub", "someone", held);
+            let listed = policy.accesses(&identity);
+            for (database, role) in roles {
+                let is_listed = listed
+                    .iter()
+                    .any(|access| access.database == database && access.roles.iter().any(|r| r == role));
+                let is_allowed = allowed(&policy.authorize(&identity, database, role)).is_some();
+                assert_eq!(is_listed, is_allowed, "{database}/{role} with groups {mask:#b}");
+            }
+            assert!(listed.iter().all(|access| !access.roles.is_empty()));
+        }
     }
 }

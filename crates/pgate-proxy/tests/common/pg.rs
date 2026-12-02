@@ -47,10 +47,22 @@ impl Server {
 
     /// With databases behind it, and a policy saying who may use them.
     pub async fn start_full(settings: ListenerSettings, targets: Targets, policy: Policy) -> Self {
+        let (locks, sessions) = (Locks::default(), Sessions::default());
+        Self::start_on(settings, targets, policy, locks, sessions).await
+    }
+
+    /// With the locks and the sessions of the caller: the ones of a state
+    /// store, to be one instance among several.
+    pub async fn start_on(
+        settings: ListenerSettings,
+        targets: Targets,
+        policy: Policy,
+        locks: Locks,
+        sessions: Sessions,
+    ) -> Self {
         let (server_cert, server_key) = super::server_cert();
         let tls = PgTls::from_pem(&server_cert, &server_key).unwrap();
-        let (ca, locks) = (super::user_ca(), Locks::default());
-        let sessions = Sessions::default();
+        let ca = super::user_ca();
         let context = Arc::new(SessionContext::new(
             tls,
             ca.clone(),

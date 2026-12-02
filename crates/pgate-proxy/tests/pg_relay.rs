@@ -41,6 +41,8 @@ enum Script {
     AskCleartext,
     /// Lets the role in, then closes after the first byte it receives.
     HangUp,
+    /// Lets the role in, then closes its side cleanly and reads no more.
+    CloseIdle,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -218,6 +220,13 @@ where
             let mut rest = Vec::new();
             let _ = stream.read_to_end(&mut rest).await;
             assert!(rest.is_empty(), "the proxy sent something: {rest:?}");
+        }
+        Script::CloseIdle => {
+            stream.write_all(&greeting).await.unwrap();
+            stream.shutdown().await.unwrap();
+            // Kept open: only the proxy closing ends this.
+            let mut rest = Vec::new();
+            let _ = stream.read_to_end(&mut rest).await;
         }
         Script::HangUp => {
             stream.write_all(&greeting).await.unwrap();
@@ -684,6 +693,21 @@ async fn the_session_ends_when_the_target_hangs_up() {
         .await
         .expect("the client was left hanging")
         .ok();
+    wait_until("the session was not released", || {
+        server.context.active_sessions() == 0 && server.context.relayed_sessions() == 0
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_idle_client_does_not_keep_a_session_the_target_closed() {
+    let target = FakePostgres::start(Script::CloseIdle).await;
+    let server = proxy_in_front_of(&target).await;
+    let mut client = server.tls(Some(&server.login(&alice()))).await;
+    open(&mut client, "demo_ro", "demo").await;
+    // The client sends nothing and closes nothing: the end of the target is
+    // enough to end the session and to free its slot.
+    assert_closed(&mut client).await;
     wait_until("the session was not released", || {
         server.context.active_sessions() == 0 && server.context.relayed_sessions() == 0
     })

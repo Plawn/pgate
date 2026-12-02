@@ -3,6 +3,7 @@ use pgate_common::api::{
 };
 use r2e::prelude::*;
 
+use crate::controllers::certs::ensure_unlocked;
 use crate::locks::{Locks, unix_now};
 use crate::security::PgateIdentity;
 use crate::sessions::{CloseReason, Sessions};
@@ -27,7 +28,7 @@ pub struct AdminController {
 impl AdminController {
     #[get("/locks")]
     async fn locks(&self) -> Result<Json<LocksResponse>, HttpError> {
-        admin(&self.user)?;
+        admin(&self.user, &self.locks)?;
         Ok(Json(LocksResponse {
             locks: self.locks.list(),
         }))
@@ -37,7 +38,7 @@ impl AdminController {
     /// has open are closed.
     #[post("/locks")]
     async fn lock(&self, Json(request): Json<LockRequest>) -> Result<Json<LockResponse>, HttpError> {
-        let author = admin(&self.user)?;
+        let author = admin(&self.user, &self.locks)?;
         let reason = request.reason.trim();
         if reason.is_empty() {
             return Err(HttpError::bad_request("a reason is required"));
@@ -110,7 +111,7 @@ impl AdminController {
     /// Removes a lock, named by the `sub` or the user name it holds.
     #[delete("/locks/{user}")]
     async fn unlock(&self, Path(user): Path<String>) -> Result<Json<LockInfo>, HttpError> {
-        let author = admin(&self.user)?;
+        let author = admin(&self.user, &self.locks)?;
         let lock = self
             .locks
             .list()
@@ -132,7 +133,7 @@ impl AdminController {
     /// The sessions open on every instance.
     #[get("/sessions")]
     async fn sessions(&self) -> Result<Json<SessionsResponse>, HttpError> {
-        admin(&self.user)?;
+        admin(&self.user, &self.locks)?;
         let sessions = self.sessions.all().await.map_err(store_error)?;
         Ok(Json(SessionsResponse { sessions }))
     }
@@ -140,7 +141,7 @@ impl AdminController {
     /// Closes one session, whichever instance holds it.
     #[delete("/sessions/{id}")]
     async fn kill(&self, Path(id): Path<String>) -> Result<Json<SessionInfo>, HttpError> {
-        let author = admin(&self.user)?;
+        let author = admin(&self.user, &self.locks)?;
         let all = self.sessions.all().await.map_err(store_error)?;
         let session = all
             .into_iter()
@@ -162,14 +163,15 @@ impl AdminController {
     }
 }
 
-/// The administrator's user name, or the refusal for anybody else.
-fn admin(user: &PgateIdentity) -> Result<String, HttpError> {
+/// The administrator's user name, or the refusal for anybody else: a lock
+/// holds here as on every other route, administrator or not.
+fn admin(user: &PgateIdentity, locks: &Locks) -> Result<String, HttpError> {
     let identity = user.identity();
-    if identity.is_admin {
-        Ok(identity.username.clone())
-    } else {
-        Err(HttpError::forbidden("this needs the pgate administrator role"))
+    if !identity.is_admin {
+        return Err(HttpError::forbidden("this needs the pgate administrator role"));
     }
+    ensure_unlocked(locks, &identity.sub).map_err(|(_, refusal)| refusal)?;
+    Ok(identity.username.clone())
 }
 
 fn store_error(error: StoreError) -> HttpError {

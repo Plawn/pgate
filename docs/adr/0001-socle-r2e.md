@@ -62,7 +62,8 @@ décidé. Vérifié par `tests/smoke.rs` (binaire réel, SIGTERM, code de sortie
 
 L'API est appelée par la CLI avec le jeton d'accès Keycloak de l'utilisateur
 (`Authorization: Bearer`), validé par `r2e-security` (JWKS du realm) ;
-l'autorisation des routes d'administration passe par `#[roles]`. Pas de mTLS
+les routes d'administration exigent le rôle client `pgate-admin` (vérifié
+dans le contrôleur, sur l'identité tirée du jeton). Pas de mTLS
 côté API : c'est précisément l'endpoint qui émet le certificat. Le TLS de l'API
 est terminé par Traefik ; le port PG, lui, termine son TLS dans `pgated`
 (Traefik ne voit qu'un flux TCP opaque — PostgreSQL négocie TLS après un

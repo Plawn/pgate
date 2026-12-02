@@ -4,6 +4,7 @@ mod common;
 
 use pgate_common::api::{LockInfo, LockResponse, LocksResponse, SessionsResponse};
 use pgate_proxy::PgatedApp;
+use pgate_proxy::locks::Locks;
 use pgate_proxy::sessions::{CloseReason, NewSession, Sessions};
 use r2e_test::{TestApp, TestJwt};
 use serde_json::json;
@@ -220,4 +221,45 @@ async fn sessions_are_listed_and_closed_one_by_one(
         .send()
         .await
         .assert_not_found();
+}
+
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()))]
+async fn a_locked_administrator_administers_nothing(
+    app: TestApp,
+    jwt: TestJwt,
+    #[inject] locks: Locks,
+) {
+    let carol = admin(&jwt);
+    locks.insert(common::lock("sub-carol"));
+
+    for path in ["/api/v1/admin/locks", "/api/v1/admin/sessions"] {
+        let refused = app.get(path).bearer(&carol).send().await;
+        refused.assert_forbidden();
+        assert!(refused.text().contains("this identity is locked"));
+    }
+    app.post("/api/v1/admin/locks")
+        .bearer(&carol)
+        .json(&json!({ "sub": "sub-bob", "reason": "revenge" }))
+        .send()
+        .await
+        .assert_forbidden();
+    // Not even their own lock.
+    for path in [
+        "/api/v1/admin/locks/sub-carol",
+        "/api/v1/admin/sessions/abc",
+    ] {
+        app.delete(path)
+            .bearer(&carol)
+            .send()
+            .await
+            .assert_forbidden();
+    }
+    assert_eq!(locks.list().len(), 1);
+
+    locks.remove("sub-carol");
+    app.get("/api/v1/admin/locks")
+        .bearer(&carol)
+        .send()
+        .await
+        .assert_ok();
 }

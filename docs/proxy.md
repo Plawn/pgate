@@ -79,9 +79,10 @@ base ; s'il n'y en a aucun, il renvoie à `pgate db ls` et ne dit rien de la
 base. La base cible n'est pas contactée, et l'audit reçoit `pg_access_denied`.
 Être admin de pgate n'ouvre aucune base.
 
-La même fonction (`Policy::authorize`) décide pour le port PostgreSQL et
-alimente `GET /api/v1/databases` (donc `pgate db ls`) : ce que la liste montre
-est ce que la connexion accepte.
+Le port PostgreSQL (`Policy::authorize`) et `GET /api/v1/databases`
+(`Policy::accesses`, donc `pgate db ls`) lisent les règles par la même
+fonction : ce que la liste montre est ce que la connexion accepte, et un test
+le vérifie pour toutes les combinaisons de groupes.
 
 ### Rôle par défaut
 
@@ -185,7 +186,8 @@ autre clé est ignorée en silence.
 ### Fin de session
 
 Quand un côté ferme, l'autre est fermé aussitôt et la clé d'annulation est
-oubliée. À l'arrêt de `pgated`, les sessions ouvertes sont fermées des deux
+oubliée : il n'y a pas d'état à demi ouvert, une session dont la cible est
+partie ne garde pas sa place même si le client ne dit rien. À l'arrêt de `pgated`, les sessions ouvertes sont fermées des deux
 côtés sans attendre la fin des requêtes en cours.
 
 Une session est aussi fermée, avec une erreur `57P01`, quand son identité est

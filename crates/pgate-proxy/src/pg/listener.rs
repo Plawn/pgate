@@ -8,8 +8,15 @@ use r2e::prelude::*;
 use r2e::r2e_executor::{ExecutorConfig, PoolExecutor, RejectedError};
 use r2e::rt::stream::StreamExt;
 
+use crate::ca::UserCa;
 use crate::config::PgateSettings;
-use crate::pg::session;
+use crate::locks::Locks;
+use crate::pg::session::{self, SessionContext};
+use crate::pg::tls::PgTls;
+
+/// Connections that may be in their handshake, or being told why they are
+/// refused, on top of `max_sessions` authenticated sessions.
+const HANDSHAKE_HEADROOM: u64 = 64;
 
 /// Diagnostic owner of the PG socket (namespaces it under `r2e dev`).
 const OWNER: &str = "pgate-pg";
@@ -28,18 +35,27 @@ impl PgListenerHandle {
     }
 }
 
-/// The pool PG sessions run on.
+/// The pool PG connections run on.
 ///
 /// Its own `PoolExecutor`, not the shared one: a session lives for hours, and
 /// on the shared pool `max_sessions` long-lived sessions would starve scheduler
 /// ticks and background services of permits. A newtype because beans are
 /// resolved by type and `PoolExecutor` is already the shared pool.
 #[derive(Clone)]
-pub struct SessionPool(PoolExecutor);
+pub struct SessionPool {
+    pool: PoolExecutor,
+    context: Arc<SessionContext>,
+}
 
 impl SessionPool {
+    /// Connections being served, handshakes included.
     pub fn running(&self) -> u64 {
-        self.0.metrics().running
+        self.pool.metrics().running
+    }
+
+    /// Authenticated sessions, the ones `max_sessions` bounds.
+    pub fn active_sessions(&self) -> u64 {
+        self.context.active_sessions()
     }
 }
 
@@ -47,25 +63,28 @@ pub struct PgListener;
 
 impl Plugin for PgListener {
     type Provided = (PgListenerHandle, SessionPool);
-    type Deps = (PgateSettings, StopHandle);
+    type Deps = (PgateSettings, StopHandle, UserCa, Locks, PgTls);
     type Config = ();
     type Controllers = ();
 
     async fn build(
         self,
-        (settings, stop): Self::Deps,
+        (settings, stop, ca, locks, tls): Self::Deps,
         _config: Option<()>,
         ctx: &mut PluginBuildContext,
     ) -> Result<Self::Provided, PluginBuildError> {
         let listener = settings.listener;
         let handle = PgListenerHandle::default();
-        let pool = SessionPool(PoolExecutor::new(ExecutorConfig {
-            max_concurrent: listener.max_sessions,
-            // No queue: a connection that cannot run now is refused, not parked
-            // holding a socket.
-            queue_capacity: 0,
-            shutdown_timeout: listener.shutdown_timeout(),
-        }));
+        let pool = SessionPool {
+            pool: PoolExecutor::new(ExecutorConfig {
+                max_concurrent: listener.max_sessions.saturating_add(HANDSHAKE_HEADROOM),
+                // No queue: a connection that cannot run now is refused, not
+                // parked holding a socket.
+                queue_capacity: 0,
+                shutdown_timeout: listener.shutdown_timeout(),
+            }),
+            context: Arc::new(SessionContext::new(tls, ca, locks, &listener)),
+        };
 
         let serve_handle = handle.clone();
         let serve_pool = pool.clone();
@@ -99,11 +118,12 @@ impl Plugin for PgListener {
                         }
                     };
                     let Ok(peer) = stream.peer_addr() else { continue };
-                    match serve_pool.0.try_submit(session::run(stream, peer, shutdown.clone())) {
+                    let session = session::run(serve_pool.context.clone(), stream, peer, shutdown.clone());
+                    match serve_pool.pool.try_submit(session) {
                         Ok(_) => {}
                         Err(RejectedError::Shutdown) => break,
                         Err(error) => {
-                            tracing::warn!(%peer, %error, "pg connection refused: session pool is full");
+                            tracing::warn!(%peer, %error, "pg connection dropped: too many connections");
                         }
                     }
                 }
@@ -113,7 +133,7 @@ impl Plugin for PgListener {
                 // they get. The tracked task ends only once they are gone, so
                 // the process never exits under a live session.
                 let timeout = listener.shutdown_timeout();
-                if !serve_pool.0.shutdown_graceful(timeout).await {
+                if !serve_pool.pool.shutdown_graceful(timeout).await {
                     tracing::warn!(
                         ?timeout,
                         running = serve_pool.running(),

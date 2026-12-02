@@ -37,12 +37,14 @@ pub struct PgateSettings {
 pub struct ListenerSettings {
     /// `host:port` the PostgreSQL port binds to.
     pub listen: String,
-    /// Server certificate presented to clients (PEM). Required once mTLS lands.
+    /// Path of the server certificate presented to clients (PEM chain, leaf
+    /// first). Required: the port only speaks TLS.
     pub tls_cert: Option<String>,
+    /// Path of its private key (PEM).
     pub tls_key: Option<String>,
-    /// Sessions relayed concurrently; further connections are refused.
+    /// Authenticated sessions open at once; further ones are refused.
     pub max_sessions: u64,
-    /// Budget for TLS + startup, before the upstream connection exists.
+    /// Budget from accept to the end of authentication.
     pub handshake_timeout_secs: u64,
     /// How long open sessions get to finish when `pgated` stops.
     pub shutdown_timeout_secs: u64,

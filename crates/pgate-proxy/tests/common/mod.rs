@@ -1,11 +1,13 @@
-//! Shared by the in-process tests: a throwaway user CA, so a test boot needs
-//! no file on disk. (The token validator is replaced by r2e's `TestJwt`.)
+//! Shared by the in-process tests: a throwaway user CA and server certificate,
+//! so a test boot needs no file on disk. (The token validator is replaced by
+//! r2e's `TestJwt`.)
 #![allow(dead_code)]
 
 use std::time::Duration;
 
 use pgate_ca::CertificateAuthority;
 use pgate_proxy::ca::UserCa;
+use pgate_proxy::pg::tls::PgTls;
 
 pub const CERT_TTL: Duration = Duration::from_secs(8 * 3600);
 
@@ -25,4 +27,16 @@ pub fn csr() -> String {
         .unwrap()
         .pem()
         .unwrap()
+}
+
+/// A self-signed server certificate for `localhost` and its key (PEM).
+pub fn server_cert() -> (String, String) {
+    let cert = rcgen::generate_simple_self_signed(["localhost".to_owned()]).unwrap();
+    (cert.cert.pem(), cert.signing_key.serialize_pem())
+}
+
+/// TLS for the PostgreSQL port, with a throwaway server certificate.
+pub fn pg_tls() -> PgTls {
+    let (cert, key) = server_cert();
+    PgTls::from_pem(&cert, &key).unwrap()
 }

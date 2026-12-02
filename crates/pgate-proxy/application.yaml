@@ -13,6 +13,10 @@ tracing:
 pgate:
   listener:
     listen: ${PGATE_PG_LISTEN:0.0.0.0:6432}
+    # Server certificate of the PostgreSQL port (any PKI; not the user CA).
+    # Development: dev/gen-certs.sh.
+    tls_cert: ${PGATE_PG_TLS_CERT:../../dev/certs/pgated.crt}
+    tls_key: ${PGATE_PG_TLS_KEY:../../dev/certs/pgated.key}
     max_sessions: 512
     handshake_timeout_secs: 10
     shutdown_timeout_secs: 5

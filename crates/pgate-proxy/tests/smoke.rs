@@ -1,5 +1,6 @@
 //! End-to-end smoke test of the real `pgated` binary: both listeners come up,
-//! and a SIGTERM closes both and exits cleanly.
+//! `psql` gets through mTLS on the PostgreSQL port, and a SIGTERM closes both
+//! ports and exits cleanly.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -56,6 +57,23 @@ fn serve_jwks() -> SocketAddr {
     addr
 }
 
+/// Runs `psql` against the PostgreSQL port and returns what it printed.
+/// `None` when `psql` is not installed.
+fn psql(pg: SocketAddr, conninfo: &str) -> Option<String> {
+    let output = Command::new("psql")
+        .arg(format!(
+            "host=127.0.0.1 port={} dbname=app user=app_ro connect_timeout=10 {conninfo}",
+            pg.port()
+        ))
+        .args(["-X", "-c", "select 1"])
+        .env_remove("PGPASSWORD")
+        .env_remove("PGSSLMODE")
+        .output()
+        .ok()?;
+    assert!(!output.status.success(), "psql got through: {output:?}");
+    Some(String::from_utf8_lossy(&output.stderr).into_owned())
+}
+
 /// Kills the child if the test panics before the clean stop.
 struct KillOnDrop(Child);
 
@@ -86,6 +104,14 @@ fn serves_both_ports_and_stops_on_sigterm() {
     assert!(init.status.success(), "{init:?}");
     let jwks = serve_jwks();
 
+    // The server certificate of the PostgreSQL port: any PKI, here self-signed.
+    let server =
+        rcgen::generate_simple_self_signed(["localhost".to_owned(), "127.0.0.1".to_owned()])
+            .unwrap();
+    let (tls_cert, tls_key) = (dir.join("pgated.crt"), dir.join("pgated.key"));
+    std::fs::write(&tls_cert, server.cert.pem()).unwrap();
+    std::fs::write(&tls_key, server.signing_key.serialize_pem()).unwrap();
+
     let child = Command::new(env!("CARGO_BIN_EXE_pgated"))
         // `application.yaml` is read from the working directory.
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -94,6 +120,8 @@ fn serves_both_ports_and_stops_on_sigterm() {
         .env("PGATE_PG_LISTEN", pg.to_string())
         .env("PGATE_CA_CERT", &ca_cert)
         .env("PGATE_CA_KEY", &ca_key)
+        .env("PGATE_PG_TLS_CERT", &tls_cert)
+        .env("PGATE_PG_TLS_KEY", &tls_key)
         .env("PGATE_AUTH_JWKS_URL", format!("http://{jwks}/jwks"))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -112,6 +140,8 @@ fn serves_both_ports_and_stops_on_sigterm() {
     let ca = http_get(http, "/api/v1/ca");
     assert!(ca.starts_with("HTTP/1.1 200"), "{ca}");
     assert!(ca.contains("BEGIN CERTIFICATE"), "{ca}");
+
+    psql_goes_through_mtls(pg, &dir);
 
     let term = Command::new("kill")
         .args(["-TERM", &child.0.id().to_string()])
@@ -136,4 +166,64 @@ fn serves_both_ports_and_stops_on_sigterm() {
         "PostgreSQL port still open"
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What a user has after `pgate login` (a key and a certificate of the user
+/// CA), handed to a stock `psql`.
+#[cfg(unix)]
+fn psql_goes_through_mtls(pg: SocketAddr, dir: &std::path::Path) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    let ca = pgate_ca::CertificateAuthority::from_pem(&read("ca.crt"), &read("ca.key")).unwrap();
+    let key = rcgen::KeyPair::generate().unwrap();
+    let csr = rcgen::CertificateParams::default()
+        .serialize_request(&key)
+        .unwrap()
+        .pem()
+        .unwrap();
+    let identity = pgate_common::Identity::new("sub-alice", "alice", ["db-app-read"]);
+    let issued = ca
+        .sign_csr(&csr, &identity, Duration::from_secs(600))
+        .unwrap();
+    let (user_cert, user_key) = (dir.join("user.crt"), dir.join("user.key"));
+    std::fs::write(&user_cert, issued.pem).unwrap();
+    std::fs::write(&user_key, key.serialize_pem()).unwrap();
+    // libpq refuses a private key others can read.
+    std::fs::set_permissions(&user_key, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+    let verify = format!(
+        "sslmode=verify-full sslrootcert={}",
+        dir.join("pgated.crt").display()
+    );
+    let Some(with_cert) = psql(
+        pg,
+        &format!(
+            "{verify} sslcert={} sslkey={}",
+            user_cert.display(),
+            user_key.display()
+        ),
+    ) else {
+        eprintln!("psql not found: skipping the psql part of the smoke test");
+        return;
+    };
+    // The server certificate was verified, the client certificate accepted,
+    // and the session stops at the authorization step.
+    assert!(with_cert.contains("authenticated as alice"), "{with_cert}");
+
+    // Explicitly none: libpq would otherwise pick ~/.postgresql/postgresql.crt.
+    let missing = dir.join("missing");
+    let without = psql(
+        pg,
+        &format!("{verify} sslcert={0} sslkey={0}", missing.display()),
+    )
+    .unwrap();
+    assert!(
+        without.contains("client certificate is required"),
+        "{without}"
+    );
+    assert!(without.contains("pgate login"), "{without}");
+
+    let plain = psql(pg, "sslmode=disable").unwrap();
+    assert!(plain.contains("only accepts TLS"), "{plain}");
 }

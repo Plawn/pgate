@@ -5,9 +5,9 @@ manière de Teleport. L'utilisateur se connecte avec `pgate login`, reçoit un
 certificat valable quelques heures, puis atteint ses bases à travers `pgated`,
 qui applique une politique *groupes Keycloak → (base, rôle PostgreSQL)*.
 
-> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (#1580, voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (#1581, voir [`docs/cli.md`](docs/cli.md)). `pgated` démarre, signe des certificats et
-> ouvre le port PostgreSQL, mais ferme encore chaque connexion ; `pgate db …`
-> répond « not implemented yet ».
+> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (#1580, voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (#1581, voir [`docs/cli.md`](docs/cli.md)). Port PostgreSQL en mTLS avec identité tirée du certificat (#1582, voir [`docs/proxy.md`](docs/proxy.md)). `pgated` démarre, signe des certificats et
+> authentifie les clients PostgreSQL, mais ne relaie pas encore vers les bases ;
+> `pgate db …` répond « not implemented yet ».
 
 ## Organisation
 
@@ -26,7 +26,7 @@ Prérequis : Rust (la toolchain est épinglée par `rust-toolchain.toml`), Docke
 OpenSSL.
 
 ```sh
-./dev/gen-certs.sh        # une fois : CA + certificat TLS de la base cible
+./dev/gen-certs.sh        # une fois : certificats TLS de la base cible et de pgated
 docker compose up -d      # Keycloak, base cible (TLS), base d'état
 
 cd crates/pgate-proxy     # application.yaml est lu depuis le répertoire courant
@@ -38,7 +38,7 @@ cargo run                 # pgated
 | Service | Adresse | Identifiants de dev |
 |---|---|---|
 | API de contrôle `pgated` | http://localhost:8080 (`/api/v1/certs`, `/api/v1/ca`, `/api/v1/info`, `/health`, `/metrics`) | — |
-| Port PostgreSQL `pgated` | `localhost:6432` | — |
+| Port PostgreSQL `pgated` (mTLS, voir [`docs/proxy.md`](docs/proxy.md)) | `localhost:6432` | certificat de `pgate login` |
 | Keycloak | http://localhost:8081 | `admin` / `admin` |
 | Base cible `demo` (TLS obligatoire) | `localhost:5441` | `demo_ro` / `demo_ro`, `demo_rw` / `demo_rw` |
 | Base d'état | `localhost:5442` | `pgate` / `pgate` |
@@ -58,6 +58,7 @@ valeurs sensibles ou propres à un environnement se surchargent par variable :
 | Variable | Défaut | |
 |---|---|---|
 | `PGATE_PG_LISTEN` | `0.0.0.0:6432` | adresse du port PostgreSQL |
+| `PGATE_PG_TLS_CERT`, `PGATE_PG_TLS_KEY` | `../../dev/certs/pgated.{crt,key}` | certificat serveur du port PostgreSQL |
 | `R2E_SERVER_PORT` | `8080` | port de l'API de contrôle |
 | `PGATE_STORE_URL` | base d'état locale | URL de la base d'état |
 | `PGATE_DEMO_HOST`, `PGATE_DEMO_TLS_CA` | `localhost`, `../../dev/certs/target-ca.crt` | base cible de démo |

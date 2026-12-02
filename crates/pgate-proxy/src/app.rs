@@ -40,6 +40,7 @@ impl App for PgatedApp {
             .provide(locks::Locks::default())
             .register::<security::CreateJwtValidator>()
             .register::<ca::LoadUserCa>()
+            .register::<pg::tls::LoadPgTls>()
             .register::<rate_limit::CreateCertRateLimiter>()
             .plugin(Health)
             .plugin(HttpTrace::new())

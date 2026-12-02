@@ -1,14 +1,28 @@
 #!/usr/bin/env bash
-# Generates the development TLS material of the *target* PostgreSQL:
-# a private CA and a server certificate, into dev/certs/ (git-ignored).
+# Generates the development TLS material into dev/certs/ (git-ignored):
+# - the *target* PostgreSQL: a private CA and a server certificate;
+# - pgated: the self-signed server certificate of its PostgreSQL port.
 # Idempotent: existing files are kept unless --force is given.
 set -euo pipefail
 
 dir="$(cd "$(dirname "$0")" && pwd)/certs"
 if [[ "${1:-}" == "--force" ]]; then rm -rf "$dir"; fi
 mkdir -p "$dir"
+
+if [[ ! -f "$dir/pgated.crt" ]]; then
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+    -keyout "$dir/pgated.key" -out "$dir/pgated.crt" -days 825 \
+    -subj "/CN=pgated dev" \
+    -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1" \
+    -addext "basicConstraints=critical,CA:FALSE" \
+    -addext "keyUsage=critical,digitalSignature" \
+    -addext "extendedKeyUsage=serverAuth" 2>/dev/null
+  chmod 600 "$dir/pgated.key"
+  echo "pgated server certificate written to $dir"
+fi
+
 if [[ -f "$dir/target.crt" ]]; then
-  echo "dev certs already present in $dir (use --force to regenerate)"
+  echo "target certs already present in $dir (use --force to regenerate)"
   exit 0
 fi
 
@@ -33,4 +47,4 @@ openssl x509 -req -in "$dir/target.csr" -days 825 \
 
 rm -f "$dir/target.csr" "$dir/target-ca.srl"
 chmod 600 "$dir"/*.key
-echo "dev certs written to $dir"
+echo "target certs written to $dir"

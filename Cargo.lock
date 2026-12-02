@@ -2096,8 +2096,11 @@ dependencies = [
  "r2e",
  "r2e-test",
  "rcgen",
+ "rustls",
  "serde",
  "serde_json",
+ "tokio",
+ "tokio-rustls",
  "tracing",
 ]
 

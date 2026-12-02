@@ -24,9 +24,14 @@ jobs:
 
       - name: Install the pinned Rust toolchain
         run: |
-          command -v rustup >/dev/null || curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          # rustup is not at the same place on every runner: found on the
+          # PATH, or installed where the next steps will look.
+          if ! command -v rustup >/dev/null; then
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          "$HOME/.cargo/bin/rustup" show active-toolchain || "$HOME/.cargo/bin/rustup" toolchain install
+          rustup show active-toolchain || rustup toolchain install
 
       - uses: actions/cache@v4
         with:

@@ -4,9 +4,9 @@
 défaut). Un client s'y authentifie avec le certificat court obtenu par
 `pgate login` : aucun mot de passe ne circule côté client.
 
-État : terminaison TLS, lecture du startup et identité (#1582), puis connexion
-à la base cible sous le rôle accordé et relais transparent (#1583), catalogue
-et politique *groupes → (base, rôle)* rechargeable à chaud (#1584).
+État : terminaison TLS, lecture du startup et identité, puis connexion
+à la base cible sous le rôle accordé et relais transparent, catalogue
+et politique *groupes → (base, rôle)* rechargeable à chaud.
 
 ## Déroulé d'une connexion
 
@@ -160,7 +160,7 @@ pooling), sous le rôle PostgreSQL accordé :
   monté). Une cible qui demande le mot de passe en clair ou en MD5 est
   refusée : `pgated` ne l'envoie pas. Le mécanisme est derrière
   `pg::upstream::UpstreamAuth`, pour accueillir l'authentification par
-  certificat (#1591) sans toucher au relais.
+  certificat sans toucher au relais.
 - **Startup** : `user` est le rôle accordé, `database` le `dbname` de la cible
   (par défaut le nom de l'entrée) ; les autres paramètres du client
   (`application_name`, `options`, `client_encoding`…) sont transmis tels
@@ -279,7 +279,7 @@ demande d'annulation locale est rejouée sur une connexion TLS à part.
   redémarrage.
 - Le PID que la cible met dans ses notifications (`NOTIFY`) et que renvoie
   `pg_backend_pid()` est le sien, pas celui annoncé au client.
-- Pas d'authentification par certificat vers la cible (#1591), ni de pooling.
+- Pas d'authentification par certificat vers la cible, ni de pooling.
 - Pas de révocation par numéro de série avant expiration : seul le verrou
   d'identité s'applique ([`revocation.md`](revocation.md)).
 - La limite de connexions en handshake est globale, pas par adresse source.

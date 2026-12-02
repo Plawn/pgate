@@ -1,6 +1,6 @@
 # ADR 0001 — Socle : r2e, un processus, deux listeners
 
-- Statut : accepté (tâche #1577, epic #1576)
+- Statut : accepté
 - Date : 2026-12-02
 
 ## Contexte
@@ -79,8 +79,8 @@ se lance depuis `crates/pgate-proxy/` en développement.
 
 - **Modèle d'identité côté base** : par défaut, *rôle partagé par groupe*
   (`demo_ro`, `demo_rw`), le proxy détenant le mot de passe du rôle. Un rôle PG
-  par utilisateur, ou l'authentification par certificat vers la base (#1591),
-  restent à trancher ; l'audit (#1587) doit de toute façon porter l'identité
+  par utilisateur, ou l'authentification par certificat vers la base,
+  restent à trancher ; l'audit doit de toute façon porter l'identité
   Keycloak, pas le rôle.
 - **`server.workers: per-core`** : le mode shardé de r2e (SO_REUSEPORT) ne
   concerne que le serveur HTTP. Le port PG a un seul accepteur ; à ne pas

@@ -72,7 +72,7 @@ Lecture côté `pgated` (`r2e-security`, `StandardClaims`) :
 | Rôle d'administration | `resource_access["pgate-api"].roles` | `claims.client_roles("pgate-api")` |
 | Groupes | `groups` (claim non standard) | `claims.extra` → `extract_string_array` |
 
-Conséquences pour l'implémentation (#1580) :
+Conséquences pour l'implémentation :
 
 - l'extracteur de rôles de `pgated` doit lire les **rôles client de
   `pgate-api`**, pas `realm_access` : `#[roles("pgate-admin")]` ne fonctionne
@@ -118,7 +118,7 @@ Base : `https://<keycloak>/realms/<realm>`.
 | CLI | `/protocol/openid-connect/auth/device` | device flow |
 | CLI | `/protocol/openid-connect/token` | échange du code, refresh |
 | CLI | `/protocol/openid-connect/logout` | `pgate logout` |
-| `pgated` (plus tard, #1588) | `/admin/realms/<realm>/…` | synchronisation de révocation ; demandera un client confidentiel avec service account (`view-users`, `view-events`), absent de ce realm |
+| `pgated` (plus tard) | `/admin/realms/<realm>/…` | synchronisation de révocation ; demandera un client confidentiel avec service account (`view-users`, `view-events`), absent de ce realm |
 
 L'`iss` du token est l'URL **publique** de Keycloak telle que le navigateur la
 voit : `pgated` doit être configuré avec cette même URL comme issuer, même s'il
@@ -136,7 +136,7 @@ Utilisateurs (mot de passe = nom d'utilisateur) :
 
 Console d'administration : http://localhost:8081 (`admin` / `admin`).
 
-En attendant `pgate login` (#1581), `dev/keycloak/token.sh <utilisateur>` obtient
+En dehors de `pgate login`, `dev/keycloak/token.sh <utilisateur>` obtient
 un jeu de tokens par le même chemin que la CLI (Authorization Code + PKCE sur
 redirect loopback) :
 

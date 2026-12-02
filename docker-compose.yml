@@ -18,7 +18,7 @@ services:
     ports:
       - "8081:8080"
     volumes:
-      # Realm exports dropped here are imported at startup (task #1578).
+      # Realm exports dropped here are imported at startup.
       - ./dev/keycloak:/opt/keycloak/data/import:ro
 
   postgres-target:

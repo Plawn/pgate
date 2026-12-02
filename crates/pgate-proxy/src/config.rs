@@ -73,10 +73,14 @@ impl ListenerSettings {
 #[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct CaSettings {
-    /// CA certificate (PEM).
+    /// Path of the signing CA certificate (PEM), as written by `pgated ca init`.
     pub cert: Option<String>,
-    /// CA private key (PEM).
+    /// Path of the signing CA private key (PEM): a file or a mounted secret.
     pub key: Option<String>,
+    /// Paths of further CA certificates (PEM) whose user certificates are
+    /// still accepted. The signing CA is always trusted; list the previous
+    /// CA here while rotating.
+    pub trusted: Vec<String>,
     /// Lifetime of an issued user certificate.
     pub cert_ttl_secs: u64,
 }
@@ -86,6 +90,7 @@ impl Default for CaSettings {
         Self {
             cert: None,
             key: None,
+            trusted: Vec::new(),
             cert_ttl_secs: 8 * 3600,
         }
     }

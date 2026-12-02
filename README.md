@@ -5,7 +5,7 @@ manière de Teleport. L'utilisateur se connecte avec `pgate login`, reçoit un
 certificat valable quelques heures, puis atteint ses bases à travers `pgated`,
 qui applique une politique *groupes Keycloak → (base, rôle PostgreSQL)*.
 
-> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)). `pgated` démarre, expose l'API de contrôle et
+> État : socle (#1577) et realm Keycloak de dev (#1578, voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (#1579, voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`). `pgated` démarre, expose l'API de contrôle et
 > ouvre le port PostgreSQL, mais ferme encore chaque connexion ; les commandes
 > de la CLI sont déclarées et répondent « not implemented yet ».
 

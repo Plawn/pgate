@@ -18,6 +18,10 @@ pgate:
     shutdown_timeout_secs: 5
 
   ca:
+    # Created with `pgated ca init --cert … --key …`; see docs/certificates.md.
+    # cert: /etc/pgate/user-ca.crt
+    # key: /run/secrets/pgate-user-ca.key
+    # trusted: [/etc/pgate/user-ca-previous.crt]   # during a CA rotation
     cert_ttl_secs: 28800 # 8 h
 
   databases:

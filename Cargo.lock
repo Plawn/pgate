@@ -1491,10 +1491,12 @@ dependencies = [
 name = "pgate-proxy"
 version = "0.1.0"
 dependencies = [
+ "clap",
  "pgate-ca",
  "pgate-common",
  "r2e",
  "r2e-test",
+ "rcgen",
  "serde",
  "serde_json",
  "tracing",

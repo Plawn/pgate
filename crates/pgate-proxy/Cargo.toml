@@ -17,6 +17,7 @@ dev-reload = ["r2e/dev-reload"]
 workspace = true
 
 [dependencies]
+clap = { workspace = true }
 pgate-common = { workspace = true }
 pgate-ca = { workspace = true }
 r2e = { workspace = true }
@@ -24,5 +25,6 @@ serde = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+rcgen = "0.14"
 r2e-test = { workspace = true }
 serde_json = { workspace = true }

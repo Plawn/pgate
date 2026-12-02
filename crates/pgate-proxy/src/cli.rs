@@ -1,0 +1,117 @@
+//! Command line of `pgated`: without a subcommand it serves; `ca init`
+//! creates the user CA and exits.
+
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use clap::{Parser, Subcommand};
+use pgate_ca::CertificateAuthority;
+
+#[derive(Parser)]
+#[command(
+    name = "pgated",
+    version,
+    about = "PostgreSQL access proxy and control API"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run the proxy and the control API (default).
+    Serve,
+    /// Manage the internal CA that signs user certificates.
+    Ca {
+        #[command(subcommand)]
+        command: CaCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum CaCommand {
+    /// Generate a new user CA (ECDSA P-256). Never overwrites a file.
+    Init {
+        /// Where to write the CA certificate (PEM, public).
+        #[arg(long)]
+        cert: PathBuf,
+        /// Where to write the CA private key (PEM, created with mode 0600).
+        #[arg(long)]
+        key: PathBuf,
+        /// Common name of the CA.
+        #[arg(long, default_value = "pgate user CA")]
+        common_name: String,
+        /// Validity of the CA certificate, in days.
+        #[arg(long, default_value_t = 3650, value_parser = clap::value_parser!(u32).range(1..))]
+        validity_days: u32,
+    },
+}
+
+/// Parses the command line. Returns when `pgated` should serve; runs an
+/// administration command and exits the process otherwise.
+pub fn dispatch() {
+    match Cli::parse().command {
+        None | Some(Command::Serve) => {}
+        Some(Command::Ca {
+            command:
+                CaCommand::Init {
+                    cert,
+                    key,
+                    common_name,
+                    validity_days,
+                },
+        }) => match ca_init(&cert, &key, &common_name, validity_days) {
+            Ok(()) => {
+                println!("CA certificate: {}", cert.display());
+                println!("CA private key: {} (keep it secret)", key.display());
+                std::process::exit(0);
+            }
+            Err(message) => {
+                eprintln!("error: {message}");
+                std::process::exit(1);
+            }
+        },
+    }
+}
+
+fn ca_init(cert: &Path, key: &Path, common_name: &str, validity_days: u32) -> Result<(), String> {
+    for path in [cert, key] {
+        if path.exists() {
+            return Err(format!(
+                "{} already exists, refusing to overwrite",
+                path.display()
+            ));
+        }
+    }
+    let validity = Duration::from_secs(u64::from(validity_days) * 24 * 3600);
+    let ca = CertificateAuthority::generate(common_name, validity).map_err(|e| e.to_string())?;
+
+    write_new(key, ca.key_pem.as_bytes(), 0o600)?;
+    if let Err(e) = write_new(cert, ca.cert_pem.as_bytes(), 0o644) {
+        // Do not leave a key without its certificate behind.
+        let _ = std::fs::remove_file(key);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Creates `path` (failing if it exists) with `mode` from the start, so the
+/// key is never readable by others, even briefly.
+fn write_new(path: &Path, content: &[u8], mode: u32) -> Result<(), String> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(mode);
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    options
+        .open(path)
+        .and_then(|mut file| file.write_all(content))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}

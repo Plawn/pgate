@@ -1,0 +1,70 @@
+# pgate
+
+Proxy d'accès PostgreSQL avec SSO Keycloak et certificats clients courts, à la
+manière de Teleport. L'utilisateur se connecte avec `pgate login`, reçoit un
+certificat valable quelques heures, puis atteint ses bases à travers `pgated`,
+qui applique une politique *groupes Keycloak → (base, rôle PostgreSQL)*.
+
+> État : socle (tâche #1577). `pgated` démarre, expose l'API de contrôle et
+> ouvre le port PostgreSQL, mais ferme encore chaque connexion ; les commandes
+> de la CLI sont déclarées et répondent « not implemented yet ».
+
+## Organisation
+
+| Crate | Rôle |
+|---|---|
+| `crates/pgate-common` | Types partagés (identité, erreurs) |
+| `crates/pgate-ca` | CA interne et format des certificats (#1579) |
+| `crates/pgate-proxy` | `pgated` : port PostgreSQL + API de contrôle (r2e) |
+| `crates/pgate-cli` | `pgate` : login, `db ls / connect / proxy` |
+
+Les choix d'architecture sont dans [`docs/adr/`](docs/adr/0001-socle-r2e.md).
+
+## Lancer en local
+
+Prérequis : Rust (la toolchain est épinglée par `rust-toolchain.toml`), Docker,
+OpenSSL.
+
+```sh
+./dev/gen-certs.sh        # une fois : CA + certificat TLS de la base cible
+docker compose up -d      # Keycloak, base cible (TLS), base d'état
+
+cd crates/pgate-proxy     # application.yaml est lu depuis le répertoire courant
+cargo run                 # pgated
+```
+
+| Service | Adresse | Identifiants de dev |
+|---|---|---|
+| API de contrôle `pgated` | http://localhost:8080 (`/api/v1/info`, `/health`, `/metrics`) | — |
+| Port PostgreSQL `pgated` | `localhost:6432` | — |
+| Keycloak | http://localhost:8081 | `admin` / `admin` |
+| Base cible `demo` (TLS obligatoire) | `localhost:5441` | `demo_ro` / `demo_ro`, `demo_rw` / `demo_rw` |
+| Base d'état | `localhost:5442` | `pgate` / `pgate` |
+
+La CLI : `cargo run -p pgate-cli -- --help`.
+
+### Configuration
+
+`crates/pgate-proxy/application.yaml` porte les valeurs de développement. Les
+valeurs sensibles ou propres à un environnement se surchargent par variable :
+
+| Variable | Défaut | |
+|---|---|---|
+| `PGATE_PG_LISTEN` | `0.0.0.0:6432` | adresse du port PostgreSQL |
+| `R2E_SERVER_PORT` | `8080` | port de l'API de contrôle |
+| `PGATE_STORE_URL` | base d'état locale | URL de la base d'état |
+| `PGATE_DEMO_HOST`, `PGATE_DEMO_TLS_CA` | `localhost`, `../../dev/certs/target-ca.crt` | base cible de démo |
+| `PGATE_DEMO_RO_PASSWORD`, `PGATE_DEMO_RW_PASSWORD` | `demo_ro`, `demo_rw` | mots de passe des rôles partagés |
+| `PGATE_LOG_FORMAT` | `pretty` | `json` en production |
+
+## Développement
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+`cargo test` n'a pas besoin de la stack Docker. La CI
+(`.gitea/workflows/ci.yml`) rejoue ces trois commandes et construit les deux
+binaires en release.

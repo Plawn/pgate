@@ -41,7 +41,7 @@ use crate::pg::protocol::{
 };
 use crate::pg::tls::{ALPN_POSTGRESQL, PgTls};
 use crate::pg::upstream::{self, Targets, UpstreamError};
-use crate::policy::Policy;
+use crate::policy::{Decision, Policy};
 
 /// First byte of a TLS record carrying a handshake message.
 const TLS_HANDSHAKE: u8 = 0x16;
@@ -215,17 +215,21 @@ async fn serve(
     session: &ClientSession,
     shutdown: CancelToken,
 ) {
-    let (database, role) = (&session.startup.database, &session.startup.user);
+    let (database, requested) = (&session.startup.database, &session.startup.user);
     let identity = &session.identity;
 
     // One answer for "no such database", "no such role" and "not for you":
     // the port does not say what exists to somebody who may not use it.
-    let granted = ctx
-        .targets
-        .get(database)
-        .filter(|_| ctx.policy.allows(identity, database, role))
-        .and_then(|target| Some((target, target.role(role)?)));
-    let Some((target, auth)) = granted else {
+    // The roles named in a refusal are the ones this identity may use.
+    let decision = ctx.policy.authorize(identity, database, requested);
+    let granted = match &decision {
+        Decision::Allow(grant) => ctx
+            .targets
+            .get(database)
+            .and_then(|target| Some((target, target.role(&grant.role)?, grant))),
+        Decision::Deny(_) => None,
+    };
+    let Some((target, auth, grant)) = granted else {
         tracing::warn!(
             target: "pgate::audit",
             event = "pg_access_denied",
@@ -233,19 +237,31 @@ async fn serve(
             sub = %identity.sub,
             username = %identity.username,
             %database,
-            %role,
+            role = %requested,
             "pg access denied"
         );
+        let hint = match &decision {
+            Decision::Deny(denial) if !denial.usable_roles.is_empty() => format!(
+                "Roles you may use on \"{database}\": {}.",
+                denial.usable_roles.join(", ")
+            ),
+            _ => "`pgate db ls` lists the databases and roles you may use.".to_owned(),
+        };
         let refusal = ErrorResponse::fatal(
             sqlstate::INVALID_AUTHORIZATION,
             format!(
-                "{} is not allowed to connect to database \"{database}\" as role \"{role}\"",
+                "{} is not allowed to connect to database \"{database}\" as role \"{requested}\"",
                 identity.username
             ),
-        );
+        )
+        .hint(hint);
         refuse(&mut client, &refusal).await;
         return;
     };
+    // From here on, the role is the one the policy granted (which is not the
+    // one asked for when it was defaulted), and the audit says why.
+    let role = &grant.role;
+    let group = &grant.group;
 
     let connecting = rt::timeout(
         target.connect_timeout(),
@@ -338,6 +354,7 @@ async fn serve(
         serial = %session.cert_serial,
         %database,
         %role,
+            %group,
         "pg session opened"
     );
     let started = Instant::now();

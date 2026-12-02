@@ -1,6 +1,8 @@
-//! `pgate login`, `pgate status`, `pgate logout`.
+//! `pgate login`, `pgate status`, `pgate logout`, `pgate db ls`.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use pgate_common::api::DatabaseAccess;
 
 use crate::callback::Callback;
 use crate::error::{Result, fail};
@@ -340,6 +342,42 @@ fn utc(unix: u64) -> String {
     }
 }
 
+/// `pgate db ls`: what the policy of the server grants, asked to the server
+/// with a fresh access token. The groups of the local certificate may be up
+/// to its lifetime old; the answer is not.
+pub fn db_ls(profile: Option<String>) -> Result<()> {
+    let home = Home::locate()?;
+    let (dir, profile) = selected_profile(&home, profile)?;
+    let mut profile = profile.ok_or_else(not_logged_in)?;
+    let http = Http::new();
+    let token = session::access_token(&http, &dir, &mut profile)?;
+    let databases = session::databases(&http, &profile.server, &token)?;
+    print!("{}", databases_table(&databases));
+    Ok(())
+}
+
+fn databases_table(databases: &[DatabaseAccess]) -> String {
+    if databases.is_empty() {
+        return "No database is open to you.\n".to_owned();
+    }
+    const HEADER: &str = "DATABASE";
+    let width = databases
+        .iter()
+        .map(|database| database.name.chars().count())
+        .chain([HEADER.len()])
+        .max()
+        .unwrap_or(HEADER.len());
+    let mut table = format!("{HEADER:width$}  ROLES\n");
+    for database in databases {
+        table.push_str(&format!(
+            "{:width$}  {}\n",
+            database.name,
+            database.roles.join(", ")
+        ));
+    }
+    table
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,5 +415,23 @@ mod tests {
         ] {
             assert!(base(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn databases_are_listed_in_aligned_columns() {
+        let access = |name: &str, roles: &[&str]| DatabaseAccess {
+            name: name.into(),
+            roles: roles.iter().map(|&role| role.to_owned()).collect(),
+        };
+        assert_eq!(
+            databases_table(&[
+                access("demo", &["demo_ro", "demo_rw"]),
+                access("analytics-prod", &["reader"]),
+            ]),
+            "DATABASE        ROLES\n\
+             demo            demo_ro, demo_rw\n\
+             analytics-prod  reader\n"
+        );
+        assert_eq!(databases_table(&[]), "No database is open to you.\n");
     }
 }

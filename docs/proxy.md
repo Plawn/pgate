@@ -5,9 +5,8 @@ défaut). Un client s'y authentifie avec le certificat court obtenu par
 `pgate login` : aucun mot de passe ne circule côté client.
 
 État : terminaison TLS, lecture du startup et identité (#1582), puis connexion
-à la base cible sous le rôle demandé et relais transparent (#1583). La
-politique *groupes → (base, rôle)* est appliquée ; `pgate db ls` et le reste de
-#1584 viennent ensuite.
+à la base cible sous le rôle accordé et relais transparent (#1583), catalogue
+et politique *groupes → (base, rôle)* rechargeable à chaud (#1584).
 
 ## Déroulé d'une connexion
 
@@ -64,17 +63,87 @@ Chaque refus et chaque authentification réussie produit une ligne d'audit
 
 ## Autorisation
 
-Refus par défaut. Une connexion passe si une règle de `pgate.policy.rules`
-nomme un groupe de l'utilisateur, la base demandée et le rôle demandé, et si ce
-rôle est déclaré dans `pgate.databases.<base>.roles`. Sinon, une seule réponse,
-que la base n'existe pas, que le rôle n'existe pas ou que la politique refuse :
+Refus par défaut. Une connexion passe si une règle de la politique nomme un
+groupe de l'utilisateur (comparaison exacte), la base demandée et le rôle
+demandé. Sinon, une seule réponse, que la base n'existe pas, que le rôle
+n'existe pas ou que la politique refuse :
 
 ```text
 FATAL 28000: alice is not allowed to connect to database "demo" as role "demo_rw"
+HINT:  Roles you may use on "demo": demo_ro.
 ```
 
-La base cible n'est pas contactée, et l'audit reçoit `pg_access_denied`. Être
-admin de pgate n'ouvre aucune base.
+Le `HINT` ne cite que les rôles que cette identité peut prendre sur cette
+base ; s'il n'y en a aucun, il renvoie à `pgate db ls` et ne dit rien de la
+base. La base cible n'est pas contactée, et l'audit reçoit `pg_access_denied`.
+Être admin de pgate n'ouvre aucune base.
+
+La même fonction (`Policy::authorize`) décide pour le port PostgreSQL et
+alimente `GET /api/v1/databases` (donc `pgate db ls`) : ce que la liste montre
+est ce que la connexion accepte.
+
+### Rôle par défaut
+
+Un client qui ne nomme pas de rôle envoie un nom d'utilisateur : `psql` celui
+du compte local, `pgate` celui du certificat. Quand le `user` du startup est le
+nom d'utilisateur de l'identité **et** que la politique ne lui donne qu'un seul
+rôle sur la base, c'est ce rôle qui est pris. Avec plusieurs rôles, la
+connexion est refusée et le `HINT` les liste : rien n'est deviné.
+
+### Écrire la politique
+
+```yaml
+pgate:
+  policy:
+    file: /etc/pgate/policy.yaml     # optionnel, relu sur SIGHUP
+    rules:                           # fixes pour la vie du processus
+      - group: db-app-read
+        database: demo
+        roles: [demo_ro]
+```
+
+Le fichier a la même forme (une liste `rules:`) ; ses règles s'ajoutent à
+celles de la configuration. Au chargement, tout est vérifié et toutes les
+erreurs sont rapportées ensemble : base absente de `pgate.databases`, rôle non
+déclaré dans `pgate.databases.<base>.roles`, groupe vide, liste de rôles vide,
+couple (groupe, base) répété. `pgated` ne démarre pas sur une politique
+invalide.
+
+### Rechargement à chaud
+
+```sh
+kill -HUP "$(pgrep -x pgated)"
+```
+
+relit `pgate.policy.file` et remplace les règles d'un bloc. Un fichier
+illisible ou invalide ne change rien : la politique précédente reste en place
+et l'audit reçoit `policy_reload_failed` avec la raison (`policy_reloaded` et
+le nombre de règles sinon). Les sessions ouvertes ne sont pas touchées : la
+politique n'est consultée qu'à la connexion. Le catalogue
+(`pgate.databases`) et les règles écrites dans la configuration ne sont lus
+qu'au démarrage.
+
+### Côté base cible
+
+`pgated` se connecte sous des rôles partagés ; ce qu'ils peuvent faire se règle
+dans PostgreSQL, pas dans pgate. Exemple pour une lecture seule et une
+lecture-écriture (voir aussi `dev/postgres-target/init/01-demo.sql`) :
+
+```sql
+CREATE ROLE app_read  LOGIN PASSWORD '…';
+CREATE ROLE app_write LOGIN PASSWORD '…';
+REVOKE ALL ON DATABASE app FROM PUBLIC;
+GRANT CONNECT ON DATABASE app TO app_read, app_write;
+GRANT USAGE ON SCHEMA public TO app_read, app_write;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO app_read, app_write;
+GRANT INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_write;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app_read, app_write;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT INSERT, UPDATE, DELETE ON TABLES TO app_write;
+```
+
+Dans `pg_hba.conf`, n'acceptez ces rôles que depuis l'adresse de `pgated`
+(`hostssl app app_read,app_write <ip de pgated>/32 scram-sha-256`) : sans cela
+le mot de passe partagé suffit à contourner le proxy.
 
 ## Connexion à la base cible
 
@@ -132,7 +201,8 @@ logs de `pgated` (`pg_upstream_failed`), jamais au client.
 ### Audit
 
 `pg_authenticated`, puis `pg_access_denied`, `pg_upstream_failed`, ou
-`pg_session_start` suivi de `pg_session_end` (`reason` : `closed`,
+`pg_session_start` (avec le rôle accordé et `group`, le groupe dont la règle
+l'a ouvert) suivi de `pg_session_end` (`reason` : `closed`,
 `connection_lost` ou `shutdown` ; octets dans chaque sens ; durée).
 
 ### Configuration (`pgate.databases.<nom>`)
@@ -186,6 +256,11 @@ sert pas ici.
 - Les clés d'annulation vivent dans la mémoire d'une instance : avec plusieurs
   `pgated` derrière un répartiteur, un `CancelRequest` qui arrive sur une autre
   instance est ignoré et la requête continue.
+- Seul le fichier de politique se recharge à chaud ; ajouter une base au
+  catalogue demande un redémarrage.
+- Un changement de politique ou de groupes ne coupe pas les sessions déjà
+  ouvertes, et les groupes sont ceux du certificat : un retrait dans Keycloak
+  prend effet au prochain certificat (8 h au plus).
 - Les mots de passe des rôles sont lus au démarrage : une rotation demande un
   redémarrage.
 - Le PID que la cible met dans ses notifications (`NOTIFY`) et que renvoie

@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use pgate_ca::CertificateAuthority;
 use pgate_proxy::ca::UserCa;
+use pgate_proxy::config::{DatabaseSettings, RoleSettings};
 use pgate_proxy::pg::tls::PgTls;
-use pgate_proxy::pg::upstream::Targets;
+use pgate_proxy::pg::upstream::{Target, Targets};
 
 pub const CERT_TTL: Duration = Duration::from_secs(8 * 3600);
 
@@ -44,7 +45,13 @@ pub fn pg_tls() -> PgTls {
     PgTls::from_pem(&cert, &key).unwrap()
 }
 
-/// No target database: a test boot reads no CA bundle from the disk.
+/// The catalog of `application.yaml` (database `demo`, roles `demo_ro` and
+/// `demo_rw`) with nothing behind it: a test boot reads no CA bundle from the
+/// disk, and the development policy still validates against it.
 pub fn targets() -> Targets {
-    Targets::default()
+    let mut demo = DatabaseSettings::plaintext("127.0.0.1", 1);
+    for role in ["demo_ro", "demo_rw"] {
+        demo.roles.insert(role.into(), RoleSettings::default());
+    }
+    Targets::new([Target::new("demo", &demo, None).unwrap()])
 }

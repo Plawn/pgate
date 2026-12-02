@@ -4,7 +4,9 @@
 use std::time::SystemTime;
 
 use pgate_ca::{TrustStore, VerifiedCertificate};
-use pgate_common::api::{AuthConfigResponse, CertRequest, CertResponse};
+use pgate_common::api::{
+    AuthConfigResponse, CertRequest, CertResponse, DatabaseAccess, DatabasesResponse,
+};
 
 use crate::error::{Result, fail};
 use crate::http::Http;
@@ -58,6 +60,28 @@ pub struct Credentials {
     pub cert_pem: String,
     pub ca_pem: String,
     pub certificate: VerifiedCertificate,
+}
+
+/// `GET /api/v1/databases`: what the identity of `access_token` may use.
+pub fn databases(http: &Http, server: &str, access_token: &str) -> Result<Vec<DatabaseAccess>> {
+    let reply = http.get_auth(&format!("{server}/api/v1/databases"), access_token)?;
+    match reply.status {
+        200 => Ok(reply
+            .json::<DatabasesResponse>("the list of databases")?
+            .databases),
+        401 => Err(fail(format!(
+            "pgated did not accept your identity token: {}",
+            reply.reason()
+        ))),
+        403 => Err(fail(format!(
+            "pgated refused to list your databases: {}",
+            reply.reason()
+        ))),
+        status => Err(fail(format!(
+            "pgated could not list your databases (HTTP {status}): {}",
+            reply.reason()
+        ))),
+    }
 }
 
 /// Generates a key pair here, has pgated sign its CSR for the identity of

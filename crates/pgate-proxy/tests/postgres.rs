@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use common::pg::*;
 use pgate_common::Identity;
 use pgate_proxy::config::{
-    DatabaseSettings, ListenerSettings, PolicyRule, PolicySettings, RoleSettings, UpstreamTls,
+    DatabaseSettings, ListenerSettings, PolicyRule, RoleSettings, UpstreamTls,
 };
 use pgate_proxy::pg::upstream::{Target, Targets};
 use pgate_proxy::policy::Policy;
@@ -50,13 +50,12 @@ impl Setup {
                 .insert(role.into(), RoleSettings { password });
         }
         let targets = Targets::new([Target::new("demo", &settings, Some(&ca)).unwrap()]);
-        let policy = Policy::new(&PolicySettings {
-            rules: vec![PolicyRule {
-                group: "db-app-write".into(),
-                database: "demo".into(),
-                roles: vec!["demo_ro".into(), "demo_rw".into()],
-            }],
-        });
+        let rule = PolicyRule {
+            group: "db-app-write".into(),
+            database: "demo".into(),
+            roles: vec!["demo_ro".into(), "demo_rw".into()],
+        };
+        let policy = Policy::new(vec![rule], &targets).unwrap();
         let server = Server::start_full(ListenerSettings::default(), targets, policy).await;
 
         let bob = Identity::new("sub-bob", "bob", ["db-app-write"]);

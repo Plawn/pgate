@@ -24,10 +24,12 @@ r2e = { workspace = true }
 # Same versions as the ones r2e already brings; ring named explicitly.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { workspace = true }
+serde_yaml = "0.9"
+thiserror = { workspace = true }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tracing = { workspace = true }
 postgres-protocol = "0.6"
-tokio = { version = "1", default-features = false, features = ["io-util", "net"] }
+tokio = { version = "1", default-features = false, features = ["io-util", "net", "signal"] }
 getrandom = "0.3"
 
 [dev-dependencies]

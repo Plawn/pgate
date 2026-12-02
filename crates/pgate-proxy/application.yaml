@@ -62,7 +62,12 @@ pgate:
         demo_rw:
           password: ${PGATE_DEMO_RW_PASSWORD:demo_rw}
 
+  # Deny by default: a Keycloak group opens roles of one database, and nothing
+  # else is reachable. Rules written here are fixed for the life of the
+  # process; the ones of `file` (same `rules:` list) are read again on SIGHUP,
+  # without touching open sessions.
   policy:
+    file: ${PGATE_POLICY_FILE:}
     rules:
       - group: db-app-read
         database: demo

@@ -74,6 +74,23 @@ Le refresh token va dans le trousseau du système (service `pgate`) quand il
 fonctionne, sinon dans le fichier ci-dessus. `PGATE_TOKEN_STORE` force le
 choix : `auto` (défaut), `keyring` ou `file`.
 
+## Bases accessibles
+
+```console
+$ pgate db ls
+DATABASE  ROLES
+demo      demo_ro, demo_rw
+```
+
+La liste est demandée à `pgated` avec un access token frais (obtenu par le
+refresh token, sans navigateur) : elle reflète vos groupes Keycloak du moment
+et la politique en vigueur, pas le contenu du certificat local. Si une base
+ouverte ici refuse la connexion, votre certificat date d'avant un changement
+de groupes : `pgate login` en émet un nouveau.
+
+Avec un seul rôle sur une base, inutile de le nommer : le proxy le prend par
+défaut.
+
 ## Erreurs courantes
 
 | Message | Cause |
@@ -82,6 +99,7 @@ choix : `auto` (défaut), `keyring` ou `file`.
 | `login cancelled` | Login refusé ou annulé dans le navigateur. |
 | `login timed out` | Aucun retour du navigateur dans le délai. |
 | `… refused to issue a certificate: this identity is locked` | Compte verrouillé par un admin. |
+| `your session has expired or was revoked: run \`pgate login\`` | Session Keycloak terminée : `db ls` ne peut plus obtenir de token. |
 | `your certificate has expired: run \`pgate login\`` | Certificat expiré (8 h par défaut). |
 
 Codes de sortie : `0` succès, `1` erreur, `2` commande pas encore disponible

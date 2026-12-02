@@ -252,6 +252,9 @@ impl std::fmt::Debug for RoleSettings {
 #[serde(default, deny_unknown_fields)]
 pub struct PolicySettings {
     pub rules: Vec<PolicyRule>,
+    /// Path of a YAML file holding more `rules:`. Unlike the ones above, it
+    /// is read again when `pgated` receives `SIGHUP`.
+    pub file: Option<String>,
 }
 
 #[derive(Deserialize, Clone, Debug)]

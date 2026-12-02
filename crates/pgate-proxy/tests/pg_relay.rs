@@ -12,7 +12,7 @@ use std::time::Duration;
 use common::pg::*;
 use pgate_common::Identity;
 use pgate_proxy::config::{
-    DatabaseSettings, ListenerSettings, PolicyRule, PolicySettings, RoleSettings, UpstreamTls,
+    DatabaseSettings, ListenerSettings, PolicyRule, RoleSettings, UpstreamTls,
 };
 use pgate_proxy::pg::upstream::{Target, Targets};
 use pgate_proxy::policy::Policy;
@@ -242,25 +242,28 @@ where
     let _ = stream.shutdown().await;
 }
 
-fn policy() -> Policy {
+fn policy(targets: &Targets) -> Policy {
     let rule = |group: &str, roles: &[&str]| PolicyRule {
         group: group.into(),
         database: "demo".into(),
         roles: roles.iter().map(|&role| role.to_owned()).collect(),
     };
-    Policy::new(&PolicySettings {
-        rules: vec![
-            rule("db-app-read", &["demo_ro"]),
-            rule("db-app-write", &["demo_ro", "demo_rw"]),
-            // A role the policy grants but no target is configured for.
-            rule("db-app-read", &["ghost"]),
-        ],
-    })
+    let rules = vec![
+        rule("db-app-read", &["demo_ro"]),
+        rule("db-app-write", &["demo_ro", "demo_rw"]),
+    ];
+    Policy::new(rules, targets).unwrap()
+}
+
+/// A proxy whose only database, `demo`, is `target`.
+async fn proxy_to(target: Target) -> Server {
+    let targets = Targets::new([target]);
+    let policy = policy(&targets);
+    Server::start_full(ListenerSettings::default(), targets, policy).await
 }
 
 async fn proxy_in_front_of(target: &FakePostgres) -> Server {
-    let targets = Targets::new([target.target("demo")]);
-    Server::start_full(ListenerSettings::default(), targets, policy()).await
+    proxy_to(target.target("demo")).await
 }
 
 fn alice() -> Identity {
@@ -474,12 +477,11 @@ async fn the_policy_decides_and_the_target_is_not_contacted() {
     let server = proxy_in_front_of(&target).await;
     let cert = server.login(&alice());
 
-    // A role of another group, a database that does not exist, a role the
-    // policy names but the target is not configured for: one answer.
+    // A role of another group, a database that does not exist, a role that
+    // does not exist: one answer.
     for (role, database) in [
         ("demo_rw", "demo"),
         ("demo_ro", "nowhere"),
-        ("ghost", "demo"),
         ("postgres", "demo"),
     ] {
         let mut client = server.tls(Some(&cert)).await;
@@ -491,6 +493,14 @@ async fn the_policy_decides_and_the_target_is_not_contacted() {
                 "alice is not allowed to connect to database \"{database}\" as role \"{role}\""
             )
         );
+        // The hint names what this identity may use instead, and nothing of
+        // a database it has no access to.
+        let hint = refusal.hint.unwrap();
+        if database == "demo" {
+            assert_eq!(hint, "Roles you may use on \"demo\": demo_ro.");
+        } else {
+            assert!(hint.contains("pgate db ls"), "{hint}");
+        }
     }
     target.assert_untouched().await;
 
@@ -506,6 +516,40 @@ async fn the_policy_decides_and_the_target_is_not_contacted() {
             ("application_name".into(), "relay-test".into()),
         ])
     );
+}
+
+#[tokio::test]
+async fn a_client_that_names_no_role_gets_its_only_one() {
+    let mut target = FakePostgres::start(Script::Echo).await;
+    let server = proxy_in_front_of(&target).await;
+
+    // psql sends the local user name when no role is given, and `pgate` sends
+    // the username of the certificate: alice has one role on `demo`.
+    let mut client = server.tls(Some(&server.login(&alice()))).await;
+    open(&mut client, "alice", "demo").await;
+    assert_eq!(
+        target.next_event().await,
+        Event::Startup(vec![
+            ("user".into(), "demo_ro".into()),
+            ("database".into(), "demo_on_target".into()),
+            ("application_name".into(), "relay-test".into()),
+        ])
+    );
+
+    // With two roles there is nothing to guess: bob is told to choose.
+    let bob = Identity::new("sub-bob", "bob", ["db-app-write"]);
+    let mut client = server.tls(Some(&server.login(&bob))).await;
+    let refusal = connect_as(&mut client, "bob", "demo").await;
+    assert!(refusal.is_denial(), "{refusal:?}");
+    assert_eq!(
+        refusal.hint.as_deref(),
+        Some("Roles you may use on \"demo\": demo_ro, demo_rw.")
+    );
+
+    // Somebody else's name is not a way to ask for the default.
+    let mut client = server.tls(Some(&server.login(&alice()))).await;
+    let refusal = connect_as(&mut client, "bob", "demo").await;
+    assert!(refusal.is_denial(), "{refusal:?}");
 }
 
 #[tokio::test]
@@ -550,11 +594,10 @@ async fn an_unreachable_target_is_reported_without_its_address() {
     let port = closed.local_addr().unwrap().port();
     drop(closed);
     let mut settings = DatabaseSettings::plaintext("127.0.0.1", port);
-    settings
-        .roles
-        .insert("demo_ro".into(), RoleSettings::default());
-    let targets = Targets::new([Target::new("demo", &settings, None).unwrap()]);
-    let server = Server::start_full(ListenerSettings::default(), targets, policy()).await;
+    for role in ["demo_ro", "demo_rw"] {
+        settings.roles.insert(role.into(), RoleSettings::default());
+    }
+    let server = proxy_to(Target::new("demo", &settings, None).unwrap()).await;
 
     let mut client = server.tls(Some(&server.login(&alice()))).await;
     let refusal = connect_as(&mut client, "demo_ro", "demo").await;
@@ -576,11 +619,10 @@ async fn a_silent_target_times_out() {
     let mut settings =
         DatabaseSettings::plaintext("127.0.0.1", silent.local_addr().unwrap().port());
     settings.connect_timeout_secs = 1;
-    settings
-        .roles
-        .insert("demo_ro".into(), RoleSettings::default());
-    let targets = Targets::new([Target::new("demo", &settings, None).unwrap()]);
-    let server = Server::start_full(ListenerSettings::default(), targets, policy()).await;
+    for role in ["demo_ro", "demo_rw"] {
+        settings.roles.insert(role.into(), RoleSettings::default());
+    }
+    let server = proxy_to(Target::new("demo", &settings, None).unwrap()).await;
 
     let mut client = server.tls(Some(&server.login(&alice()))).await;
     let refusal = connect_as(&mut client, "demo_ro", "demo").await;
@@ -601,12 +643,11 @@ async fn the_target_certificate_is_verified() {
     let mut impostor = FakePostgres::start_with(Script::Echo, true).await;
     let mut settings = DatabaseSettings::plaintext("localhost", impostor.addr.port());
     settings.tls = UpstreamTls::VerifyFull;
-    settings
-        .roles
-        .insert("demo_ro".into(), RoleSettings::default());
+    for role in ["demo_ro", "demo_rw"] {
+        settings.roles.insert(role.into(), RoleSettings::default());
+    }
     let (other_ca, _) = common::server_cert();
-    let targets = Targets::new([Target::new("demo", &settings, Some(&other_ca)).unwrap()]);
-    let server = Server::start_full(ListenerSettings::default(), targets, policy()).await;
+    let server = proxy_to(Target::new("demo", &settings, Some(&other_ca)).unwrap()).await;
     let mut client = server.tls(Some(&server.login(&alice()))).await;
     let refusal = connect_as(&mut client, "demo_ro", "demo").await;
     assert_eq!(refusal.code, "08006", "{refusal:?}");
@@ -616,9 +657,9 @@ async fn the_target_certificate_is_verified() {
     let mut plain = FakePostgres::start(Script::Echo).await;
     let mut settings = DatabaseSettings::plaintext("localhost", plain.addr.port());
     settings.tls = UpstreamTls::VerifyFull;
-    settings
-        .roles
-        .insert("demo_ro".into(), RoleSettings::default());
+    for role in ["demo_ro", "demo_rw"] {
+        settings.roles.insert(role.into(), RoleSettings::default());
+    }
     assert!(
         Target::new("demo", &settings, None).is_err(),
         "no CA, no TLS"

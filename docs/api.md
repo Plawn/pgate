@@ -7,6 +7,7 @@ de courte durée.
 | Route | Authentification | Rôle |
 |---|---|---|
 | `POST /api/v1/certs` | `Authorization: Bearer <access token>` | Signe un CSR pour l'identité du token. |
+| `GET /api/v1/databases` | `Authorization: Bearer <access token>` | Bases et rôles ouverts à l'identité du token. |
 | `GET /api/v1/ca` | aucune | Certificats des CA utilisateurs acceptées (PEM). |
 | `GET /api/v1/auth` | aucune | Où la CLI doit se connecter : `{ "issuer", "client_id" }`. |
 | `GET /api/v1/info` | aucune | Nom et version du service. |
@@ -126,3 +127,18 @@ parcours contre le Keycloak de `docker compose`.
 fournit que l'adresse de `pgated`. `issuer` est `pgate.auth.issuer`,
 `client_id` est `pgate.auth.cli_client_id` (client public, `pgate-cli` par
 défaut). Rien de secret : la route est publique.
+
+## `GET /api/v1/databases`
+
+Ce que la politique ouvre aux groupes du token, trié par nom de base :
+
+```json
+{ "databases": [ { "name": "demo", "roles": ["demo_ro", "demo_rw"] } ] }
+```
+
+Une base sans rôle utilisable n'apparaît pas, et rien n'est dit des hôtes ou
+des ports des cibles. La liste vide est une réponse normale (`200`). `401` sans
+token valide, `403` si l'identité est verrouillée. La décision est celle du
+port PostgreSQL (voir [`proxy.md`](proxy.md#autorisation)), à ceci près que les
+groupes viennent ici du token, donc de Keycloak à l'instant, et là-bas du
+certificat.

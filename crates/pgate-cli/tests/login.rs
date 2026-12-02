@@ -30,6 +30,8 @@ struct State {
     device_denied: bool,
     locked: bool,
     certificates: u32,
+    /// What `GET /api/v1/databases` answers.
+    databases: Value,
 }
 
 impl State {
@@ -213,6 +215,15 @@ fn serve(stream: TcpStream, addr: SocketAddr, state: &Mutex<State>, ca: &Certifi
             state.refresh_tokens.remove(&token);
             state.revoked.push(token);
             (200, json!({}))
+        }
+        ("GET", "/api/v1/databases") => {
+            if !bearer.is_some_and(|token| state.access_tokens.contains(&token)) {
+                (401, json!({ "error": "Unauthorized" }))
+            } else if state.locked {
+                (403, json!({ "error": "this identity is locked" }))
+            } else {
+                (200, json!({ "databases": state.databases }))
+            }
         }
         ("POST", "/api/v1/certs") => {
             if !bearer.is_some_and(|token| state.access_tokens.contains(&token)) {
@@ -629,4 +640,39 @@ fn errors_tell_the_user_what_happened() {
     let status = home.run(&["status"]);
     assert_fails_with(&status, "your certificate has expired: run `pgate login`");
     assert!(text(&status.stdout).contains("EXPIRED"));
+}
+
+#[test]
+fn db_ls_lists_what_the_server_grants() {
+    let stub = Stub::start();
+    let home = Home::new("db-ls");
+
+    // Before any login there is nobody to list for.
+    assert_fails_with(&home.run(&["db", "ls"]), "not logged in");
+
+    assert_success(&home.login(&stub, &[]));
+    stub.state().databases = json!([
+        { "name": "analytics", "roles": ["reader"] },
+        { "name": "demo", "roles": ["demo_ro", "demo_rw"] },
+    ]);
+    let listed = home.run(&["db", "ls"]);
+    assert_success(&listed);
+    assert_eq!(
+        text(&listed.stdout),
+        "DATABASE   ROLES\nanalytics  reader\ndemo       demo_ro, demo_rw\n"
+    );
+    // Asked with a fresh access token: no new certificate, no browser.
+    assert_eq!(stub.state().certificates, 1);
+
+    stub.state().databases = json!([]);
+    let listed = home.run(&["db", "ls"]);
+    assert_success(&listed);
+    assert_eq!(text(&listed.stdout), "No database is open to you.\n");
+
+    stub.state().locked = true;
+    assert_fails_with(&home.run(&["db", "ls"]), "this identity is locked");
+
+    // Session ended at the provider: say how to get a new one.
+    stub.state().refresh_tokens.clear();
+    assert_fails_with(&home.run(&["db", "ls"]), "run `pgate login`");
 }

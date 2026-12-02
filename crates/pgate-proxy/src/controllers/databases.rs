@@ -1,0 +1,40 @@
+use pgate_common::api::{DatabaseAccess, DatabasesResponse};
+use r2e::prelude::*;
+
+use crate::locks::Locks;
+use crate::policy::Policy;
+use crate::security::PgateIdentity;
+
+/// What the caller may connect to. Needs a valid Keycloak access token.
+#[controller(path = "/api/v1/databases")]
+pub struct DatabasesController {
+    #[inject(identity)]
+    user: PgateIdentity,
+    #[inject]
+    policy: Policy,
+    #[inject]
+    locks: Locks,
+}
+
+#[routes]
+impl DatabasesController {
+    /// The databases and roles the policy grants to the caller's groups, and
+    /// nothing about the others: not even that they exist.
+    #[get("/")]
+    async fn list(&self) -> Result<Json<DatabasesResponse>, HttpError> {
+        let identity = self.user.identity();
+        if self.locks.is_locked(&identity.sub) {
+            return Err(HttpError::forbidden("this identity is locked"));
+        }
+        let databases = self
+            .policy
+            .accesses(identity)
+            .into_iter()
+            .map(|access| DatabaseAccess {
+                name: access.database,
+                roles: access.roles,
+            })
+            .collect();
+        Ok(Json(DatabasesResponse { databases }))
+    }
+}

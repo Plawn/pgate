@@ -19,6 +19,7 @@ pub mod security;
 
 use config::RootConfig;
 use controllers::certs::CertsController;
+use controllers::databases::DatabasesController;
 use controllers::info::InfoController;
 use env::{AppEnv, setup_env};
 use pg::listener::PgListener;
@@ -43,6 +44,7 @@ impl App for PgatedApp {
             .register::<ca::LoadUserCa>()
             .register::<pg::tls::LoadPgTls>()
             .register::<pg::upstream::LoadTargets>()
+            .register::<policy::LoadPolicy>()
             .register::<rate_limit::CreateCertRateLimiter>()
             .plugin(Health)
             .plugin(HttpTrace::new())
@@ -61,6 +63,7 @@ impl App for PgatedApp {
             .try_build_state()
             .await?
             .register_controller::<InfoController>()
-            .register_controller::<CertsController>())
+            .register_controller::<CertsController>()
+            .register_controller::<DatabasesController>())
     }
 }

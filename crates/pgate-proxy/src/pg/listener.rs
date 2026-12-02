@@ -65,17 +65,16 @@ pub struct PgListener;
 
 impl Plugin for PgListener {
     type Provided = (PgListenerHandle, SessionPool);
-    type Deps = (PgateSettings, StopHandle, UserCa, Locks, PgTls, Targets);
+    type Deps = (PgateSettings, StopHandle, UserCa, Locks, PgTls, Targets, Policy);
     type Config = ();
     type Controllers = ();
 
     async fn build(
         self,
-        (settings, stop, ca, locks, tls, targets): Self::Deps,
+        (settings, stop, ca, locks, tls, targets, policy): Self::Deps,
         _config: Option<()>,
         ctx: &mut PluginBuildContext,
     ) -> Result<Self::Provided, PluginBuildError> {
-        let policy = Policy::new(&settings.policy);
         let listener = settings.listener;
         let handle = PgListenerHandle::default();
         let pool = SessionPool {
@@ -87,7 +86,12 @@ impl Plugin for PgListener {
                 shutdown_timeout: listener.shutdown_timeout(),
             }),
             context: Arc::new(SessionContext::new(
-                tls, ca, locks, targets, policy, &listener,
+                tls,
+                ca,
+                locks,
+                targets,
+                policy.clone(),
+                &listener,
             )),
         };
 
@@ -96,6 +100,10 @@ impl Plugin for PgListener {
         ctx.on_serve_each_cycle(move |serve| {
             let shutdown = serve.shutdown_token();
             let bind = serve.bind_tcp(OWNER, &listener.listen);
+            serve.track_named(
+                "policy reload",
+                crate::policy::reload_on_sighup(policy, shutdown.clone()),
+            );
             serve.track_named("pg listener", async move {
                 let bound = match bind.await {
                     Ok(bound) => bound,

@@ -42,3 +42,19 @@ pub struct AuthConfigResponse {
     /// Public OIDC client of the CLI.
     pub client_id: String,
 }
+
+/// Answer of `GET /api/v1/databases`: what the caller may connect to.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DatabasesResponse {
+    /// Sorted by name.
+    pub databases: Vec<DatabaseAccess>,
+}
+
+/// One database the caller may reach through the proxy.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DatabaseAccess {
+    /// The name to connect to (`pgate db connect <name>`, `dbname=<name>`).
+    pub name: String,
+    /// The PostgreSQL roles the caller may use there.
+    pub roles: Vec<String>,
+}

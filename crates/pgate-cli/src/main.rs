@@ -89,12 +89,9 @@ fn main() -> ExitCode {
         }),
         Command::Status => commands::status(cli.profile),
         Command::Logout => commands::logout(cli.profile),
-        Command::Db(command) => {
-            let task = match command {
-                DbCommand::Ls => 1584,
-                DbCommand::Connect { .. } | DbCommand::Proxy { .. } => 1585,
-            };
-            eprintln!("pgate: this command is not implemented yet (task #{task})");
+        Command::Db(DbCommand::Ls) => commands::db_ls(cli.profile),
+        Command::Db(DbCommand::Connect { .. } | DbCommand::Proxy { .. }) => {
+            eprintln!("pgate: this command is not implemented yet (task #1585)");
             return ExitCode::from(2);
         }
     };

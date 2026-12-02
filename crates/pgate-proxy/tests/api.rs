@@ -3,9 +3,12 @@
 
 mod common;
 
+use pgate_common::api::{DatabaseAccess, DatabasesResponse};
 use pgate_proxy::PgatedApp;
 use pgate_proxy::config::{PgateSettings, UpstreamTls};
-use r2e_test::TestApp;
+use pgate_proxy::locks::Locks;
+use r2e_test::{TestApp, TestJwt};
+use serde_json::json;
 
 #[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
 async fn health_is_up(app: TestApp) {
@@ -65,4 +68,60 @@ async fn secrets_are_redacted_in_debug_output(app: TestApp, #[inject] settings: 
             .expect("dev roles carry a password");
         assert!(!format!("{role:?}").contains(password));
     }
+}
+
+fn token(jwt: &TestJwt, sub: &str, groups: &[&str]) -> String {
+    jwt.token_builder(sub)
+        .claim("preferred_username", sub)
+        .claim("groups", json!(groups))
+        .build()
+}
+
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
+async fn databases_lists_only_what_the_groups_grant(app: TestApp, jwt: TestJwt) {
+    let list = async |groups: &[&str]| {
+        let response = app
+            .get("/api/v1/databases")
+            .bearer(&token(&jwt, "sub-someone", groups))
+            .send()
+            .await;
+        response.assert_ok();
+        response.json::<DatabasesResponse>().databases
+    };
+    let demo = |roles: &[&str]| {
+        vec![DatabaseAccess {
+            name: "demo".into(),
+            roles: roles.iter().map(|&role| role.to_owned()).collect(),
+        }]
+    };
+
+    assert_eq!(list(&["db-app-read"]).await, demo(&["demo_ro"]));
+    assert_eq!(list(&["db-app-write"]).await, demo(&["demo_ro", "demo_rw"]));
+    // Both groups: each role once.
+    assert_eq!(
+        list(&["db-app-read", "db-app-write"]).await,
+        demo(&["demo_ro", "demo_rw"])
+    );
+    // No group of the policy: nothing, not even that `demo` exists.
+    assert!(list(&[]).await.is_empty());
+    assert!(list(&["db-app", "db-app-reader"]).await.is_empty());
+}
+
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()))]
+async fn databases_needs_a_token_and_an_unlocked_identity(
+    app: TestApp,
+    jwt: TestJwt,
+    #[inject] locks: Locks,
+) {
+    app.get("/api/v1/databases")
+        .send()
+        .await
+        .assert_unauthorized();
+
+    locks.lock("sub-bob");
+    app.get("/api/v1/databases")
+        .bearer(&token(&jwt, "sub-bob", &["db-app-write"]))
+        .send()
+        .await
+        .assert_forbidden();
 }

@@ -11,8 +11,13 @@ pub struct Identity {
     pub sub: String,
     /// Keycloak `preferred_username`: for humans (logs, `pgate status`).
     pub username: String,
-    /// Keycloak group paths, e.g. `/data/analysts`. Input of the policy.
+    /// Keycloak group names as they appear in the `groups` claim (short names,
+    /// e.g. `db-app-read`; the realm maps them without their path). Input of
+    /// the policy.
     pub groups: Vec<String>,
+    /// Holds the `pgate-admin` client role: may run administration commands.
+    #[serde(default)]
+    pub is_admin: bool,
 }
 
 impl Identity {
@@ -25,7 +30,13 @@ impl Identity {
             sub: sub.into(),
             username: username.into(),
             groups: groups.into_iter().map(Into::into).collect(),
+            is_admin: false,
         }
+    }
+
+    pub fn with_admin(mut self, is_admin: bool) -> Self {
+        self.is_admin = is_admin;
+        self
     }
 
     pub fn in_group(&self, group: &str) -> bool {
@@ -39,15 +50,16 @@ mod tests {
 
     #[test]
     fn group_membership_is_exact() {
-        let id = Identity::new("s-1", "alice", ["/data/analysts"]);
-        assert!(id.in_group("/data/analysts"));
-        assert!(!id.in_group("/data"));
-        assert!(!id.in_group("/data/analysts/eu"));
+        let id = Identity::new("s-1", "alice", ["db-app-read"]);
+        assert!(id.in_group("db-app-read"));
+        assert!(!id.in_group("db-app"));
+        assert!(!id.in_group("db-app-read-eu"));
+        assert!(!id.is_admin);
     }
 
     #[test]
     fn json_round_trip() {
-        let id = Identity::new("s-1", "alice", ["/a", "/b"]);
+        let id = Identity::new("s-1", "alice", ["a", "b"]).with_admin(true);
         let json = serde_json::to_string(&id).unwrap();
         assert_eq!(serde_json::from_str::<Identity>(&json).unwrap(), id);
     }

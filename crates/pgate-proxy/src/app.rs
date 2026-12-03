@@ -9,6 +9,7 @@ use r2e::r2e_prometheus::Prometheus;
 
 pub mod access_requests;
 pub mod audit;
+pub mod aws;
 pub mod ca;
 pub mod config;
 pub mod controllers;

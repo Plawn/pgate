@@ -35,3 +35,71 @@ par `sh -n`). L'image, elle, a été construite et démarrée en local.
 **À faire.** Au premier tag `v*`, suivre le workflow jusqu'au bout et essayer
 les deux scripts d'installation sur un poste vierge ; corriger puis retirer
 cette entrée.
+
+## La CI et la suite end to end n'ont jamais tourné sur le dépôt
+
+**Constat.** `.github/workflows/ci.yml` (fmt, clippy, tests, job `e2e`) n'a
+pas encore été exécuté : les vérifications ont toutes été faites sur un poste
+(macOS). `tests/e2e/run.sh` y passe, sauf pour pgjdbc.
+
+**Pourquoi.** Le dépôt n'avait pas été poussé au moment où la suite a été
+écrite.
+
+**À faire.** Au premier push, suivre le passage complet et corriger ce qui
+ne tient que sur un poste (chemins, `host.docker.internal` sous Linux, temps
+de démarrage de Keycloak).
+
+## pgjdbc n'a jamais été passé
+
+**Constat.** Le client pgjdbc de `tests/e2e/clients/` n'a été lancé ni en
+local ni en CI. DBeaver, DataGrip et les applications JVM ne sont donc
+vérifiés qu'indirectement, et le critère « client JDBC » reste sur parole
+([`docs/compatibility.md`](docs/compatibility.md)).
+
+**Pourquoi.** L'image et le pilote n'ont pas pu être téléchargés (réseau trop
+lent le jour de l'écriture).
+
+**À faire.** `E2E_CLIENTS=pgjdbc tests/e2e/run.sh`, en direct et à travers le
+tunnel ; mettre à jour la ligne pgjdbc et la première limitation de
+`docs/compatibility.md`.
+
+## Des fichiers dépassent la limite de taille de `CLAUDE.md`
+
+**Constat.** Écrits avant la règle (300 lignes visées, 400 au plus) :
+`crates/pgate-proxy/tests/pg_relay.rs` (~750), `src/store.rs` (~580),
+`tests/postgres.rs` (~530), `src/config.rs` (~490), `tests/e2e/run.sh`
+(~480).
+
+**Pourquoi.** La règle demande de les découper avant de les étendre, pas de
+les reprendre tous d'un coup.
+
+**À faire.** À la prochaine modification de chacun : un commit qui déplace
+sans modifier (module répertoire, un fichier par thème de test, `lib.sh`
+pour le script), puis la modification.
+
+## Pas de jeton IAM vers les bases managées
+
+**Constat.** `auth: cert` demande de poser sa CA dans `ssl_ca_file` et
+d'écrire `pg_hba.conf` : impossible sur Amazon RDS, Aurora et la plupart des
+offres managées, qui restent donc en `auth: scram` avec un mot de passe dans
+la configuration de `pgated`
+([`docs/upstream-cert-auth.md`](docs/upstream-cert-auth.md)).
+
+**Pourquoi.** Chaque fournisseur a son mécanisme ; aucun n'était nécessaire
+aux bases visées.
+
+**À faire.** Une troisième valeur de `auth` par fournisseur (jeton IAM RDS
+signé à chaque session, d'abord), sur le modèle de `UpstreamAuth::Certificate`.
+
+## Un rôle PostgreSQL par utilisateur : évalué, pas fait
+
+**Constat.** Vu de la base, toutes les sessions d'un groupe sont le même
+rôle partagé ; l'identité réelle n'est que dans la piste d'audit de `pgated`.
+
+**Pourquoi.** Créer des rôles ferait de `pgated` un administrateur de rôles
+sur chaque base (comparaison dans `docs/upstream-cert-auth.md`).
+
+**À faire.** Si pgaudit ou des politiques RLS par personne le demandent :
+provisionner les rôles hors ligne depuis Keycloak et ajouter la
+correspondance identité → rôle à la politique ; `auth: cert` sait déjà signer
+`CN=<rôle de la personne>`.

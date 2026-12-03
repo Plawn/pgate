@@ -96,7 +96,14 @@ impl TrustStore {
                 other => CaError::InvalidCertificate(other.to_string()),
             })?;
 
-        read_certificate(cert_der)
+        let verified = read_certificate(cert_der)?;
+        // webpki still accepts a certificate during the second of its
+        // `notAfter`; a session is closed at that instant, so a new one is
+        // not opened after it either.
+        if UNIX_EPOCH + now >= verified.not_after {
+            return Err(CaError::Expired);
+        }
+        Ok(verified)
     }
 
     /// [`verify`](Self::verify) for a PEM encoded certificate.

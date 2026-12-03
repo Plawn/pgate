@@ -139,3 +139,52 @@ pub struct SessionInfo {
 pub struct SessionsResponse {
     pub sessions: Vec<SessionInfo>,
 }
+
+/// One event of the audit trail: a certificate, a session, a refusal, a lock…
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AuditEvent {
+    /// Milliseconds since the Unix epoch.
+    pub at_ms: u64,
+    /// The pgated instance that saw it.
+    pub instance: String,
+    /// `cert_issued`, `pg_session_end`, `identity_locked`…
+    pub event: String,
+    pub sub: Option<String>,
+    pub username: Option<String>,
+    /// The session it is about, as `pgate admin sessions` names it.
+    pub session: Option<String>,
+    pub database: Option<String>,
+    /// Everything else the event says: role, addresses, reasons, counts.
+    pub detail: serde_json::Map<String, serde_json::Value>,
+}
+
+/// What `GET /api/v1/admin/audit` is asked: every field narrows the answer.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct AuditQuery {
+    /// User name, as the events carry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Seconds since the Unix epoch: nothing older.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
+    /// At most this many events, the most recent ones (100 when absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// Answer of `GET /api/v1/admin/audit`, most recent first.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AuditResponse {
+    pub events: Vec<AuditEvent>,
+    /// `false`: this instance has no state store and answers from its own
+    /// memory, which holds the last events only and forgets on restart.
+    pub persisted: bool,
+}

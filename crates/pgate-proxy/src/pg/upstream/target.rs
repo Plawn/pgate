@@ -57,6 +57,8 @@ pub struct Target {
     tls: Option<TargetTls>,
     roles: BTreeMap<String, UpstreamAuth>,
     connect_timeout: Duration,
+    /// `Some(max)`: statements are written to the audit trail, cut at `max` bytes.
+    query_log: Option<usize>,
 }
 
 impl fmt::Debug for Target {
@@ -130,6 +132,9 @@ impl Target {
             tls,
             roles,
             connect_timeout: Duration::from_secs(settings.connect_timeout_secs),
+            query_log: settings
+                .log_queries
+                .then_some(settings.log_queries_max_bytes),
         })
     }
 
@@ -140,6 +145,12 @@ impl Target {
 
     pub fn roles(&self) -> impl Iterator<Item = &str> {
         self.roles.keys().map(String::as_str)
+    }
+
+    /// The longest statement text kept in the audit trail; `None`: this
+    /// database's statements are not logged.
+    pub fn query_log(&self) -> Option<usize> {
+        self.query_log
     }
 
     /// Budget for [`connect`], authentication included.

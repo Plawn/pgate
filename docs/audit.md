@@ -1,0 +1,173 @@
+# Audit et observabilité
+
+Qui s'est connecté à quoi, sous quel rôle, quand, pour combien de temps — et
+comment savoir si une instance va bien. Tout ce qui suit vaut par instance ;
+la piste d'audit, elle, est commune quand il y a une base d'état.
+
+## La piste d'audit
+
+Chaque événement de sécurité est émis une fois et va à deux endroits :
+
+- **les logs** de l'instance, sur la cible `pgate::audit` (JSON sur la sortie
+  standard en production), comme avant ;
+- **la base d'état**, table `pgate_audit`, où `pgate admin audit` le
+  retrouve depuis n'importe quelle instance.
+
+| Événement | Quand | Champs propres |
+|---|---|---|
+| `cert_issued` | un certificat est émis | `serial`, `not_after`, `client_ip` |
+| `cert_refused`, `cert_rate_limited` | une demande est refusée | `reason`, `client_ip` |
+| `pg_authenticated` | un certificat est accepté sur le port PostgreSQL | `peer`, `serial` |
+| `pg_auth_failed` | une connexion est refusée avant la session | `reason`, `peer`, `role` |
+| `pg_access_denied` | la politique refuse la base ou le rôle | `peer`, `role`, `withdrawn` |
+| `pg_upstream_failed` | la base cible ne répond pas ou refuse | `role`, `error` |
+| `pg_session_start` | une session est ouverte | `peer`, `serial`, `role`, `group` |
+| `pg_session_end` | elle se termine | `reason`, `started_at`, `duration_ms`, `bytes_from_client`, `bytes_to_client`, `peer`, `serial`, `role`, `group` |
+| `pg_query` | une requête passe ([si demandé](#journal-des-requêtes)) | `kind`, `statement`, `truncated`, `role` |
+| `identity_locked`, `identity_unlocked` | un verrou est posé ou levé | `reason`, `author` |
+| `session_killed`, `session_withdrawn`, `groups_withdrawn` | une session est fermée par un administrateur ou par le suivi de Keycloak | selon le cas |
+| `policy_reloaded`, `policy_reload_failed` | la politique est relue | — |
+
+Tous portent `sub`, `username`, `session` et `database` quand ils ont un
+sens, l'heure et l'instance qui les a vus. `session` est l'identifiant que
+montre `pgate admin sessions` : il relie le début d'une session, sa fin et
+ses requêtes. `serial` relie une session au certificat qui l'a ouverte, donc
+au `cert_issued` et à l'adresse d'où il a été demandé.
+
+`reason` de `pg_session_end` : `closed` (un des deux côtés a fermé),
+`connection_lost`, `shutdown` (arrêt de l'instance), `revoked` (verrou),
+`killed`, `membership_changed`, `certificate_expired`.
+
+### La lire
+
+```sh
+pgate admin audit --user alice --since 24h
+pgate admin audit --session 3f2a…            # une session et ses requêtes
+pgate admin audit --event pg_access_denied --database app --since 7d
+pgate admin audit --user alice --since 30d --limit 1000 --json > alice.jsonl
+```
+
+Filtres : `--user`, `--sub`, `--event`, `--database`, `--session` (égalité
+exacte), `--since`. Les plus récents d'abord, 100 par défaut, 1000 au plus ;
+`--json` écrit un objet par ligne, du plus ancien au plus récent. Côté API :
+`GET /api/v1/admin/audit` ([`api.md`](api.md#get-apiv1adminaudit)). Pour
+davantage, la table `pgate_audit` se lit en SQL.
+
+### Ce qui est garanti, ce qui ne l'est pas
+
+- L'écriture en base ne ralentit ni ne bloque une session : les événements
+  sont mis en file et écrits toutes les secondes, par lots. Une instance
+  tuée net (`SIGKILL`) perd au plus la dernière seconde **en base** ; les
+  logs, eux, l'ont.
+- Base d'état en panne : les événements attendent en mémoire (20 000 au
+  plus) et sont écrits à son retour. Au-delà, les plus anciens sont
+  abandonnés et comptés dans `pgate_audit_dropped_total` — ils restent dans
+  les logs. Garder les logs `pgate::audit` reste donc la référence.
+- Sans base d'état (`PGATE_STORE_URL` vide) ou avec `pgate.audit.store:
+  false`, rien n'est conservé : `pgate admin audit` montre les 1000 derniers
+  événements de l'instance qui répond, et le dit.
+- La table n'est protégée que par les droits de la base d'état : qui peut y
+  écrire peut réécrire la piste. Pour une preuve, exporter les logs vers un
+  stockage en ajout seul.
+
+### Rétention
+
+```yaml
+pgate:
+  audit:
+    store: true          # false : logs seulement
+    retention_days: 90   # 0 : tout garder
+```
+
+Chaque instance supprime une fois par heure ce qui a dépassé la durée.
+
+## Journal des requêtes
+
+Désactivé par défaut. Par base :
+
+```yaml
+pgate:
+  databases:
+    app:
+      log_queries: true
+      log_queries_max_bytes: 4096   # au-delà le texte est coupé, truncated=true
+```
+
+Chaque requête envoyée à cette base devient un événement `pg_query`, avec
+l'utilisateur, la session et le rôle : `kind=query` pour le protocole
+simple, `kind=parse` pour une requête préparée (journalisée quand elle est
+préparée, pas à chaque exécution).
+
+**Ce texte peut contenir des données sensibles.** Les valeurs des paramètres
+liés (`$1`, `$2`…) ne sont jamais lues. Mais ce qui est écrit dans le SQL
+lui-même est journalisé tel quel : `WHERE email = 'a@b.c'`,
+`ALTER ROLE … PASSWORD '…'`, les littéraux d'un `INSERT`. Avant d'activer :
+
+- restreindre la lecture de la base d'état et des logs à ceux qui peuvent
+  voir ces données ; la rétention vaut aussi pour elles ;
+- préférer l'activer sur les bases où l'accès est exceptionnel (production)
+  plutôt que partout ;
+- compter le volume : une ligne par requête.
+
+Les données d'un `COPY`, les résultats et les réponses de la base ne sont
+pas journalisés. Le relais n'attend pas le journal : une requête n'est ni
+retardée ni refusée parce qu'elle n'a pas pu être écrite.
+
+## Métriques
+
+`GET /metrics`, format Prometheus, à collecter instance par instance depuis
+le réseau interne.
+
+| Métrique | Type | Sens |
+|---|---|---|
+| `pgate_pg_sessions_active{database}` | jauge | sessions relayées en ce moment |
+| `pgate_pg_connections_accepted_total{database}` | compteur | sessions ouvertes |
+| `pgate_pg_connections_refused_total{reason}` | compteur | connexions refusées sur le port PostgreSQL |
+| `pgate_pg_handshake_duration_seconds` | histogramme | de l'acceptation TCP au certificat vérifié |
+| `pgate_pg_upstream_connect_duration_seconds{database,outcome}` | histogramme | connexion et authentification sur la base cible (`ok`, `failed`) |
+| `pgate_certs_issued_total` | compteur | certificats émis |
+| `pgate_certs_refused_total{reason}` | compteur | demandes refusées (identité verrouillée…) |
+| `pgate_locks_active` | jauge | verrous en vigueur |
+| `pgate_audit_dropped_total` | compteur | événements d'audit qui n'ont pas atteint la base d'état |
+| `pgate_keycloak_sync_*` | — | [suivi de Keycloak](keycloak-sync.md#métriques-et-alerte) |
+
+`reason` de `pgate_pg_connections_refused_total` : les raisons de
+`pg_auth_failed` (`no_certificate`, `certificate_expired`,
+`certificate_untrusted`, `locked`, `too_many_sessions`…), plus
+`handshake_timeout`, `access_denied` et `upstream_failed`. Aucune étiquette
+ne porte ce qu'un client a tapé : une base inconnue ne crée pas de série.
+
+S'y ajoutent les métriques HTTP de l'API de contrôle.
+
+À surveiller : `pgate_pg_connections_refused_total{reason="upstream_failed"}`
+qui monte (une base cible ne répond plus),
+`{reason="locks_unavailable"}` (base d'état injoignable : plus personne
+n'entre), `pgate_audit_dropped_total` qui bouge, `pgate_pg_sessions_active`
+proche de `max_sessions`.
+
+## Sondes
+
+| Chemin | Répond | À brancher sur |
+|---|---|---|
+| `/healthz` (et `/health`) | `200` tant que le processus répond | la vivacité : redémarrer si elle échoue |
+| `/readyz` | `200` si la base d'état et Keycloak répondent, `503` sinon | la disponibilité : ne plus envoyer de **nouveau** trafic |
+
+```json
+{ "status": "unavailable", "checks": { "keycloak": "failed", "store": "ok" } }
+```
+
+`store` vaut `disabled` sans base d'état. `keycloak` est une lecture des
+clés publiques du realm (JWKS). Chaque réponse est gardée 5 s.
+
+Ne **pas** brancher `/readyz` sur ce qui redémarre l'instance. Keycloak en
+panne, une instance sert encore tous ceux qui ont un certificat valide ; base
+d'état en panne, elle tient les sessions ouvertes. La redémarrer couperait
+ces sessions sans rien réparer. De même, derrière un répartiteur TCP, sortir
+du lot une instance « pas prête » n'a de sens que si les autres le sont :
+une panne de Keycloak les touche toutes à la fois, et les sortir toutes
+couperait l'accès de ceux qui pouvaient encore entrer. `/readyz` sert donc
+surtout à l'alerte et aux mises à jour progressives (attendre qu'une
+nouvelle instance soit prête avant d'arrêter la suivante).
+
+Les trois chemins sont sans authentification : ne publier que `/api/` vers
+l'extérieur.

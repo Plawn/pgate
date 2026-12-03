@@ -9,6 +9,7 @@ use r2e::r2e_executor::{ExecutorConfig, PoolExecutor, RejectedError};
 use r2e::rt::CancelToken;
 use r2e::rt::stream::StreamExt;
 
+use crate::audit::Audit;
 use crate::ca::UserCa;
 use crate::config::PgateSettings;
 use crate::locks::Locks;
@@ -63,6 +64,20 @@ impl SessionPool {
     }
 }
 
+/// The two sides of the TLS handshake on the PostgreSQL port: what the proxy
+/// presents, what it accepts from clients. One bean, a plugin taking eight
+/// dependencies at most.
+#[derive(Clone)]
+pub struct Certificates {
+    tls: PgTls,
+    ca: UserCa,
+}
+
+#[producer]
+pub async fn pair_certificates(tls: PgTls, ca: UserCa) -> Certificates {
+    Certificates { tls, ca }
+}
+
 pub struct PgListener;
 
 impl Plugin for PgListener {
@@ -70,25 +85,26 @@ impl Plugin for PgListener {
     type Deps = (
         PgateSettings,
         StopHandle,
-        UserCa,
+        Certificates,
         Locks,
-        PgTls,
         Targets,
         Policy,
         Sessions,
+        Audit,
     );
     type Config = ();
     type Controllers = ();
 
     async fn build(
         self,
-        (settings, stop, ca, locks, tls, targets, policy, sessions): Self::Deps,
+        (settings, stop, Certificates { tls, ca }, locks, targets, policy, sessions, audit): Self::Deps,
         _config: Option<()>,
         ctx: &mut PluginBuildContext,
     ) -> Result<Self::Provided, PluginBuildError> {
         let listener = settings.listener;
         let resync = settings.store.resync_interval();
         let revocation = (locks.clone(), sessions.clone());
+        crate::metrics::expose(&locks);
         let handle = PgListenerHandle::default();
         let pool = SessionPool {
             pool: PoolExecutor::new(ExecutorConfig {
@@ -123,6 +139,8 @@ impl Plugin for PgListener {
             // revoked, killed or cancelled from another instance.
             let drained = CancelToken::new();
             let cancels = serve_pool.context.cancels();
+            // Stops last: the end of the draining sessions is written too.
+            serve.track_named("audit", audit.clone().run(drained.clone()));
             serve.track_named(
                 "revocation sync",
                 crate::revocation::run(locks, sessions, cancels, resync, drained.clone()),

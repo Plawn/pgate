@@ -30,6 +30,7 @@ pub struct PgateSettings {
     pub policy: PolicySettings,
     pub store: StoreSettings,
     pub keycloak_sync: KeycloakSyncSettings,
+    pub audit: AuditSettings,
 }
 
 /// The PostgreSQL port.
@@ -223,6 +224,14 @@ pub struct DatabaseSettings {
     /// database is unreachable.
     #[serde(default = "default_connect_timeout_secs")]
     pub connect_timeout_secs: u64,
+    /// Writes the text of every statement sent to this database in the audit
+    /// trail, with who sent it. Never the values of bound parameters; the
+    /// values written in the SQL itself are part of the text.
+    #[serde(default)]
+    pub log_queries: bool,
+    /// A statement longer than this many bytes is cut in the audit trail.
+    #[serde(default = "default_log_queries_max_bytes")]
+    pub log_queries_max_bytes: usize,
 }
 
 impl DatabaseSettings {
@@ -237,6 +246,8 @@ impl DatabaseSettings {
             tls_ca: None,
             roles: BTreeMap::new(),
             connect_timeout_secs: default_connect_timeout_secs(),
+            log_queries: false,
+            log_queries_max_bytes: default_log_queries_max_bytes(),
         }
     }
 }
@@ -247,6 +258,37 @@ fn default_pg_port() -> u16 {
 
 fn default_connect_timeout_secs() -> u64 {
     10
+}
+
+fn default_log_queries_max_bytes() -> usize {
+    4096
+}
+
+/// The audit trail kept in the state store.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct AuditSettings {
+    /// Write the audit events to the state store, when there is one. They
+    /// are on the standard output either way.
+    pub store: bool,
+    /// Events older than this are dropped from the store. 0: kept forever.
+    pub retention_days: u32,
+}
+
+impl Default for AuditSettings {
+    fn default() -> Self {
+        Self {
+            store: true,
+            retention_days: 90,
+        }
+    }
+}
+
+impl AuditSettings {
+    pub fn retention(&self) -> Option<Duration> {
+        (self.retention_days > 0)
+            .then(|| Duration::from_secs(u64::from(self.retention_days) * 24 * 3600))
+    }
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]

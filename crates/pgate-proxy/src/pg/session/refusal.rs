@@ -61,6 +61,7 @@ pub(super) fn audit_refusal(
     identity: Option<&Identity>,
     startup: Option<&Startup>,
 ) {
+    crate::metrics::connection_refused(reason);
     tracing::warn!(
         target: "pgate::audit",
         event = "pg_auth_failed",

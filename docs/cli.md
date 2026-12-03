@@ -179,6 +179,17 @@ d'utilisateur quelconque, pas de mot de passe, SSL désactivé (ou « prefer »)
 ferment des sessions ; réservé au rôle `pgate-admin`. Voir
 [`revocation.md`](revocation.md).
 
+`pgate admin audit` lit la piste d'audit : qui s'est connecté à quoi, sous
+quel rôle, quand.
+
+```sh
+pgate admin audit --user alice --since 24h
+pgate admin audit --session <id> --json
+```
+
+Filtres `--user`, `--sub`, `--event`, `--database`, `--session`, `--since`,
+`--limit`. Voir [`audit.md`](audit.md).
+
 ## Erreurs courantes
 
 | Message | Cause |

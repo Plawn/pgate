@@ -200,6 +200,7 @@ pub async fn run(
     peer: SocketAddr,
     shutdown: CancelToken,
 ) {
+    let accepted = std::time::Instant::now();
     let outcome = rt::select! {
         // Nothing is owed to a client that is not authenticated yet.
         _ = shutdown.cancelled() => return,
@@ -207,11 +208,15 @@ pub async fn run(
     };
     match outcome {
         Err(_) => {
+            crate::metrics::connection_refused("handshake_timeout");
             tracing::debug!(%peer, timeout = ?ctx.handshake_timeout, "pg handshake timed out");
         }
         Ok(Handshake::Closed) => {}
         Ok(Handshake::Cancel(key)) => cancel(&ctx, &key, peer).await,
         Ok(Handshake::Session(stream, session, _slot)) => {
+            crate::metrics::METRICS
+                .handshake
+                .observe(accepted.elapsed().as_secs_f64());
             serve(&ctx, *stream, &session, shutdown).await;
         }
     }

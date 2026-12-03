@@ -7,6 +7,7 @@ use r2e::prelude::*;
 use r2e::r2e_executor::Executor;
 use r2e::r2e_prometheus::Prometheus;
 
+pub mod audit;
 pub mod ca;
 pub mod config;
 pub mod controllers;
@@ -14,6 +15,7 @@ pub mod env;
 pub mod keycloak_sync;
 pub mod locks;
 pub mod memberships;
+pub mod metrics;
 pub mod pg;
 pub mod policy;
 pub mod rate_limit;
@@ -26,6 +28,7 @@ use config::RootConfig;
 use controllers::admin::AdminController;
 use controllers::certs::CertsController;
 use controllers::databases::DatabasesController;
+use controllers::health::HealthController;
 use controllers::info::{InfoController, ProxyController};
 use env::{AppEnv, setup_env};
 use pg::listener::PgListener;
@@ -42,6 +45,9 @@ impl App for PgatedApp {
     async fn build(b: AppBuilder, _env: Self::Env) -> Result<impl BootableApp, BootError> {
         Ok(b
             .load_config::<RootConfig>()
+            // Audit events go to the logs like the rest and, through this
+            // layer, to the state store.
+            .tracing_layer(audit::AuditLayer::default())
             // Picked up by r2e at `prepare()`: lets the PG listener trigger a
             // graceful shutdown when its port cannot be bound.
             .provide(StopHandle::new())
@@ -54,6 +60,9 @@ impl App for PgatedApp {
             .register::<pg::upstream::LoadTargets>()
             .register::<policy::LoadPolicy>()
             .register::<rate_limit::CreateCertRateLimiter>()
+            .register::<audit::CreateAudit>()
+            .register::<controllers::health::CreateReadiness>()
+            .register::<pg::listener::PairCertificates>()
             .plugin(Health)
             .plugin(HttpTrace::new())
             .plugin(
@@ -62,6 +71,8 @@ impl App for PgatedApp {
                     .namespace("pgate")
                     .exclude_path("/health")
                     .exclude_path("/metrics")
+                    .exclude_path("/healthz")
+                    .exclude_path("/readyz")
                     .build(),
             )
             // Shared pool: scheduler ticks and background services. PG sessions
@@ -75,6 +86,7 @@ impl App for PgatedApp {
             .register_controller::<CertsController>()
             .register_controller::<DatabasesController>()
             .register_controller::<ProxyController>()
-            .register_controller::<AdminController>())
+            .register_controller::<AdminController>()
+            .register_controller::<HealthController>())
     }
 }

@@ -13,10 +13,12 @@ use super::refusal::{
     LOGIN_HINT, audit_refusal, lock_refusal, membership_detail, membership_refusal, refuse,
     termination,
 };
-use super::relay::relay;
+use super::relay::{Traffic, relay};
 use super::{ClientSession, SessionContext};
 use crate::locks::unix_now;
+use crate::metrics::{self, ActiveSession, METRICS};
 use crate::pg::protocol::{ErrorResponse, sqlstate};
+use crate::pg::query_log::QueryTap;
 use crate::pg::upstream::{self, Target, Upstream, UpstreamAuth, UpstreamError};
 use crate::policy::{Decision, Grant};
 use crate::sessions::{CloseReason, NewSession};
@@ -38,7 +40,7 @@ struct Access<'a> {
 
 /// How a relayed session came to its end.
 enum End {
-    Relayed(std::io::Result<(u64, u64)>),
+    Relayed(std::io::Result<()>),
     Shutdown,
     Closed(CloseReason),
     Expired,
@@ -56,14 +58,6 @@ impl End {
             Self::Closed(CloseReason::Killed) => "killed",
             Self::Closed(CloseReason::MembershipChanged { .. }) => "membership_changed",
             Self::Expired => "certificate_expired",
-        }
-    }
-
-    /// Bytes from the client and to it, known when the relay ended by itself.
-    fn bytes(&self) -> (Option<u64>, Option<u64>) {
-        match self {
-            Self::Relayed(Ok((sent, received))) => (Some(*sent), Some(*received)),
-            _ => (None, None),
         }
     }
 
@@ -210,13 +204,37 @@ pub(super) async fn serve(
         "pg session opened"
     );
     let started = Instant::now();
+    let started_at = unix_now();
+    let _active = ActiveSession::open(&target.name);
+    let traffic = Traffic::default();
+    // Statements, for the databases that ask for them.
+    let mut tap = target.query_log().map(QueryTap::new);
+    let session_id = open.id().to_string();
+    let seen = |bytes: &[u8]| {
+        let Some(tap) = &mut tap else { return };
+        tap.feed(bytes, &mut |statement| {
+            tracing::info!(
+                target: "pgate::audit",
+                event = "pg_query",
+                sub = %identity.sub,
+                username = %identity.username,
+                session = %session_id,
+                %database,
+                %role,
+                kind = statement.kind.as_str(),
+                statement = %statement.text,
+                truncated = statement.truncated,
+                "pg statement"
+            );
+        });
+    };
     // The session never outlives the certificate that opened it.
     let validity = session
         .cert_not_after
         .duration_since(SystemTime::now())
         .unwrap_or_default();
     let end = rt::select! {
-        relayed = relay(&mut client, &mut server) => End::Relayed(relayed),
+        relayed = relay(&mut client, &mut server, &traffic, seen) => End::Relayed(relayed),
         _ = drained(&shutdown, ctx.drain_timeout) => End::Shutdown,
         reason = open.closed() => End::Closed(reason),
         _ = tokio::time::sleep(validity) => End::Expired,
@@ -240,18 +258,21 @@ pub(super) async fn serve(
     .await;
     open.finish().await;
 
-    let (sent, received) = end.bytes();
     tracing::info!(
         target: "pgate::audit",
         event = "pg_session_end",
         peer = %session.peer,
         sub = %identity.sub,
         username = %identity.username,
+        serial = %session.cert_serial,
+        session = %session_id,
         %database,
         %role,
+        %group,
         reason = end.reason(),
-        bytes_from_client = sent,
-        bytes_to_client = received,
+        started_at,
+        bytes_from_client = traffic.sent(),
+        bytes_to_client = traffic.received(),
         duration_ms = started.elapsed().as_millis() as u64,
         "pg session closed"
     );
@@ -290,6 +311,7 @@ fn authorize<'a>(
         }
         Decision::Deny(denial) => denial.usable_roles,
     };
+    metrics::connection_refused("access_denied");
     tracing::warn!(
         target: "pgate::audit",
         event = "pg_access_denied",
@@ -336,11 +358,23 @@ async fn open_upstream(access: &Access<'_>, session: &ClientSession) -> Result<U
     let timeout = target.connect_timeout();
 
     let connecting = upstream::connect(target, role, access.auth, &session.startup);
-    let failed = match rt::timeout(timeout, connecting).await {
+    let began = Instant::now();
+    let connected = rt::timeout(timeout, connecting).await;
+    let outcome = if matches!(connected, Ok(Ok(_))) {
+        "ok"
+    } else {
+        "failed"
+    };
+    METRICS
+        .upstream_connect
+        .with_label_values(&[target.name.as_str(), outcome])
+        .observe(began.elapsed().as_secs_f64());
+    let failed = match connected {
         Ok(Ok(upstream)) => return Ok(upstream),
         Ok(Err(error)) => Some(error),
         Err(_) => None,
     };
+    metrics::connection_refused("upstream_failed");
     let refusal = match &failed {
         // Past authentication the target speaks to the role, about the
         // session (connection limit, database gone): pass it on.

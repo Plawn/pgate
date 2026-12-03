@@ -95,6 +95,9 @@ journalisés.
 `pgate.api.trust_forwarded_for: true` fait lire `X-Forwarded-For` ; ne pas
 l'activer si `pgated` est joignable directement, l'en-tête serait falsifiable.
 
+Les mêmes événements sont conservés dans la base d'état et se lisent par
+`GET /api/v1/admin/audit` ; voir [`audit.md`](audit.md).
+
 ## Configuration
 
 | Clé (`pgate.…`) | Variable | Défaut | |
@@ -172,3 +175,43 @@ token valide, `403` si l'identité est verrouillée. La décision est celle du
 port PostgreSQL (voir [`proxy.md`](proxy.md#autorisation)), à ceci près que les
 groupes viennent ici du token, donc de Keycloak à l'instant, et là-bas du
 certificat.
+
+## `GET /api/v1/admin/audit`
+
+Réservé au rôle `pgate-admin`. La piste d'audit, les événements les plus
+récents d'abord ([`audit.md`](audit.md)).
+
+| Paramètre | Sens |
+|---|---|
+| `user`, `sub`, `event`, `database`, `session` | égalité exacte ; tous facultatifs, combinés par « et » |
+| `since` | à partir de cet instant (secondes Unix) |
+| `limit` | 100 par défaut, 1000 au plus |
+
+```json
+{
+  "persisted": true,
+  "events": [
+    {
+      "at_ms": 1796306531250,
+      "instance": "pgated-1",
+      "event": "pg_session_end",
+      "sub": "8f1c…",
+      "username": "alice",
+      "session": "3f2a…",
+      "database": "app",
+      "detail": { "role": "app_ro", "reason": "closed", "duration_ms": 5321,
+                  "bytes_from_client": 412, "bytes_to_client": 90211 }
+    }
+  ]
+}
+```
+
+`persisted: false` : cette instance ne conserve pas sa piste (pas de base
+d'état, ou `pgate.audit.store: false`) ; la réponse ne contient que ses
+derniers événements. `503` si la base d'état ne répond pas.
+
+## `GET /healthz`, `GET /readyz`
+
+Sans authentification. `/healthz` répond `200` tant que le processus tourne.
+`/readyz` répond `200` ou `503` avec l'état de la base d'état et de
+Keycloak ; voir [`audit.md`](audit.md#sondes).

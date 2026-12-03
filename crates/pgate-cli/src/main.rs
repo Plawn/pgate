@@ -88,6 +88,33 @@ enum AdminCommand {
         #[command(subcommand)]
         action: Option<SessionsCommand>,
     },
+    /// Read the audit trail: certificates, sessions, refusals, locks.
+    Audit {
+        /// Events of this user name.
+        #[arg(long)]
+        user: Option<String>,
+        /// Events of this Keycloak id.
+        #[arg(long)]
+        sub: Option<String>,
+        /// Events of this kind (pg_session_start, cert_issued, pg_query…).
+        #[arg(long)]
+        event: Option<String>,
+        /// Events about this database.
+        #[arg(long)]
+        database: Option<String>,
+        /// Events of one session, by the id `pgate admin sessions` shows.
+        #[arg(long)]
+        session: Option<String>,
+        /// How far back to look (30m, 8h, 7d…).
+        #[arg(long, value_parser = admin::parse_ttl)]
+        since: Option<u64>,
+        /// How many events at most, newest first (100 by default, 1000 at most).
+        #[arg(long)]
+        limit: Option<u32>,
+        /// One JSON object per line, oldest first, instead of a table.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -170,6 +197,29 @@ fn main() -> ExitCode {
         Command::Admin(AdminCommand::Unlock { user }) => admin::unlock(cli.profile, user),
         Command::Admin(AdminCommand::Locks) => admin::locks(cli.profile),
         Command::Admin(AdminCommand::Sessions { action: None }) => admin::sessions(cli.profile),
+        Command::Admin(AdminCommand::Audit {
+            user,
+            sub,
+            event,
+            database,
+            session,
+            since,
+            limit,
+            json,
+        }) => admin::audit(admin::AuditOptions {
+            profile: cli.profile,
+            query: pgate_common::api::AuditQuery {
+                user,
+                sub,
+                event,
+                database,
+                session,
+                since: None,
+                limit,
+            },
+            since,
+            json,
+        }),
         Command::Admin(AdminCommand::Sessions {
             action: Some(SessionsCommand::Kill { id }),
         }) => admin::kill(cli.profile, id),

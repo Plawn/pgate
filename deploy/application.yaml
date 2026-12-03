@@ -75,6 +75,12 @@ pgate:
     timeout_secs: 5
     admin_url: ${PGATE_KEYCLOAK_ADMIN_URL:}
 
+  audit:
+    # Also write the audit events to the state store (`pgate admin audit`).
+    store: true
+    # Dropped after this many days; 0 keeps everything.
+    retention_days: 90
+
   store:
     # postgres://user:password@host/db — shared by every instance.
     url: ${PGATE_STORE_URL}

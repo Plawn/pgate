@@ -67,6 +67,8 @@ pgate:
       dbname: demo
       tls: verify-full
       tls_ca: ${PGATE_DEMO_TLS_CA:../../dev/certs/target-ca.crt}
+      # true: every statement goes to the audit trail (docs/audit.md).
+      log_queries: ${PGATE_DEMO_LOG_QUERIES:false}
       roles:
         demo_ro:
           password: ${PGATE_DEMO_RO_PASSWORD:demo_ro}
@@ -101,6 +103,12 @@ pgate:
     timeout_secs: 5
     # Empty: derived from the issuer (…/admin/realms/<realm>).
     admin_url: ${PGATE_KEYCLOAK_ADMIN_URL:}
+
+  audit:
+    # Also write the audit events to the state store (`pgate admin audit`).
+    store: true
+    # Dropped after this many days; 0 keeps everything.
+    retention_days: 90
 
   store:
     url: ${PGATE_STORE_URL:postgres://pgate:pgate@localhost:5442/pgate}

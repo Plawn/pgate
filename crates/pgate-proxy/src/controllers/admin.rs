@@ -1,8 +1,10 @@
 use pgate_common::api::{
-    LockInfo, LockRequest, LockResponse, LocksResponse, SessionInfo, SessionsResponse,
+    AuditQuery, AuditResponse, LockInfo, LockRequest, LockResponse, LocksResponse, SessionInfo,
+    SessionsResponse,
 };
 use r2e::prelude::*;
 
+use crate::audit::Audit;
 use crate::controllers::certs::ensure_unlocked;
 use crate::locks::{Locks, unix_now};
 use crate::security::PgateIdentity;
@@ -22,10 +24,23 @@ pub struct AdminController {
     locks: Locks,
     #[inject]
     sessions: Sessions,
+    #[inject]
+    audit: Audit,
 }
 
 #[routes]
 impl AdminController {
+    /// The audit trail, newest first. Every filter is an exact match.
+    #[get("/audit")]
+    async fn audit(&self, Query(query): Query<AuditQuery>) -> Result<Json<AuditResponse>, HttpError> {
+        admin(&self.user, &self.locks)?;
+        let events = self.audit.search(&query).await.map_err(store_error)?;
+        Ok(Json(AuditResponse {
+            events,
+            persisted: self.audit.is_persisted(),
+        }))
+    }
+
     #[get("/locks")]
     async fn locks(&self) -> Result<Json<LocksResponse>, HttpError> {
         admin(&self.user, &self.locks)?;

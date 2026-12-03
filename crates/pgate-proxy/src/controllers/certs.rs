@@ -8,6 +8,7 @@ use r2e::prelude::*;
 use crate::ca::UserCa;
 use crate::config::PgateSettings;
 use crate::locks::{LockState, Locks};
+use crate::metrics::METRICS;
 use crate::rate_limit::CertRateLimit;
 use crate::security::PgateIdentity;
 
@@ -43,6 +44,7 @@ impl CertsController {
             .unwrap_or_else(|| "unknown".into());
 
         if let Err((reason, refusal)) = ensure_unlocked(&self.locks, &identity.sub) {
+            METRICS.certs_refused.with_label_values(&[reason]).inc();
             tracing::warn!(
                 target: "pgate::audit",
                 event = "cert_refused",
@@ -89,6 +91,7 @@ impl CertsController {
             .unwrap_or_default();
         // What the Keycloak synchronization watches from now on.
         self.locks.memberships().record(identity, not_after).await;
+        METRICS.certs_issued.inc();
         tracing::info!(
             target: "pgate::audit",
             event = "cert_issued",

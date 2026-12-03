@@ -13,6 +13,7 @@ Les commandes `pgate admin` demandent le rôle `pgate-admin`
 | `57P03 pgate cannot check revocations right now` | [La base d'état est en panne](#la-base-détat-est-en-panne) |
 | `08006 pgate could not reach database "…"` | [Une base cible est en panne](#une-base-cible-est-en-panne) |
 | Connexions coupées pendant une mise à jour | [Une instance s'arrête](#une-instance-sarrête-ou-disparaît) |
+| `/readyz` répond `503` | le champ `checks` dit quoi : [Keycloak](#keycloak-est-en-panne) ou [base d'état](#la-base-détat-est-en-panne) |
 | `pgated` ne démarre pas | [Une instance ne démarre pas](#une-instance-ne-démarre-pas) |
 
 ## Incident de sécurité
@@ -44,13 +45,22 @@ accès de la personne jusqu'à l'expiration du certificat (8 h au plus).
    pgate admin sessions              # plus aucune session à ce nom
    ```
 
-4. **Reconstituer ce qui a été fait**, dans les logs `pgate::audit` de toutes
-   les instances, par `sub` ou `username` : `cert_issued` (quand, depuis
-   quelle adresse), `pg_session_start` / `pg_session_end` (quelle base, quel
-   rôle, quelle adresse, combien de temps), `pg_access_denied` (ce qui a été
-   tenté). pgate ne journalise pas les requêtes SQL : pour cela, les logs de
-   la base cible, où les sessions apparaissent sous le rôle partagé —
-   recouper par l'heure et par l'adresse de l'instance.
+4. **Reconstituer ce qui a été fait.**
+
+   ```sh
+   pgate admin audit --user alice --since 7d
+   pgate admin audit --session <id>        # une session, ses requêtes
+   ```
+
+   `cert_issued` (quand, depuis quelle adresse), `pg_session_start` /
+   `pg_session_end` (quelle base, quel rôle, quelle adresse, combien de
+   temps, combien d'octets), `pg_access_denied` (ce qui a été tenté). Les
+   requêtes SQL (`pg_query`) n'y figurent que pour les bases où
+   `log_queries` est activé ([`audit.md`](audit.md#journal-des-requêtes)) ;
+   pour les autres, les logs de la base cible, où les sessions apparaissent
+   sous le rôle partagé — recouper par l'heure et par l'adresse de
+   l'instance. Au-delà de la rétention (90 jours), ou sans base d'état : les
+   logs `pgate::audit` de toutes les instances.
 
 5. **Rendre l'accès** une fois le poste réinstallé : réactiver le compte,
    `pgate admin unlock alice`, puis `pgate login` sur le nouveau poste.
@@ -96,7 +106,8 @@ devra refaire `pgate login`.
    redémarrage.
 3. Détruire l'ancienne clé, prévenir les utilisateurs
    (`pgate login`).
-4. Chercher dans l'audit, depuis la date supposée de la fuite, les
+4. Chercher dans l'audit (`pgate admin audit --event pg_session_start
+   --since …`), depuis la date supposée de la fuite, les
    `pg_session_start` sans `cert_issued` correspondant (même `serial`) : ce
    sont les sessions ouvertes avec un certificat que `pgated` n'a pas émis.
 
@@ -117,7 +128,8 @@ connecter et leurs sessions tiennent, jusqu'à l'expiration du certificat
 (8 h au plus après leur dernier login).
 
 **Confirmer.** Logs : `cannot follow Keycloak: …` ; métrique
-`pgate_keycloak_sync_up` à `0` ; `curl https://<keycloak>/realms/<realm>`.
+`pgate_keycloak_sync_up` à `0` ; `/readyz` en `503` avec
+`"keycloak": "failed"` ; `curl https://<keycloak>/realms/<realm>`.
 
 **Ce qui est dégradé sans bruit.** La révocation automatique est suspendue :
 un compte désactivé ou sorti d'un groupe pendant la panne garde ses accès
@@ -144,7 +156,9 @@ rien. Ensuite : nouvelles connexions refusées par
 `pgate login` et l'API en `503`. Les sessions déjà ouvertes continuent.
 
 **Confirmer.** Logs : `state store unreachable: new connections and
-certificates …`, puis `state store reachable again` au retour.
+certificates …`, puis `state store reachable again` au retour ; `/readyz`
+en `503` avec `"store": "failed"`. Les événements d'audit attendent en
+mémoire et sont écrits au retour ([`audit.md`](audit.md)).
 
 **Quoi faire.**
 

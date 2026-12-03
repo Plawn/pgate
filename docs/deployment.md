@@ -33,7 +33,7 @@ ni gestionnaire de paquets. Le processus tourne sous l'utilisateur `nonroot`
 
 | Port | |
 |---|---|
-| `8080` | API de contrôle, `/health`, `/metrics` (HTTP en clair : TLS se termine devant) |
+| `8080` | API de contrôle, `/health`, `/healthz`, `/readyz`, `/metrics` (HTTP en clair : TLS se termine devant) |
 | `6432` | port PostgreSQL (mTLS, terminé par `pgated`) |
 
 Le contrôle de santé de l'image est `pgated health` : il interroge
@@ -301,14 +301,23 @@ pgate db ls
 
 ## Supervision
 
-- `/health` : vivacité, utilisée par le contrôle de santé de l'image.
-- `/metrics` (Prometheus) : requêtes de l'API, et le suivi de Keycloak
+Le détail est dans [`audit.md`](audit.md).
+
+- `/health` et `/healthz` : vivacité, utilisée par le contrôle de santé de
+  l'image. `/readyz` : `503` quand la base d'état ou Keycloak ne répondent
+  pas — pour l'alerte et les mises à jour progressives, **pas** pour
+  redémarrer l'instance ([pourquoi](audit.md#sondes)).
+- `/metrics` (Prometheus) : sessions, connexions refusées par raison,
+  latences, certificats, verrous ([liste](audit.md#métriques)), requêtes de
+  l'API et suivi de Keycloak
   ([alerte conseillée](keycloak-sync.md#métriques-et-alerte)). À collecter
   instance par instance, depuis le réseau interne.
 - Logs sur la sortie standard, en JSON. La cible `pgate::audit` porte les
   événements de sécurité : `cert_issued`, `pg_session_start`,
   `pg_session_end`, `pg_access_denied`, `identity_locked`,
-  `groups_withdrawn`… À conserver à part des logs techniques.
+  `groups_withdrawn`… À conserver à part des logs techniques. Les mêmes
+  événements sont écrits dans la base d'état (90 jours par défaut) et se
+  lisent avec `pgate admin audit`.
 - À surveiller dans les logs : `state store unreachable` (plus personne
   n'entre), `cannot follow Keycloak` (la révocation automatique est
   suspendue), `pg_upstream_failed` (une base cible ne répond pas).

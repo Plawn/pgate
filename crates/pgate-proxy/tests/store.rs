@@ -260,3 +260,86 @@ async fn one_instance_at_a_time_holds_a_lease() {
     assert!(a.store.hold_lease(&name, "two", short).await.unwrap());
     assert!(!a.store.hold_lease(&name, "one", short).await.unwrap());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the docker-compose stack"]
+async fn the_audit_trail_is_kept_searched_and_purged() {
+    use pgate_common::api::{AuditEvent, AuditQuery};
+    use pgate_proxy::audit::Audit;
+
+    let store = Store::connect(URL, Duration::from_secs(5))
+        .await
+        .expect("run `docker compose up -d` first");
+    store.ping().await.unwrap();
+    let (sub, session) = (unique("sub"), unique("session"));
+    let now_ms = unix_now() * 1000;
+    let event = |name: &str, at_ms: u64, statement: &str| AuditEvent {
+        at_ms,
+        instance: "pgated-test".into(),
+        event: name.into(),
+        sub: Some(sub.clone()),
+        username: Some("dave".into()),
+        session: Some(session.clone()),
+        database: Some("app".into()),
+        detail: serde_json::json!({ "statement": statement, "truncated": false })
+            .as_object()
+            .cloned()
+            .unwrap(),
+    };
+    // One of them older than any retention used below.
+    let old = now_ms - 40 * 24 * 3600 * 1000;
+    store
+        .audit_append(&[
+            event("pg_session_start", old, ""),
+            event("pg_query", now_ms - 2000, "select 'it''s' -- \"quoted\""),
+            event("pg_query", now_ms - 1000, "select 2"),
+        ])
+        .await
+        .unwrap();
+
+    let by = |query: AuditQuery| {
+        let store = store.clone();
+        async move { store.audit_search(&query, 100).await.unwrap() }
+    };
+    let of_sub = || AuditQuery {
+        sub: Some(sub.clone()),
+        ..AuditQuery::default()
+    };
+    let all = by(of_sub()).await;
+    assert_eq!(all.len(), 3);
+    // Newest first, as written.
+    assert_eq!(all[0], event("pg_query", now_ms - 1000, "select 2"));
+    assert_eq!(all[1].detail["statement"], "select 'it''s' -- \"quoted\"");
+    assert_eq!(all[2].event, "pg_session_start");
+
+    let queries = by(AuditQuery {
+        event: Some("pg_query".into()),
+        session: Some(session.clone()),
+        ..of_sub()
+    })
+    .await;
+    assert_eq!(queries.len(), 2);
+    let recent = by(AuditQuery {
+        since: Some(now_ms / 1000 - 3600),
+        user: Some("dave".into()),
+        database: Some("app".into()),
+        ..of_sub()
+    })
+    .await;
+    assert_eq!(recent.len(), 2);
+    assert_eq!(store.audit_search(&of_sub(), 1).await.unwrap().len(), 1);
+
+    // An instance writes what it saw before answering a search.
+    let audit = Audit::new(store.clone(), true, None, "pgated-test");
+    assert!(audit.is_persisted());
+    assert_eq!(audit.search(&of_sub()).await.unwrap().len(), 3);
+
+    assert!(
+        store
+            .audit_purge(Duration::from_secs(30 * 24 * 3600))
+            .await
+            .unwrap()
+            >= 1
+    );
+    assert_eq!(by(of_sub()).await.len(), 2);
+}

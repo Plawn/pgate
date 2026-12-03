@@ -16,6 +16,7 @@
 - [Configuration de référence](configuration.md)
 - [Keycloak](keycloak.md)
 - [Suivi de Keycloak](keycloak-sync.md)
+  - [Webhook de l'annuaire](sync-webhook.md)
 - [Politique d'accès](policy.md)
 - [Authentification vers la base par certificat](upstream-cert-auth.md)
 - [Audit et observabilité](audit.md)

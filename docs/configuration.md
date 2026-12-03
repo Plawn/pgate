@@ -154,6 +154,14 @@ L'URL doit être en `https` : le secret du client y circule (`http` n'est
 accepté qu'avec `auth.allow_insecure_jwks_url`, pour le développement). Voir
 [`keycloak-sync.md`](keycloak-sync.md).
 
+## `pgate.sync_webhook` — l'annuaire prévient
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `secret` | — | Jeton porteur de l'appelant de `POST /api/v1/sync/users`. Vide : la route n'existe pas. |
+
+Voir [`sync-webhook.md`](sync-webhook.md).
+
 ## `pgate.audit` — piste d'audit
 
 | Clé | Défaut | Rôle |
@@ -201,6 +209,7 @@ colonne « Image » donne le défaut de `deploy/application.yaml`, la colonne
 | `PGATE_KEYCLOAK_SYNC_CLIENT_ID` | `keycloak_sync.client_id` | `pgate-sync` | (pas de variable) |
 | `PGATE_KEYCLOAK_SYNC_SECRET` | `keycloak_sync.client_secret` | vide | `pgate-sync-dev-secret` |
 | `PGATE_KEYCLOAK_ADMIN_URL` | `keycloak_sync.admin_url` | vide | vide |
+| `PGATE_SYNC_WEBHOOK_SECRET` | `sync_webhook.secret` | vide | `pgate-webhook-dev-secret` |
 | `PGATE_LOG_FORMAT` | `tracing.format` | `json` | `pretty` |
 | `R2E_SERVER_PORT` | `server.port` | `8080` | `8080` |
 

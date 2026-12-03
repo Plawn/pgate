@@ -26,6 +26,7 @@ pub mod store;
 
 use config::RootConfig;
 use controllers::admin::AdminController;
+use controllers::sync::SyncController;
 use controllers::certs::CertsController;
 use controllers::databases::DatabasesController;
 use controllers::health::HealthController;
@@ -93,6 +94,7 @@ impl App for PgatedApp {
             .register_controller::<DatabasesController>()
             .register_controller::<ProxyController>()
             .register_controller::<AdminController>()
+            .register_controller::<SyncController>()
             .register_controller::<HealthController>())
     }
 }

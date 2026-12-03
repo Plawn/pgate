@@ -3,3 +3,4 @@ pub mod certs;
 pub mod databases;
 pub mod health;
 pub mod info;
+pub mod sync;

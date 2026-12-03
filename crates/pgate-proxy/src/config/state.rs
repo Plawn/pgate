@@ -1,4 +1,4 @@
-//! `pgate.store` and `pgate.keycloak_sync`.
+//! `pgate.store`, `pgate.keycloak_sync` and `pgate.sync_webhook`.
 
 use std::time::Duration;
 
@@ -120,6 +120,26 @@ impl std::fmt::Debug for KeycloakSyncSettings {
             .field("interval_secs", &self.interval_secs)
             .field("timeout_secs", &self.timeout_secs)
             .field("admin_url", &self.admin_url)
+            .finish()
+    }
+}
+
+/// The directory telling of a change, instead of being asked
+/// (`POST /api/v1/sync/users`, see `controllers::sync`).
+#[derive(Deserialize, Clone, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct SyncWebhookSettings {
+    /// What the caller presents as a bearer token. Unset or empty: the route
+    /// does not exist. Use a `${VAR}` placeholder.
+    #[serde(deserialize_with = "super::unset::when_empty")]
+    pub secret: Option<String>,
+}
+
+// Hand-written: a derived `Debug` would print the secret in boot logs.
+impl std::fmt::Debug for SyncWebhookSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SyncWebhookSettings")
+            .field("secret", &self.secret.as_ref().map(|_| "<redacted>"))
             .finish()
     }
 }

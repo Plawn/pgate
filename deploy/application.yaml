@@ -82,6 +82,11 @@ pgate:
     timeout_secs: 5
     admin_url: ${PGATE_KEYCLOAK_ADMIN_URL:}
 
+  # POST /api/v1/sync/users: whatever knows of a change in the directory
+  # says so (docs/sync-webhook.md). Empty: the route does not exist.
+  sync_webhook:
+    secret: ${PGATE_SYNC_WEBHOOK_SECRET:}
+
   audit:
     # Also write the audit events to the state store (`pgate admin audit`).
     store: true

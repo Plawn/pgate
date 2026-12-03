@@ -110,6 +110,13 @@ pgate:
     # Empty: derived from the issuer (…/admin/realms/<realm>).
     admin_url: ${PGATE_KEYCLOAK_ADMIN_URL:}
 
+  # The directory telling of a change instead of being asked:
+  # POST /api/v1/sync/users, see docs/sync-webhook.md.
+  sync_webhook:
+    # Bearer token of the caller. Empty: the route does not exist. The
+    # default is a development secret.
+    secret: ${PGATE_SYNC_WEBHOOK_SECRET:pgate-webhook-dev-secret}
+
   audit:
     # Also write the audit events to the state store (`pgate admin audit`).
     store: true

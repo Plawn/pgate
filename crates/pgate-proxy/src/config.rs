@@ -47,6 +47,7 @@ pub struct PgateSettings {
     pub policy: PolicySettings,
     pub store: StoreSettings,
     pub keycloak_sync: KeycloakSyncSettings,
+    pub sync_webhook: SyncWebhookSettings,
     pub audit: AuditSettings,
 }
 

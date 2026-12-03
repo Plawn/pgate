@@ -70,7 +70,8 @@ le démarrage.
 Autour d'eux, deux plugins : `PgListener`, qui sert le port PostgreSQL, et
 `DirectorySyncPlugin`, qui interroge l'annuaire (Keycloak) à intervalle régulier
 ([`keycloak-sync.md`](keycloak-sync.md)). L'API est faite de contrôleurs :
-certificats, bases, adresse du port, administration, santé, information.
+certificats, bases, adresse du port, administration, webhook de l'annuaire
+([`sync-webhook.md`](sync-webhook.md)), santé, information.
 
 Les sessions PostgreSQL tournent sur leur propre pool, de taille
 `pgate.listener.max_sessions` et sans file d'attente : une session vit des

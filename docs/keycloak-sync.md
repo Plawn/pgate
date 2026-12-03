@@ -6,7 +6,11 @@ désactivé dans Keycloak ou sorti d'un groupe garde ce que dit la photographie
 jusqu'à son expiration (8 h par défaut).
 
 `pgated` interroge donc Keycloak à intervalle régulier et applique ce qu'il
-répond :
+répond. Keycloak est une implémentation de l'interface `Directory`
+(`crates/pgate-proxy/src/directory_sync`) : ce qui est fait d'une réponse ne
+dépend pas de sa source, et un annuaire peut aussi prévenir `pgated` au lieu
+d'être interrogé ([`sync-webhook.md`](sync-webhook.md)).
+
 
 | Dans Keycloak | Effet dans pgate | Délai |
 |---|---|---|

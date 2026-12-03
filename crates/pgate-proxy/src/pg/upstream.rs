@@ -10,7 +10,9 @@
 //! relayed untouched (`pg::session`).
 
 mod auth;
+mod catalog;
 mod client_cert;
+mod credentials;
 mod error;
 mod target;
 
@@ -19,8 +21,10 @@ use r2e::rt::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use self::auth::{Authentication, Step};
 pub use self::client_cert::DatabaseCa;
+pub use self::catalog::{LoadTargets, Targets, load_targets};
+pub use self::credentials::UpstreamAuth;
 pub use self::error::UpstreamError;
-pub use self::target::{LoadTargets, Target, Targets, UpstreamAuth, load_targets};
+pub use self::target::Target;
 use crate::pg::protocol::{CancelKey, Startup};
 
 const CANCEL_REQUEST: u32 = 80_877_102;

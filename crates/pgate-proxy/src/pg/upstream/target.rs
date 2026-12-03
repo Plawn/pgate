@@ -1,5 +1,5 @@
-//! The catalog: the databases of `pgate.databases`, each ready to be
-//! connected to, with the credentials of the roles `pgated` may take there.
+//! One database of `pgate.databases`, ready to be connected to, with the
+//! credentials of the roles `pgated` may take there.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use pgate_common::{DatabaseName, RoleName};
-use r2e::prelude::*;
 use r2e::rt::TcpStream;
 use r2e::rt::io::{AsyncReadExt, AsyncWriteExt};
 use rustls::pki_types::pem::PemObject;
@@ -15,38 +14,11 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
 use tokio_rustls::TlsConnector;
 
-use super::{DatabaseCa, Io, UpstreamError};
-use crate::config::{DatabaseSettings, PgateSettings, UpstreamAuthMethod, UpstreamTls};
+use super::{DatabaseCa, Io, UpstreamAuth, UpstreamError};
+use crate::config::{DatabaseSettings, UpstreamAuthMethod, UpstreamTls};
 use crate::pg::tls::ALPN_POSTGRESQL;
 
 const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
-
-/// How `pgated` proves to a target that it may log in as a role.
-///
-/// One variant per method; the session code only ever sees this type, so a
-/// new method (client certificates) starts here.
-#[derive(Clone)]
-pub enum UpstreamAuth {
-    /// The target must let the role in without asking (`trust`, peer…).
-    None,
-    /// A password, used for SCRAM-SHA-256 only: it never crosses the wire.
-    Password(Arc<str>),
-    /// A certificate named after the role, signed for the session by the
-    /// database CA it comes with and presented in the TLS handshake: the
-    /// target answers `AuthenticationOk` without asking anything.
-    Certificate(Arc<DatabaseCa>),
-}
-
-// Hand-written: a derived `Debug` would print the password.
-impl fmt::Debug for UpstreamAuth {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::None => "None",
-            Self::Password(_) => "Password(<redacted>)",
-            Self::Certificate(_) => "Certificate",
-        })
-    }
-}
 
 struct TargetTls {
     connector: TlsConnector,
@@ -247,58 +219,4 @@ fn client_config(
     };
     config.alpn_protocols = vec![ALPN_POSTGRESQL.to_vec()];
     Ok(config)
-}
-
-/// The targets of `pgate.databases`.
-#[derive(Clone, Default)]
-pub struct Targets(Arc<BTreeMap<DatabaseName, Arc<Target>>>);
-
-impl Targets {
-    pub fn new(targets: impl IntoIterator<Item = Target>) -> Self {
-        Self(Arc::new(
-            targets
-                .into_iter()
-                .map(|target| (target.name.clone(), Arc::new(target)))
-                .collect(),
-        ))
-    }
-
-    pub fn get(&self, name: &str) -> Option<&Arc<Target>> {
-        self.0.get(name)
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &Arc<Target>> {
-        self.0.values()
-    }
-}
-
-#[producer]
-pub async fn load_targets(settings: PgateSettings) -> Result<Targets, BootError> {
-    let database_ca = DatabaseCa::from_settings(&settings)?;
-    let mut targets = Vec::new();
-    for (name, database) in &settings.databases {
-        let ca = match (&database.tls, &database.tls_ca) {
-            (UpstreamTls::VerifyFull, Some(path)) => Some(
-                std::fs::read_to_string(path)
-                    .map_err(|e| format!("pgate.databases.{name}.tls_ca {path}: {e}"))?,
-            ),
-            _ => None,
-        };
-        let target =
-            Target::with_database_ca(name, database, ca.as_deref(), database_ca.clone())
-                .map_err(|e| format!("pgate.databases.{name}: {e}"))?;
-        targets.push(target);
-    }
-    Ok(Targets::new(targets))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn passwords_stay_out_of_debug_output() {
-        let auth = UpstreamAuth::Password("hunter2".into());
-        assert!(!format!("{auth:?}").contains("hunter2"));
-    }
 }

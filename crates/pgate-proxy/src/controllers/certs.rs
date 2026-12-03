@@ -2,7 +2,7 @@ use std::net::IpAddr;
 use std::time::{Duration, UNIX_EPOCH};
 
 use pgate_ca::CaError;
-use pgate_common::api::{AuthConfigResponse, CaResponse, CertRequest, CertResponse};
+use pgate_common::api::{AuthConfigResponse, CaResponse, CertBody, CertRequest, CertResponse};
 use r2e::prelude::*;
 
 use crate::ca::UserCa;
@@ -36,7 +36,7 @@ impl CertsController {
         &self,
         peer: PeerAddr,
         headers: HeaderMap,
-        Json(request): Json<CertRequest>,
+        Json(body): Json<CertBody>,
     ) -> Result<Json<CertResponse>, HttpError> {
         let identity = self.user.identity();
         let client_ip = client_ip(self.settings.api.trust_forwarded_for, &headers, peer)
@@ -61,10 +61,11 @@ impl CertsController {
 
         // The server decides the lifetime: a client may only ask for less.
         let max_ttl = self.ca.cert_ttl();
+        let request = CertRequest::try_from(body)
+            .map_err(|error| HttpError::bad_request(error.to_string()))?;
         let ttl = match request.ttl_secs {
             None => max_ttl,
-            Some(0) => return Err(HttpError::bad_request("ttl_secs must be greater than 0")),
-            Some(secs) => Duration::from_secs(secs).min(max_ttl),
+            Some(secs) => Duration::from_secs(secs.get()).min(max_ttl),
         };
 
         let issued = self

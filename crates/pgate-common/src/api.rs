@@ -1,20 +1,52 @@
 //! Wire types of the control API, shared by `pgated` and the CLI.
 
+use std::num::NonZeroU64;
+
 use serde::{Deserialize, Serialize};
 
 pub use crate::lock::{InvalidLockRequest, LockBody, LockRequest, LockTarget};
 use crate::names::{DatabaseName, RoleName, SessionId, Sub, Username};
 
 /// Body of `POST /api/v1/certs`.
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 pub struct CertRequest {
     /// PKCS#10 request (PEM). Only its public key is used: the identity comes
     /// from the caller's token.
     pub csr: String,
     /// Requested lifetime. The server caps it and applies its own default
     /// when absent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ttl_secs: Option<NonZeroU64>,
+}
+
+/// [`CertRequest`] as it comes off the wire, before it is checked: the
+/// server answers `400` with the reason, not a deserialization error.
+#[derive(Deserialize, Clone, Debug)]
+pub struct CertBody {
+    pub csr: String,
+    #[serde(default)]
     pub ttl_secs: Option<u64>,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum InvalidCertRequest {
+    #[error("ttl_secs must be greater than 0")]
+    Ttl,
+}
+
+impl TryFrom<CertBody> for CertRequest {
+    type Error = InvalidCertRequest;
+
+    fn try_from(body: CertBody) -> Result<Self, Self::Error> {
+        let ttl_secs = match body.ttl_secs {
+            None => None,
+            Some(secs) => Some(NonZeroU64::new(secs).ok_or(InvalidCertRequest::Ttl)?),
+        };
+        Ok(Self {
+            csr: body.csr,
+            ttl_secs,
+        })
+    }
 }
 
 /// Answer of `POST /api/v1/certs`.

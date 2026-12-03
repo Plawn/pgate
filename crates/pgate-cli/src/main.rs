@@ -84,8 +84,8 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
             })
         }),
         Command::Admin(AdminCommand::Unlock { user }) => admin::unlock(profile, user),
-        Command::Admin(AdminCommand::Locks) => admin::locks(profile),
-        Command::Admin(AdminCommand::Sessions { action: None }) => admin::sessions(profile),
+        Command::Admin(AdminCommand::Locks) => admin::locks(profile, format),
+        Command::Admin(AdminCommand::Sessions { action: None }) => admin::sessions(profile, format),
         Command::Admin(AdminCommand::Audit {
             user,
             sub,
@@ -125,9 +125,10 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
             role,
             reason,
             ttl_secs: ttl,
+            format,
         }),
-        Command::Request(RequestCommand::Ls) => requests::mine(profile),
-        Command::Admin(AdminCommand::Requests { all }) => requests::to_answer(profile, all),
+        Command::Request(RequestCommand::Ls) => requests::mine(profile, format),
+        Command::Admin(AdminCommand::Requests { all }) => requests::to_answer(profile, all, format),
         Command::Admin(AdminCommand::Approve { id }) => requests::approve(profile, id),
         Command::Admin(AdminCommand::Deny { id, reason }) => requests::deny(profile, id, reason),
         Command::Db(DbCommand::Ls) => commands::db_ls(profile, format),

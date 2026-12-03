@@ -52,6 +52,14 @@ pub fn versioned(document: Value) -> Value {
     Value::Object(fields)
 }
 
+/// Prints on stdout the text of `human`, or the document of `json`.
+pub fn show(format: Format, human: impl FnOnce() -> String, json: impl FnOnce() -> Value) {
+    match format {
+        Format::Human => print!("{}", human()),
+        Format::Json => println!("{}", versioned(json())),
+    }
+}
+
 /// Prints `result` on stdout as `format` asks.
 pub fn emit(result: &impl Render, format: Format) {
     match format {

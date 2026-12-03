@@ -3,6 +3,7 @@
 //! access requests, for who asks and who answers.
 
 mod audit;
+mod json;
 mod replay;
 pub mod requests;
 mod tables;
@@ -21,6 +22,7 @@ use pgate_common::api::{
 use crate::commands::{human_duration, not_logged_in, selected_profile};
 use crate::error::{Result, fail, refused};
 use crate::http::{Http, Reply};
+use crate::output::{self, Format};
 use crate::session;
 use crate::store::Home;
 
@@ -132,22 +134,30 @@ pub fn unlock(profile: Option<String>, user: String) -> Result<()> {
     Ok(())
 }
 
-pub fn locks(profile: Option<String>) -> Result<()> {
+pub fn locks(profile: Option<String>, format: Format) -> Result<()> {
     let admin = Admin::open(profile)?;
     let reply = admin.http.get_auth(&admin.url(&["locks"])?, &admin.token)?;
     let listed: LocksResponse = accepted(reply, "list the locks")?.json("list of locks")?;
-    print!("{}", locks_table(&listed.locks, now()));
+    output::show(
+        format,
+        || locks_table(&listed.locks, now()),
+        || json::locks(&listed.locks),
+    );
     Ok(())
 }
 
-pub fn sessions(profile: Option<String>) -> Result<()> {
+pub fn sessions(profile: Option<String>, format: Format) -> Result<()> {
     let admin = Admin::open(profile)?;
     let reply = admin
         .http
         .get_auth(&admin.url(&["sessions"])?, &admin.token)?;
     let listed: SessionsResponse =
         accepted(reply, "list the sessions")?.json("list of sessions")?;
-    print!("{}", sessions_table(&listed.sessions, now()));
+    output::show(
+        format,
+        || sessions_table(&listed.sessions, now()),
+        || json::sessions(&listed.sessions),
+    );
     Ok(())
 }
 

@@ -61,12 +61,14 @@ donne pas. La base cible le reçoit tel que le client l'a envoyé.
 pgate admin audit --user alice --since 24h
 pgate admin audit --session 3f2a…            # une session et ses requêtes
 pgate admin audit --event pg_access_denied --database app --since 7d
-pgate admin audit --user alice --since 30d --limit 1000 --json > alice.jsonl
+pgate admin audit --user alice --since 30d --limit 1000 --json > alice.json
 ```
 
 Filtres : `--user`, `--sub`, `--event`, `--database`, `--session` (égalité
 exacte), `--since`. Les plus récents d'abord, 100 par défaut, 1000 au plus ;
-`--json` écrit un objet par ligne, du plus ancien au plus récent. Côté API :
+`--json` écrit un seul document, `{"version":1,"persisted":…,"events":[…]}`,
+les événements du plus ancien au plus récent
+([`cli-json.md`](cli-json.md#pgate-admin-audit)). Côté API :
 `GET /api/v1/admin/audit` ([`api.md`](api.md#get-apiv1adminaudit)). Pour
 davantage, la table `pgate_audit` se lit en SQL.
 

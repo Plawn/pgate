@@ -3,22 +3,10 @@
 
 mod common;
 
-use serde_json::{Value, json};
+use serde_json::json;
 
+use common::json::{document, error};
 use common::*;
-
-/// The one document a command printed on stdout.
-fn document(output: &std::process::Output) -> Value {
-    assert_success(output);
-    serde_json::from_slice(&output.stdout).expect("one JSON document on stdout")
-}
-
-/// The error a command printed on stderr, and its exit code.
-fn error(output: &std::process::Output) -> (i32, Value) {
-    assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
-    let error = serde_json::from_slice(&output.stderr).expect("a JSON error on stderr");
-    (output.status.code().unwrap(), error)
-}
 
 #[test]
 fn status_says_who_and_where_from() {

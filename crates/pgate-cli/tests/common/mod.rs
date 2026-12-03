@@ -2,6 +2,7 @@
 //! and a `~/.pgate` of their own.
 #![allow(dead_code)]
 
+pub mod json;
 pub mod project;
 mod requests;
 mod serve;
@@ -47,6 +48,9 @@ pub struct State {
     pub locks: Vec<Value>,
     /// What `GET /api/v1/admin/sessions` answers.
     pub sessions: Vec<Value>,
+    /// What `GET /api/v1/admin/audit` answers, newest first; whatever the
+    /// filters, which the stub does not apply.
+    pub audit: Vec<Value>,
     /// Bodies received by `POST /api/v1/admin/locks`.
     pub lock_requests: Vec<Value>,
     /// The access requests pgated knows; empty when it has no state store.

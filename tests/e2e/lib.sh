@@ -264,7 +264,7 @@ recorded() {
   # The last segment is written once the session is over.
   for _ in $(seq 1 50); do
     session="$("$pgate" --profile carol admin audit --event recording_stored --user alice \
-      --limit 1 --json | python3 -c 'import json,sys; print(json.loads(sys.stdin.readline())["session"])' \
+      --limit 1 --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["events"][-1]["session"])' \
       2>/dev/null)" || session=""
     out="$("$pgate" --profile carol admin replay --session "${session:-none}" --json 2>&1)" || true
     [[ "$out" == *"$marker"* ]] && break

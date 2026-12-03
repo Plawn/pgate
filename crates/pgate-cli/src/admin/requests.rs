@@ -12,6 +12,7 @@ use super::tables::{ago, now, table};
 use super::{Admin, human_duration};
 use crate::error::{Result, refused};
 use crate::http::Reply;
+use crate::output::{self, Format};
 
 pub struct CreateOptions {
     pub profile: Option<String>,
@@ -19,6 +20,7 @@ pub struct CreateOptions {
     pub role: RoleName,
     pub reason: String,
     pub ttl_secs: NonZeroU64,
+    pub format: Format,
 }
 
 /// Turns anything but a success into the reason pgated gave: every refusal
@@ -56,6 +58,11 @@ pub fn create(options: CreateOptions) -> Result<()> {
     let reply = client.http.post_json(&url, &client.token, &new)?;
     let action = format!("ask for role {} on database {}", new.role, new.database);
     let asked: AccessRequest = answered(reply, &action)?.json("the request")?;
+    if options.format == Format::Json {
+        let document = serde_json::json!({ "request": super::json::request(&asked) });
+        println!("{}", output::versioned(document));
+        return Ok(());
+    }
     println!(
         "Request {} sent: role {} on database {} for {}.",
         asked.id,
@@ -67,22 +74,22 @@ pub fn create(options: CreateOptions) -> Result<()> {
     Ok(())
 }
 
-pub fn mine(profile: Option<String>) -> Result<()> {
+pub fn mine(profile: Option<String>, format: Format) -> Result<()> {
     let client = Admin::open(profile)?;
     let reply = client
         .http
         .get_auth(&client.api(&["requests"])?, &client.token)?;
     let listed: AccessRequestsResponse =
         answered(reply, "list your requests")?.json("list of requests")?;
-    if listed.requests.is_empty() {
-        println!("You have asked for nothing.");
-    } else {
-        print!("{}", requests_table(&listed.requests, false, now()));
-    }
+    let text = || match listed.requests.is_empty() {
+        true => "You have asked for nothing.\n".to_owned(),
+        false => requests_table(&listed.requests, false, now()),
+    };
+    output::show(format, text, || super::json::requests(&listed.requests));
     Ok(())
 }
 
-pub fn to_answer(profile: Option<String>, all: bool) -> Result<()> {
+pub fn to_answer(profile: Option<String>, all: bool, format: Format) -> Result<()> {
     let client = Admin::open(profile)?;
     let mut url = client.url(&["requests"])?;
     if all {
@@ -91,11 +98,12 @@ pub fn to_answer(profile: Option<String>, all: bool) -> Result<()> {
     let reply = client.http.get_auth(&url, &client.token)?;
     let listed: AccessRequestsResponse =
         answered(reply, "list the requests")?.json("list of requests")?;
-    match (listed.requests.is_empty(), all) {
-        (true, true) => println!("No request."),
-        (true, false) => println!("No request is waiting for an answer."),
-        (false, _) => print!("{}", requests_table(&listed.requests, true, now())),
-    }
+    let text = || match (listed.requests.is_empty(), all) {
+        (true, true) => "No request.\n".to_owned(),
+        (true, false) => "No request is waiting for an answer.\n".to_owned(),
+        (false, _) => requests_table(&listed.requests, true, now()),
+    };
+    output::show(format, text, || super::json::requests(&listed.requests));
     Ok(())
 }
 

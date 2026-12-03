@@ -6,7 +6,7 @@ use pgate_common::api::{AuditQuery, AuditResponse};
 use super::tables::*;
 use super::{Admin, accepted};
 use crate::error::{Result, fail};
-use crate::output::Format;
+use crate::output::{self, Format};
 
 pub struct AuditOptions {
     pub profile: Option<String>,
@@ -47,16 +47,13 @@ pub fn audit(options: AuditOptions) -> Result<()> {
     }
     let reply = admin.http.get_auth(url.as_str(), &admin.token)?;
     let found: AuditResponse = accepted(reply, "read the audit trail")?.json("audit events")?;
-    if options.format == Format::Json {
-        for event in found.events.iter().rev() {
-            let line = serde_json::to_string(event)
-                .map_err(|e| fail(format!("cannot print an audit event: {e}")))?;
-            println!("{line}");
-        }
-    } else {
-        print!("{}", audit_table(&found.events));
-    }
-    if !found.persisted {
+    output::show(
+        options.format,
+        || audit_table(&found.events),
+        || super::json::audit(&found.events, found.persisted),
+    );
+    // In JSON, `persisted` says it.
+    if !found.persisted && options.format == Format::Human {
         eprintln!(
             "This pgated does not keep its audit trail in the state store: these are the last \
              events of the instance that answered. The complete trail is in the logs."

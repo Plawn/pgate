@@ -227,6 +227,9 @@ pub fn serve(stream: TcpStream, addr: SocketAddr, state: &Mutex<State>, ca: &Cer
                         }
                     }
                     ("GET", "sessions") => (200, json!({ "sessions": state.sessions })),
+                    ("GET", rest) if rest.starts_with("audit") => {
+                        (200, json!({ "events": state.audit, "persisted": true }))
+                    }
                     ("DELETE", rest) if rest.starts_with("sessions/") => {
                         let id = named(&rest["sessions/".len()..]);
                         match state

@@ -1,0 +1,218 @@
+# Configuration de référence
+
+Toutes les clés de `pgated` et toutes les variables d'environnement. Les
+autres pages expliquent à quoi servent les réglages ; celle-ci dit lesquels
+existent et ce qu'ils valent par défaut.
+
+## Fichiers et variables
+
+`pgated` lit `application.yaml` dans son répertoire courant :
+
+| Contexte | Fichier | Répertoire |
+|---|---|---|
+| Développement | `crates/pgate-proxy/application.yaml` | `crates/pgate-proxy/` |
+| Image | `deploy/application.yaml`, copié en `/etc/pgate/application.yaml` | `/etc/pgate` |
+
+Dans l'image, `/etc/pgate/application-site.yaml` est posé par-dessus, clé par
+clé (profil `site`) : c'est là que vont les bases et la politique d'un site.
+Les couches sont décrites dans [`deployment.md`](deployment.md#configuration).
+
+Dans ces fichiers :
+
+| Écriture | Lit |
+|---|---|
+| `${VAR}` | une variable ; absente, le démarrage s'arrête en la nommant |
+| `${VAR:défaut}` | une variable, avec une valeur de repli |
+| `${file:/chemin}` | le contenu d'un fichier (un secret monté) |
+
+Toutes les sections sont sous `pgate:`. Une clé inconnue arrête le démarrage :
+une faute de frappe ne passe pas inaperçue. La colonne « Défaut » donne la
+valeur prise quand la clé est absente du fichier.
+
+## `pgate.listener` — port PostgreSQL
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `listen` | `0.0.0.0:6432` | Adresse d'écoute. |
+| `tls_cert`, `tls_key` | — (obligatoires) | Certificat serveur (chaîne PEM, feuille en premier) et sa clé. `pgated` refuse de démarrer sans. |
+| `tls_ca` | — | CA (PEM) à laquelle remonte `tls_cert`. Distribuée aux clients par `GET /api/v1/proxy` : `pgate db connect` et le tunnel vérifient le port avec elle. Vide quand le certificat vient d'une CA que les postes connaissent : ils utilisent alors le magasin de leur système. |
+| `public_host`, `public_port` | hôte de l'API, port de `listen` | Adresse à laquelle les clients atteignent le port, si ce n'est pas celle-là (autre nom DNS, répartiteur TCP). |
+| `proxy_protocol` | `false` | `true` derrière un répartiteur TCP qui envoie le PROXY protocol (v1 ou v2). L'en-tête devient obligatoire et il est cru tel quel : voir [`deployment.md`](deployment.md#adresse-du-client). |
+| `max_sessions` | 512 | Sessions authentifiées simultanées, par instance ; au-delà, erreur `53300`. |
+| `handshake_timeout_secs` | 10 | Budget de l'accept jusqu'à la fin de l'authentification ; dépassé, la connexion est fermée. |
+| `drain_timeout_secs` | 30 | À l'arrêt, temps laissé aux sessions ouvertes pour finir. `0` : fermées aussitôt. |
+| `shutdown_timeout_secs` | 5 | Après ce délai, temps laissé aux sessions pour se fermer avant d'être abandonnées. |
+
+Le certificat serveur vient de n'importe quelle PKI (ACME, CA d'entreprise) et
+n'a aucun lien avec la CA des certificats utilisateurs. En plus des
+`max_sessions` sessions, 64 connexions peuvent être en cours de poignée de
+main ; au-delà, la connexion TCP est fermée sans message. L'arrêt est décrit
+dans [`deployment.md`](deployment.md#arrêt-et-mise-à-jour).
+
+## `pgate.auth` — jetons Keycloak
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `issuer` | — | URL du realm (`https://<keycloak>/realms/<realm>`) ; doit égaler le `iss` des jetons. |
+| `jwks_url` | `<issuer>/protocol/openid-connect/certs` | À surcharger si `pgated` joint Keycloak par une autre adresse. |
+| `audience` | `pgate-api` | Audience exigée, et client qui porte le rôle d'administration. |
+| `admin_role` | `pgate-admin` | Rôle client qui ouvre `/api/v1/admin/*`. |
+| `cli_client_id` | `pgate-cli` | Client public annoncé à la CLI par `GET /api/v1/auth`. |
+| `leeway_secs` | 30 | Tolérance d'horloge. |
+| `allow_insecure_jwks_url` | `false` | `true` dans le fichier de développement (Keycloak en HTTP). Jamais en production. |
+
+Ce que Keycloak doit contenir : [`keycloak.md`](keycloak.md).
+
+## `pgate.api` — API de contrôle
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `trust_forwarded_for` | `false` | `true` seulement si l'API n'est joignable que par un reverse proxy qui écrase `X-Forwarded-For` : l'adresse du client vient alors de l'en-tête. |
+| `cert_rate_limit.max`, `.window_secs` | 10, 60 | Certificats qu'une identité peut demander par fenêtre. |
+| `rate_limit.max`, `.window_secs` | 300, 60 | Requêtes d'une identité sur les routes d'administration et la liste des bases. |
+| `auth_failure_rate_limit.max`, `.window_secs` | 30, 60 | Jetons refusés par adresse de client. |
+
+`max: 0` désactive une limite. Leur fonctionnement est dans
+[`rate-limits.md`](rate-limits.md). L'adresse et le port de l'API sont ceux
+du serveur HTTP : voir [Hors de `pgate`](#hors-de-pgate).
+
+## `pgate.ca` — CA des certificats utilisateurs
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `cert` | — | Certificat de la CA qui signe. `pgated` refuse de démarrer sans elle. |
+| `key` | — | Sa clé privée (fichier ou secret monté). |
+| `trusted` | liste vide | Certificats d'autres CA encore acceptés en vérification : l'ancienne CA pendant une rotation ([`ca-rotation.md`](ca-rotation.md)). |
+| `cert_ttl_secs` | 28800 (8 h) | Durée de vie d'un certificat utilisateur, et plafond de ce qu'un client peut demander. |
+
+Créer la CA et le format des certificats : [`certificates.md`](certificates.md).
+
+## `pgate.database_ca` — CA bases
+
+Seulement pour les bases en `auth: cert`
+([`upstream-cert-auth.md`](upstream-cert-auth.md)). Jamais la CA utilisateurs :
+`pgated` refuse de démarrer si c'est le même certificat.
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `cert`, `key` | — | CA (PEM) des certificats que `pgated` présente aux bases. Obligatoires dès qu'une base est en `auth: cert`. |
+| `cert_ttl_secs` | 300 | Validité du certificat d'une session. |
+
+## `pgate.databases.<nom>` — bases cibles
+
+Le nom de l'entrée est celui que les clients demandent (`dbname`) et celui que
+la politique cite. Lu au démarrage seulement.
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `host` | — (obligatoire) | Hôte de la cible. |
+| `port` | 5432 | |
+| `dbname` | le nom de l'entrée | Base sur la cible. |
+| `tls` | `verify-full` | `verify-full` ou `disable`. `disable` n'a de sens que pour une base sur la même machine. |
+| `tls_ca` | — | Bundle PEM des CA de la cible ; obligatoire en `verify-full`. |
+| `auth` | `scram` | `scram` (mot de passe par rôle) ou `cert` (certificat signé par `pgated` à chaque session). |
+| `roles.<rôle>.password` | — | Mot de passe SCRAM du rôle partagé (`auth: scram`). Interdit en `auth: cert`. |
+| `connect_timeout_secs` | 10 | Budget pour joindre la cible et s'y authentifier. |
+| `log_queries` | `false` | `true` : chaque requête va dans la piste d'audit ([`audit.md`](audit.md#journal-des-requêtes)). |
+| `log_queries_max_bytes` | 4096 | Au-delà, le texte journalisé est coupé. |
+
+La connexion à la cible est décrite dans
+[`proxy.md`](proxy.md#connexion-à-la-base-cible).
+
+## `pgate.policy` — politique d'accès
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `rules` | liste vide | Règles `{ group, database, roles }`, fixes pour la vie du processus. |
+| `file` | — | Fichier YAML de même forme (`rules:`), relu sur `SIGHUP` ; ses règles s'ajoutent aux précédentes. |
+
+Écrire et recharger la politique : [`policy.md`](policy.md).
+
+## `pgate.store` — base d'état
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `url` | — | `postgres://…` de la base d'état. Vide : tout reste en mémoire, pour une seule instance, et les verrous sont perdus au redémarrage. |
+| `resync_secs` | 3 | Relecture périodique des verrous. |
+| `max_staleness_secs` | 15 | Âge au-delà duquel la copie des verrous n'est plus crue : nouvelles connexions et certificats sont refusés. |
+| `connect_timeout_secs` | 5 | Délai de connexion au démarrage. |
+
+Ce que contient la base d'état et ce qui se passe quand elle tombe :
+[`revocation.md`](revocation.md#fonctionnement).
+
+## `pgate.keycloak_sync` — suivi de Keycloak
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `client_id` | `pgate-sync` | Client confidentiel dont le compte de service lit les utilisateurs et leurs groupes. |
+| `client_secret` | — | Vide : Keycloak n'est pas suivi (signalé au démarrage). |
+| `interval_secs` | 30 | Période des cycles : borne le délai de prise en compte d'un changement. |
+| `timeout_secs` | 5 | Budget d'une requête à Keycloak. |
+| `admin_url` | dérivée de `auth.issuer` | `https://<keycloak>/admin/realms/<realm>`, quand `pgated` joint Keycloak par une autre adresse que l'issuer public. Le jeton est demandé sur ce même hôte. |
+
+L'URL doit être en `https` : le secret du client y circule (`http` n'est
+accepté qu'avec `auth.allow_insecure_jwks_url`, pour le développement). Voir
+[`keycloak-sync.md`](keycloak-sync.md).
+
+## `pgate.audit` — piste d'audit
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `store` | `true` | Écrit aussi les événements dans la base d'état (`pgate admin audit`). `false` : logs seulement. |
+| `retention_days` | 90 | Durée de conservation ; `0` garde tout. |
+
+Voir [`audit.md`](audit.md).
+
+## Hors de `pgate`
+
+Clés du socle r2e, dans les mêmes fichiers :
+
+| Clé | Valeur livrée | Rôle |
+|---|---|---|
+| `server.host`, `server.port` | `0.0.0.0`, `8080` | Adresse de l'API de contrôle. |
+| `server.drain-timeout` | `10s` | À l'arrêt, temps laissé aux requêtes HTTP en cours. |
+| `tracing.format` | `pretty` en développement, `json` dans l'image | Format des logs. |
+| `r2e.profile` | `site` dans l'image | Fait lire `application-site.yaml`. |
+
+## Variables d'environnement
+
+Les variables n'existent que par les `${…}` des deux fichiers livrés. La
+colonne « Image » donne le défaut de `deploy/application.yaml`, la colonne
+« Développement » celui de `crates/pgate-proxy/application.yaml`.
+
+| Variable | Clé | Image | Développement |
+|---|---|---|---|
+| `PGATE_AUTH_ISSUER` | `auth.issuer` | — (obligatoire) | `http://localhost:8081/realms/pgate` |
+| `PGATE_AUTH_JWKS_URL` | `auth.jwks_url` | vide | vide |
+| `PGATE_STORE_URL` | `store.url` | — (obligatoire) | `postgres://pgate:pgate@localhost:5442/pgate` |
+| `PGATE_PG_LISTEN` | `listener.listen` | `0.0.0.0:6432` | `0.0.0.0:6432` |
+| `PGATE_PG_TLS_CERT` | `listener.tls_cert` | `/run/secrets/pgate_pg_tls_cert` | `../../dev/certs/pgated.crt` |
+| `PGATE_PG_TLS_KEY` | `listener.tls_key` | `/run/secrets/pgate_pg_tls_key` | `../../dev/certs/pgated.key` |
+| `PGATE_PG_TLS_CA` | `listener.tls_ca` | vide | `../../dev/certs/pgated.crt` |
+| `PGATE_PG_PUBLIC_HOST` | `listener.public_host` | vide | vide |
+| `PGATE_PG_PROXY_PROTOCOL` | `listener.proxy_protocol` | `false` | `false` |
+| `PGATE_PG_DRAIN_TIMEOUT_SECS` | `listener.drain_timeout_secs` | `30` | `30` |
+| `PGATE_API_TRUST_FORWARDED_FOR` | `api.trust_forwarded_for` | `false` | (pas de variable) |
+| `PGATE_CA_CERT` | `ca.cert` | `/run/secrets/pgate_user_ca_cert` | `../../dev/certs/user-ca.crt` |
+| `PGATE_CA_KEY` | `ca.key` | `/run/secrets/pgate_user_ca_key` | `../../dev/certs/user-ca.key` |
+| `PGATE_DATABASE_CA_CERT` | `database_ca.cert` | vide | vide |
+| `PGATE_DATABASE_CA_KEY` | `database_ca.key` | vide | vide |
+| `PGATE_POLICY_FILE` | `policy.file` | vide | vide |
+| `PGATE_KEYCLOAK_SYNC_CLIENT_ID` | `keycloak_sync.client_id` | `pgate-sync` | (pas de variable) |
+| `PGATE_KEYCLOAK_SYNC_SECRET` | `keycloak_sync.client_secret` | vide | `pgate-sync-dev-secret` |
+| `PGATE_KEYCLOAK_ADMIN_URL` | `keycloak_sync.admin_url` | vide | vide |
+| `PGATE_LOG_FORMAT` | `tracing.format` | `json` | `pretty` |
+| `R2E_SERVER_PORT` | `server.port` | `8080` | `8080` |
+
+Variables du seul fichier de développement, pour la base `demo` :
+
+| Variable | Clé (`databases.demo.…`) | Défaut |
+|---|---|---|
+| `PGATE_DEMO_HOST` | `host` | `localhost` |
+| `PGATE_DEMO_TLS_CA` | `tls_ca` | `../../dev/certs/target-ca.crt` |
+| `PGATE_DEMO_LOG_QUERIES` | `log_queries` | `false` |
+| `PGATE_DEMO_RO_PASSWORD` | `roles.demo_ro.password` | `demo_ro` |
+| `PGATE_DEMO_RW_PASSWORD` | `roles.demo_rw.password` | `demo_rw` |
+
+Une clé sans variable se règle dans `application-site.yaml`, où l'on peut
+aussi écrire ses propres `${…}`.

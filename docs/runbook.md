@@ -88,7 +88,7 @@ Il permet d'atteindre la base **sans** pgate, pour qui peut la joindre.
 3. Mettre le nouveau mot de passe dans le secret et redémarrer les instances
    une à une.
 4. Vérifier que `pg_hba.conf` n'accepte ces rôles que depuis les instances
-   ([`proxy.md`](proxy.md#côté-base-cible)) : c'est ce qui rend une telle
+   ([`proxy.md`](policy.md#côté-base-cible)) : c'est ce qui rend une telle
    fuite sans conséquence.
 
 ### La clé de la CA a fui

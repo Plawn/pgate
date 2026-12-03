@@ -17,7 +17,7 @@ travers le tunnel `pgate db proxy` (sans TLS ni mot de passe côté client).
 | client | version testée | direct (mTLS) | tunnel | remarques |
 |---|---|---|---|---|
 | psql, `pg_dump`, `pg_restore` (libpq) | 17 | oui | oui | `PGOPTIONS` transmis |
-| pgjdbc — DBeaver, DataGrip, applications JVM | 42.7.4 | en CI seulement | en CI seulement | pas encore passé sur un poste, voir les limitations |
+| pgjdbc — DBeaver, DataGrip, applications JVM | 42.7.4 | oui | oui | clé en PKCS#8 DER, voir les limitations |
 | tokio-postgres (Rust) | 0.7 | oui | oui | TLS par rustls |
 | sqlx (Rust) | 0.8 | oui | oui | pas d'annulation dans sqlx |
 | node-postgres (`pg`) | 8.13 | oui | oui | COPY par `pg-copy-streams` |
@@ -89,10 +89,7 @@ ou si une transaction échoue, pas sur un seuil de latence.
 
 ## Limitations connues
 
-- **pgjdbc n'a pas encore été passé.** Le client est dans la suite, mais son
-  premier passage sera celui de la CI ; tant qu'il n'est pas vert, DBeaver et
-  DataGrip ne sont vérifiés qu'à travers le tunnel d'un autre client. En
-  direct, pgjdbc veut la clé en PKCS#8 DER :
+- **pgjdbc veut la clé en PKCS#8 DER** quand il se connecte en direct :
   `openssl pkcs8 -topk8 -nocrypt -outform DER -in key.pem -out key.pk8`.
 - **À travers le tunnel, le client ne chiffre pas** (`sslmode=disable`) et ne
   donne pas de mot de passe : c'est `pgate db proxy` qui porte le certificat.

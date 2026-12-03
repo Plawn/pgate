@@ -80,27 +80,11 @@ Réponse `200` :
 
 ### Limite de débit
 
-Trois budgets, chacun `max` par fenêtre de `window_secs` secondes (`max: 0`
-désactive) ; une fois dépensé, `429` avec `Retry-After` :
-
-| réglage | compté par | sur | défaut |
-|---|---|---|---|
-| `pgate.api.cert_rate_limit` | identité (`sub`) | `POST /api/v1/certs` | 10 / 60 s |
-| `pgate.api.rate_limit` | identité (`sub`) | `/api/v1/admin/*` et `GET /api/v1/databases` | 300 / 60 s |
-| `pgate.api.auth_failure_rate_limit` | adresse du client | les jetons refusés (`401`) sur `/api/` | 30 / 60 s |
-
-Avec une base d'état, les fenêtres y sont comptées : la limite vaut pour
-l'ensemble des instances. Sans base d'état, ou tant qu'elle est injoignable,
-chaque instance compte en mémoire.
-
-Une adresse qui a dépensé son budget de jetons refusés reçoit `429` sur tout
-`/api/` jusqu'à la fin de sa fenêtre, même avec un bon jeton : ses jetons ne
-sont plus examinés. L'adresse est celle de la connexion, ou la première de
-`X-Forwarded-For` si `api.trust_forwarded_for` est activé — à activer
-derrière un répartiteur, sans quoi tous les clients partagent son adresse.
-Une instance apprend qu'une adresse est bloquée en comptant un de ses
-échecs : avec *n* instances, une adresse obtient au plus `max` + *n* refus
-par fenêtre.
+Trois budgets bornent l'API : certificats par identité, requêtes par identité
+sur les routes d'administration et la liste des bases, jetons refusés par
+adresse. Une fois un budget dépensé, la réponse est `429` avec `Retry-After`.
+Réglages, comptage entre instances et cas du répartiteur :
+[`rate-limits.md`](rate-limits.md).
 
 ### Journal d'audit
 
@@ -118,19 +102,9 @@ Les mêmes événements sont conservés dans la base d'état et se lisent par
 
 ## Configuration
 
-| Clé (`pgate.…`) | Variable | Défaut | |
-|---|---|---|---|
-| `auth.issuer` | `PGATE_AUTH_ISSUER` | `http://localhost:8081/realms/pgate` | URL du realm ; doit égaler `iss`. |
-| `auth.jwks_url` | `PGATE_AUTH_JWKS_URL` | `<issuer>/protocol/openid-connect/certs` | À surcharger si `pgated` joint Keycloak par une autre adresse. |
-| `auth.audience` | — | `pgate-api` | Audience exigée, et client qui porte le rôle admin. |
-| `auth.admin_role` | — | `pgate-admin` | |
-| `auth.leeway_secs` | — | `30` | Tolérance d'horloge. |
-| `auth.allow_insecure_jwks_url` | — | `false` | `true` dans le fichier de dev (Keycloak en HTTP). **Jamais en production.** |
-| `api.trust_forwarded_for` | — | `false` | |
-| `api.cert_rate_limit.max` / `.window_secs` | — | `10` / `60` | |
-| `api.rate_limit.max` / `.window_secs` | — | `300` / `60` | |
-| `api.auth_failure_rate_limit.max` / `.window_secs` | — | `30` / `60` | |
-| `ca.cert`, `ca.key` | `PGATE_CA_CERT`, `PGATE_CA_KEY` | `../../dev/certs/user-ca.{crt,key}` | CA qui signe ; `pgated` refuse de démarrer sans elle. |
+Les sections `pgate.auth` (realm, audience, rôle d'administration), `pgate.api`
+(adresse du client, limites de débit) et `pgate.ca` sont décrites dans
+[`configuration.md`](configuration.md#pgateauth--jetons-keycloak).
 
 Une identité verrouillée reçoit `403 this identity is locked: <raison>` sur
 toutes les routes à jeton, celles d'administration comprises ; si la
@@ -192,7 +166,7 @@ Ce que la politique ouvre aux groupes du token, trié par nom de base :
 Une base sans rôle utilisable n'apparaît pas, et rien n'est dit des hôtes ou
 des ports des cibles. La liste vide est une réponse normale (`200`). `401` sans
 token valide, `403` si l'identité est verrouillée. La décision est celle du
-port PostgreSQL (voir [`proxy.md`](proxy.md#autorisation)), à ceci près que les
+port PostgreSQL (voir [`proxy.md`](policy.md#autorisation)), à ceci près que les
 groupes viennent ici du token, donc de Keycloak à l'instant, et là-bas du
 certificat.
 

@@ -139,12 +139,9 @@ synchronisation Keycloak ont `author = keycloak-sync`.
 
 ## Configuration (`pgate.store`)
 
-| Clé | Variable | Défaut | |
-|---|---|---|---|
-| `url` | `PGATE_STORE_URL` | base d'état du `docker-compose` | `postgres://…` ; vide = mémoire |
-| `resync_secs` | — | `3` | relecture périodique des verrous |
-| `max_staleness_secs` | — | `15` | âge au-delà duquel la copie n'est plus crue (échec fermé) |
-| `connect_timeout_secs` | — | `5` | délai de connexion au démarrage |
+`url` (`PGATE_STORE_URL`), `resync_secs`, `max_staleness_secs` et
+`connect_timeout_secs` : voir
+[`configuration.md`](configuration.md#pgatestore--base-détat).
 
 ## Limites connues
 

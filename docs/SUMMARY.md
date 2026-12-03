@@ -1,0 +1,36 @@
+# Sommaire
+
+[Introduction](introduction.md)
+
+# Utiliser pgate
+
+- [Guide utilisateur](user-guide.md)
+- [CLI `pgate`](cli.md)
+- [Compatibilité des clients](compatibility.md)
+
+# Déployer et exploiter
+
+- [Démarrage rapide en local](quickstart.md)
+- [Déploiement](deployment.md)
+  - [Rotation de la CA utilisateurs](ca-rotation.md)
+- [Configuration de référence](configuration.md)
+- [Keycloak](keycloak.md)
+- [Suivi de Keycloak](keycloak-sync.md)
+- [Politique d'accès](policy.md)
+- [Authentification vers la base par certificat](upstream-cert-auth.md)
+- [Audit et observabilité](audit.md)
+- [Révocation](revocation.md)
+- [Limites de débit](rate-limits.md)
+- [Runbook](runbook.md)
+
+# Référence
+
+- [API de contrôle](api.md)
+- [Port PostgreSQL](proxy.md)
+- [Certificats et CA](certificates.md)
+
+# Projet
+
+- [Architecture](architecture.md)
+- [Modèle de sécurité](security.md)
+- [ADR 0001 — Socle r2e](adr/0001-socle-r2e.md)

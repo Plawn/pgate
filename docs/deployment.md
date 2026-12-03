@@ -2,7 +2,7 @@
 
 Ce guide part de l'image publiée et arrive à plusieurs instances derrière un
 répartiteur. Un exemple complet pour Docker Swarm et Traefik est dans
-[`deploy/swarm/`](../deploy/swarm/stack.yml) ; ce qui casse en production et
+[`deploy/swarm/`](https://github.com/Plawn/pgate/blob/master/deploy/swarm/stack.yml) ; ce qui casse en production et
 comment s'en sortir est dans [`runbook.md`](runbook.md).
 
 ## Ce qu'il faut autour
@@ -20,7 +20,7 @@ tables au démarrage ; un rôle propriétaire d'une base vide suffit.
 ## L'image
 
 `ghcr.io/plawn/pgated`, construite par la CI à partir du
-[`Dockerfile`](../Dockerfile) :
+[`Dockerfile`](https://github.com/Plawn/pgate/blob/master/Dockerfile) :
 
 | Tag | Contenu |
 |---|---|
@@ -46,11 +46,11 @@ La CLI `pgate` n'est pas dans l'image : voir [`user-guide.md`](user-guide.md).
 Trois couches, de la plus générale à la plus précise :
 
 1. `/etc/pgate/application.yaml`, dans l'image
-   ([`deploy/application.yaml`](../deploy/application.yaml)) : les valeurs de
+   ([`deploy/application.yaml`](https://github.com/Plawn/pgate/blob/master/deploy/application.yaml)) : les valeurs de
    production communes à tous les sites.
 2. `/etc/pgate/application-site.yaml`, **à monter** : les bases cibles et la
    politique, posées par-dessus le premier clé par clé
-   ([exemple](../deploy/swarm/application-site.yaml)). N'importe quelle clé
+   ([exemple](https://github.com/Plawn/pgate/blob/master/deploy/swarm/application-site.yaml)). N'importe quelle clé
    de `pgate.*` peut y être redéfinie.
 3. Les variables d'environnement ci-dessous.
 
@@ -58,44 +58,23 @@ Dans les deux fichiers, `${VAR}` lit une variable, `${VAR:défaut}` avec une
 valeur de repli, et `${file:/chemin}` le contenu d'un fichier (un secret).
 Une variable sans défaut qui manque arrête le démarrage en la nommant.
 
-| Variable | Défaut | |
-|---|---|---|
-| `PGATE_AUTH_ISSUER` | — (obligatoire) | `https://<keycloak>/realms/<realm>` |
-| `PGATE_STORE_URL` | — (obligatoire) | `postgres://…` de la base d'état ; ou `pgate.store.url: ${file:…}` dans le fichier du site |
-| `PGATE_PG_TLS_CERT`, `PGATE_PG_TLS_KEY` | `/run/secrets/pgate_pg_tls_{cert,key}` | certificat serveur du port PostgreSQL |
-| `PGATE_PG_TLS_CA` | vide | CA de ce certificat, si les postes ne la connaissent pas déjà |
-| `PGATE_PG_PUBLIC_HOST` | hôte de l'API | nom par lequel les clients atteignent le port PostgreSQL |
-| `PGATE_PG_PROXY_PROTOCOL` | `false` | voir [Répartiteur](#répartiteur) |
-| `PGATE_PG_DRAIN_TIMEOUT_SECS` | `30` | voir [Arrêt et mise à jour](#arrêt-et-mise-à-jour) |
-| `PGATE_CA_CERT`, `PGATE_CA_KEY` | `/run/secrets/pgate_user_ca_{cert,key}` | CA des certificats utilisateurs |
-| `PGATE_DATABASE_CA_CERT`, `PGATE_DATABASE_CA_KEY` | aucune | CA des certificats que `pgated` présente aux bases en `auth: cert` ([`upstream-cert-auth.md`](upstream-cert-auth.md)) |
-| `PGATE_KEYCLOAK_SYNC_SECRET` | vide | secret du client `pgate-sync` ; vide = Keycloak n'est pas suivi ([`keycloak-sync.md`](keycloak-sync.md)) |
-| `PGATE_KEYCLOAK_ADMIN_URL` | dérivée de l'issuer | |
-| `PGATE_POLICY_FILE` | vide | règles relues sur `SIGHUP` ([`proxy.md`](proxy.md#rechargement-à-chaud)) |
-| `PGATE_API_TRUST_FORWARDED_FOR` | `false` | `true` si l'API n'est joignable **que** par un reverse proxy qui écrase `X-Forwarded-For` |
-| `PGATE_LOG_FORMAT` | `json` | |
-| `R2E_SERVER_PORT` | `8080` | port de l'API |
-
-Le détail de chaque section : [`proxy.md`](proxy.md) (listener, bases,
-politique), [`api.md`](api.md), [`certificates.md`](certificates.md),
-[`revocation.md`](revocation.md), [`keycloak-sync.md`](keycloak-sync.md).
+Les variables et leurs défauts, et le détail de chaque clé, sont dans
+[`configuration.md`](configuration.md#variables-denvironnement). Deux
+variables n'ont pas de défaut dans l'image et doivent être fournies :
+`PGATE_AUTH_ISSUER` (`https://<keycloak>/realms/<realm>`) et
+`PGATE_STORE_URL` (ou `pgate.store.url: ${file:…}` dans le fichier du site).
 
 ## Secrets
 
-| Secret | Qui d'autre le connaît | Si il fuit |
-|---|---|---|
-| Clé de la CA utilisateurs | personne | n'importe qui se fabrique une identité : [rotation d'urgence](runbook.md#la-clé-de-la-ca-a-fui) |
-| Mots de passe des rôles partagés | la base cible | accès direct à la base, sans pgate, pour qui peut la joindre |
-| URL de la base d'état | la base d'état | lever des verrous, fermer des sessions |
-| Secret du client `pgate-sync` | Keycloak | lecture des utilisateurs du realm |
-| Clé du certificat serveur | la PKI | se faire passer pour le port PostgreSQL |
+Ce que protège chaque secret et ce que vaut sa fuite :
+[`security.md`](security.md#les-secrets).
 
 Aucun ne passe par une variable d'environnement dans l'exemple : ce sont des
 fichiers (`/run/secrets/…`), montés en lecture pour l'uid 65532 seulement, que
 la configuration lit par chemin ou par `${file:…}`. Les mots de passe des
 rôles partagés ne sortent jamais de `pgated` : les utilisateurs ne les voient
 pas, et la base cible ne devrait accepter ces rôles que depuis les instances
-([`proxy.md`](proxy.md#côté-base-cible)).
+([`proxy.md`](policy.md#côté-base-cible)).
 
 Créer la CA des certificats utilisateurs, une fois, sur un poste de confiance :
 
@@ -207,66 +186,14 @@ transition un bundle contenant l'ancienne et la nouvelle.
 
 ## Rotation de la CA utilisateurs
 
-Sur une seule instance, deux étapes suffisent
-([`certificates.md`](certificates.md#rotation-de-la-ca)). Avec plusieurs
-instances mises à jour l'une après l'autre, il y a un moment où l'une signe
-déjà avec la nouvelle CA quand l'autre ne la connaît pas encore : les
-certificats tout neufs seraient refusés une fois sur deux. D'où **trois
-phases**, chacune étant une mise à jour progressive ordinaire :
-
-| Phase | `ca.cert` / `ca.key` | `ca.trusted` | Effet |
-|---|---|---|---|
-| 0 — avant | ancienne | — | |
-| 1 — faire connaître | ancienne | nouvelle | toutes les instances acceptent déjà la nouvelle CA, aucune ne signe avec |
-| 2 — basculer | nouvelle | ancienne | les nouveaux certificats viennent de la nouvelle CA ; ceux de l'ancienne restent acceptés |
-| 3 — retirer | nouvelle | — | au plus tôt une durée de certificat (`cert_ttl_secs`, 8 h) après la fin de la phase 2 |
-
-Ne passer à la phase suivante qu'une fois **toutes** les instances sur la
-précédente.
-
-```sh
-# Nouvelle CA, sur un poste de confiance.
-docker run --rm -u "$(id -u)" -v "$PWD:/out" ghcr.io/plawn/pgated:0.1 \
-    ca init --cert /out/user-ca-2.crt --key /out/user-ca-2.key
-docker secret create pgate_user_ca_cert_2 user-ca-2.crt
-docker secret create pgate_user_ca_key_2 user-ca-2.key
-shred -u user-ca-2.key
-```
-
-Un secret Swarm ne se modifie pas : chaque phase change les secrets attachés
-au service et le fichier du site.
-
-```yaml
-# Phase 1 — application-site.yaml
-pgate:
-  ca:
-    trusted: [/run/secrets/pgate_user_ca_cert_2]
-
-# Phase 2
-pgate:
-  ca:
-    cert: /run/secrets/pgate_user_ca_cert_2
-    key: /run/secrets/pgate_user_ca_key_2
-    trusted: [/run/secrets/pgate_user_ca_cert]
-
-# Phase 3
-pgate:
-  ca:
-    cert: /run/secrets/pgate_user_ca_cert_2
-    key: /run/secrets/pgate_user_ca_key_2
-```
-
-Après la phase 3, supprimer les secrets de l'ancienne CA
-(`docker secret rm pgate_user_ca_cert pgate_user_ca_key`). Les utilisateurs
-ne voient rien : leur certificat en cours reste accepté jusqu'à son
-expiration, le suivant vient de la nouvelle CA.
-
-Si la clé a fui, ne pas suivre ces phases : voir le
+Avec plusieurs instances, la rotation se fait en trois phases, chacune étant
+une mise à jour progressive ordinaire : voir
+[`ca-rotation.md`](ca-rotation.md). Si la clé a fui, suivre le
 [runbook](runbook.md#la-clé-de-la-ca-a-fui).
 
 ## Docker Swarm
 
-[`deploy/swarm/stack.yml`](../deploy/swarm/stack.yml) assemble ce qui
+[`deploy/swarm/stack.yml`](https://github.com/Plawn/pgate/blob/master/deploy/swarm/stack.yml) assemble ce qui
 précède : deux instances, Traefik devant les deux ports, secrets, délai de
 grâce, mise à jour une à une.
 

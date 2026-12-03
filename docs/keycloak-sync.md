@@ -114,16 +114,9 @@ Le realm de développement contient ce client (secret `pgate-sync-dev-secret`).
 
 ### `pgated` (`pgate.keycloak_sync`)
 
-| Clé | Variable | Défaut | |
-|---|---|---|---|
-| `client_id` | — | `pgate-sync` | |
-| `client_secret` | `PGATE_KEYCLOAK_SYNC_SECRET` | secret du realm de dev | vide = Keycloak n'est pas suivi (signalé au démarrage) |
-| `interval_secs` | — | `30` | période des cycles : borne le délai de prise en compte |
-| `timeout_secs` | — | `5` | budget d'une requête |
-| `admin_url` | `PGATE_KEYCLOAK_ADMIN_URL` | dérivée de l'issuer | `https://<keycloak>/admin/realms/<realm>`, quand `pgated` joint Keycloak par une autre adresse que l'issuer public ; le token est alors demandé sur ce même hôte |
-
-L'URL doit être en `https` : le secret du client y circule (`http` n'est
-accepté qu'avec `pgate.auth.allow_insecure_jwks_url`, pour le développement).
+`client_id`, `client_secret` (`PGATE_KEYCLOAK_SYNC_SECRET` ; vide = Keycloak
+n'est pas suivi), `interval_secs`, `timeout_secs` et `admin_url` : voir
+[`configuration.md`](configuration.md#pgatekeycloak_sync--suivi-de-keycloak).
 
 ## Audit
 

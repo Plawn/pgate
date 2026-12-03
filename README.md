@@ -5,7 +5,7 @@ manière de Teleport. L'utilisateur se connecte avec `pgate login`, reçoit un
 certificat valable quelques heures, puis atteint ses bases à travers `pgated`,
 qui applique une politique *groupes Keycloak → (base, rôle PostgreSQL)*.
 
-> État : socle et realm Keycloak de dev (voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (voir [`docs/cli.md`](docs/cli.md)). Port PostgreSQL en mTLS avec identité tirée du certificat puis relais vers la base cible sous le rôle accordé (voir [`docs/proxy.md`](docs/proxy.md)). Politique *groupes → (base, rôle)* rechargeable sur SIGHUP, `GET /api/v1/databases` et `pgate db ls`. `pgate db connect` (psql), `pgate db env` (variables `PG*`) et `pgate db proxy` (tunnel local pour DBeaver, DataGrip, applications). Révocation : verrou d'identité, coupure des sessions ouvertes sur toutes les instances, `pgate admin lock / unlock / locks / sessions` (voir [`docs/revocation.md`](docs/revocation.md)). Suivi de Keycloak : compte désactivé verrouillé, groupe quitté retiré, sans attendre l'expiration du certificat (voir [`docs/keycloak-sync.md`](docs/keycloak-sync.md)). Plusieurs instances derrière un répartiteur : arrêt sans coupure sèche, annulation depuis n'importe quelle instance, PROXY protocol ; image `pgated`, binaires `pgate` et exemple Docker Swarm (voir [`docs/deployment.md`](docs/deployment.md)). Piste d'audit conservée et consultable (`pgate admin audit`), journal des requêtes par base, métriques Prometheus, `/healthz` et `/readyz` (voir [`docs/audit.md`](docs/audit.md)).
+> État : socle et realm Keycloak de dev (voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (voir [`docs/cli.md`](docs/cli.md)). Port PostgreSQL en mTLS avec identité tirée du certificat puis relais vers la base cible sous le rôle accordé (voir [`docs/proxy.md`](docs/proxy.md)). Politique *groupes → (base, rôle)* rechargeable sur SIGHUP (voir [`docs/policy.md`](docs/policy.md)), `GET /api/v1/databases` et `pgate db ls`. `pgate db connect` (psql), `pgate db env` (variables `PG*`) et `pgate db proxy` (tunnel local pour DBeaver, DataGrip, applications). Révocation : verrou d'identité, coupure des sessions ouvertes sur toutes les instances, `pgate admin lock / unlock / locks / sessions` (voir [`docs/revocation.md`](docs/revocation.md)). Suivi de Keycloak : compte désactivé verrouillé, groupe quitté retiré, sans attendre l'expiration du certificat (voir [`docs/keycloak-sync.md`](docs/keycloak-sync.md)). Plusieurs instances derrière un répartiteur : arrêt sans coupure sèche, annulation depuis n'importe quelle instance, PROXY protocol ; image `pgated`, binaires `pgate` et exemple Docker Swarm (voir [`docs/deployment.md`](docs/deployment.md)). Piste d'audit conservée et consultable (`pgate admin audit`), journal des requêtes par base, métriques Prometheus, `/healthz` et `/readyz` (voir [`docs/audit.md`](docs/audit.md)).
 
 ## Organisation
 
@@ -24,7 +24,11 @@ Les choix d'architecture sont dans [`docs/adr/`](docs/adr/0001-socle-r2e.md).
 | déployer `pgated` (image, répartiteur, plusieurs instances, rotation de la CA) | [`docs/deployment.md`](docs/deployment.md) |
 | réagir à une panne ou à un incident de sécurité | [`docs/runbook.md`](docs/runbook.md) |
 | savoir quels clients PostgreSQL sont vérifiés | [`docs/compatibility.md`](docs/compatibility.md) |
+| essayer pgate sur son poste | [`docs/quickstart.md`](docs/quickstart.md) |
+| écrire la politique *groupes → (base, rôle)* | [`docs/policy.md`](docs/policy.md) |
+| régler `pgated` (toutes les clés, toutes les variables) | [`docs/configuration.md`](docs/configuration.md) |
 | ne plus stocker de mot de passe de base (certificat par session) | [`docs/upstream-cert-auth.md`](docs/upstream-cert-auth.md) |
+| comprendre l'architecture et le modèle de sécurité | [`docs/architecture.md`](docs/architecture.md), [`docs/security.md`](docs/security.md) |
 
 ## Lancer en local
 
@@ -62,24 +66,24 @@ cargo run -p pgate-cli -- db proxy demo --port 5433      # tunnel local, sans TL
 ### Configuration
 
 `crates/pgate-proxy/application.yaml` porte les valeurs de développement. Les
-valeurs sensibles ou propres à un environnement se surchargent par variable :
+valeurs sensibles ou propres à un environnement se surchargent par variable
+(`PGATE_*`) : chaque clé et chaque variable est décrite dans
+[`docs/configuration.md`](docs/configuration.md).
 
-| Variable | Défaut | |
-|---|---|---|
-| `PGATE_PG_LISTEN` | `0.0.0.0:6432` | adresse du port PostgreSQL |
-| `PGATE_PG_TLS_CERT`, `PGATE_PG_TLS_KEY` | `../../dev/certs/pgated.{crt,key}` | certificat serveur du port PostgreSQL |
-| `PGATE_PG_TLS_CA` | `../../dev/certs/pgated.crt` | CA de ce certificat, distribuée aux clients (`GET /api/v1/proxy`) ; vide = CA publique |
-| `PGATE_PG_PUBLIC_HOST` | — | hôte du port PostgreSQL vu des clients, s'il diffère de celui de l'API |
-| `R2E_SERVER_PORT` | `8080` | port de l'API de contrôle |
-| `PGATE_STORE_URL` | base d'état locale | URL de la base d'état (verrous, sessions) ; vide = en mémoire, une seule instance ([`docs/revocation.md`](docs/revocation.md)) |
-| `PGATE_POLICY_FILE` | aucun | fichier de règles relu sur `SIGHUP` ([`docs/proxy.md`](docs/proxy.md#autorisation)) |
-| `PGATE_DEMO_HOST`, `PGATE_DEMO_TLS_CA` | `localhost`, `../../dev/certs/target-ca.crt` | base cible de démo |
-| `PGATE_DEMO_RO_PASSWORD`, `PGATE_DEMO_RW_PASSWORD` | `demo_ro`, `demo_rw` | mots de passe des rôles partagés |
-| `PGATE_CA_CERT`, `PGATE_CA_KEY` | `../../dev/certs/user-ca.{crt,key}` | CA des certificats utilisateurs |
-| `PGATE_DATABASE_CA_CERT`, `PGATE_DATABASE_CA_KEY` | aucune | CA des certificats que `pgated` présente aux bases en `auth: cert` ([`docs/upstream-cert-auth.md`](docs/upstream-cert-auth.md)) |
-| `PGATE_AUTH_ISSUER`, `PGATE_AUTH_JWKS_URL` | realm `pgate` local | realm Keycloak et son JWKS ([`docs/api.md`](docs/api.md)) |
-| `PGATE_KEYCLOAK_SYNC_SECRET`, `PGATE_KEYCLOAK_ADMIN_URL` | secret du realm local, dérivée de l'issuer | client `pgate-sync` qui suit Keycloak ; secret vide = pas de suivi ([`docs/keycloak-sync.md`](docs/keycloak-sync.md)) |
-| `PGATE_LOG_FORMAT` | `pretty` | `json` en production |
+## Documentation
+
+`docs/` est un livre [mdbook](https://rust-lang.github.io/mdBook/), dont le
+sommaire est [`docs/SUMMARY.md`](docs/SUMMARY.md). Les pages se lisent aussi
+telles quelles sur GitHub.
+
+```sh
+cargo install mdbook      # une fois
+mdbook serve --open       # http://localhost:3000, rechargé à chaque modification
+mdbook build              # HTML dans target/book
+```
+
+Une page nouvelle doit être ajoutée à `docs/SUMMARY.md`, sans quoi elle n'est
+pas dans le livre.
 
 ## Image et versions
 

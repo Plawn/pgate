@@ -1,0 +1,112 @@
+# Modèle de sécurité
+
+Ce que pgate protège, avec quels secrets, ce qu'obtient un attaquant qui en
+tient un, et ce que pgate ne fait pas. Les gestes à faire en cas d'incident
+sont dans le [runbook](runbook.md#incident-de-sécurité).
+
+## Le principe
+
+- L'identité vient de Keycloak. `pgated` ne connaît aucun mot de passe
+  d'utilisateur.
+- Elle est portée par un certificat client court (8 h par défaut), signé par
+  une CA interne à partir d'un jeton validé. La clé privée est générée sur le
+  poste et ne le quitte pas : seul un CSR transite
+  ([`certificates.md`](certificates.md#ce-que-la-ca-garantit)).
+- Sur le port PostgreSQL, l'identité est celle du certificat, jamais celle du
+  message de démarrage ([`proxy.md`](proxy.md#déroulé-dune-connexion)).
+- Refus par défaut : sans règle qui nomme un groupe de l'utilisateur, la base
+  et le rôle, la connexion est refusée ([`policy.md`](policy.md)).
+- Les mots de passe des rôles partagés ne sortent pas de `pgated` : les
+  utilisateurs ne les voient pas.
+- Quand `pgated` ne peut plus savoir si une identité est verrouillée, il
+  refuse ([`revocation.md`](revocation.md#si-la-base-détat-tombe)).
+
+## Les secrets
+
+| Secret | Qui d'autre le connaît | Ce qu'il protège | Si il fuit |
+|---|---|---|---|
+| Clé de la CA utilisateurs | personne | l'identité de tous les utilisateurs | n'importe qui se fabrique une identité : [rotation d'urgence](runbook.md#la-clé-de-la-ca-a-fui) |
+| Clé de la CA bases (`auth: cert`) | personne | l'accès de `pgated` aux bases en `cert` | un certificat au nom de n'importe quel rôle, pour qui peut joindre la base ([`upstream-cert-auth.md`](upstream-cert-auth.md)) |
+| Mots de passe des rôles partagés (`auth: scram`) | la base cible | l'accès de `pgated` aux bases en `scram` | accès direct à la base, sans pgate, pour qui peut la joindre |
+| URL de la base d'état | la base d'état | verrous, sessions, piste d'audit | lever des verrous, fermer des sessions |
+| Secret du client `pgate-sync` | Keycloak | le compte de service qui suit Keycloak | lecture des utilisateurs du realm |
+| Clé du certificat serveur | la PKI | l'authenticité du port PostgreSQL | se faire passer pour le port PostgreSQL |
+
+Comment les monter : [`deployment.md`](deployment.md#secrets). La CA
+utilisateurs et la CA bases ne sont jamais la même : `pgated` refuse de
+démarrer sinon ([pourquoi](upstream-cert-auth.md#deux-ca-jamais-la-même)).
+
+## Sur le poste de l'utilisateur
+
+`~/.pgate` contient la clé privée, le certificat et, sans trousseau système,
+le refresh token Keycloak ([`cli.md`](cli.md#ce-qui-est-stocké)). Le jeton
+d'accès n'est jamais écrit sur disque.
+
+Qui a le poste a les accès de la personne jusqu'à l'expiration du certificat.
+La réponse est de verrouiller l'identité et de désactiver le compte dans
+Keycloak ([runbook](runbook.md#un-poste-ou-un-compte-est-compromis)).
+
+## Ce qu'un attaquant obtient
+
+| Il tient | Il peut | Borne |
+|---|---|---|
+| Un certificat utilisateur et sa clé | ouvrir les bases de cette identité | expiration du certificat ; verrou d'identité (quelques secondes) |
+| Un jeton d'accès Keycloak | demander des certificats pour cette identité, lister ses bases | durée du jeton ; verrou d'identité ; limite de débit par identité |
+| Le jeton d'un administrateur | poser et lever des verrous, fermer des sessions, lire la piste d'audit — aucune base | durée du jeton ; être admin de pgate n'ouvre aucune base |
+| Un accès réseau au port PostgreSQL, sans certificat | rien : refus `28000` avant toute autre étape | limites de sessions et de poignées de main |
+| Un accès réseau au port PostgreSQL, PROXY protocol activé | choisir l'adresse qui figurera dans l'audit — pas son identité | le port ne doit être joignable que par le répartiteur |
+| Un accès réseau direct à l'API, `trust_forwarded_for` activé | falsifier son adresse (`X-Forwarded-For`) dans l'audit et les limites par adresse | l'API ne doit être joignable que par le reverse proxy |
+| Un accès réseau à l'API, sans jeton | lire les routes publiques : où se connecter, quelles CA accepter, version | aucune ne révèle une base, un rôle ou une identité |
+| Une clé d'annulation devinée | annuler une requête d'une autre session | clé aléatoire, propre au proxy ; toute autre clé est ignorée |
+| Un accès réseau direct à une base cible | rien sans mot de passe de rôle ou certificat de la CA bases | `pg_hba.conf` : n'accepter ces rôles que depuis `pgated` ([`policy.md`](policy.md#côté-base-cible)) |
+
+Une base inconnue, un rôle inconnu et un refus de la politique donnent la
+même réponse : on n'apprend pas quelles bases existent.
+
+## Délais de coupure
+
+| Événement | Effet | Délai |
+|---|---|---|
+| `pgate admin lock` | plus de certificat, plus de connexion, sessions fermées | moins de 5 s sur toutes les instances ([`revocation.md`](revocation.md#fonctionnement)) |
+| Compte désactivé ou groupe retiré dans Keycloak | verrou ou retrait du groupe | `interval_secs` (30 s) plus quelques secondes ([`keycloak-sync.md`](keycloak-sync.md)) |
+| Rien de tout cela | le certificat expire | `cert_ttl_secs` (8 h) |
+| Base d'état injoignable | nouvelles connexions et certificats refusés | après `max_staleness_secs` (15 s) |
+
+Une session ne survit pas à son certificat : elle est fermée à l'échéance.
+
+## Ce que pgate ne fait pas
+
+- **Il ne limite pas ce qu'un rôle fait dans la base.** Les droits se règlent
+  dans PostgreSQL ; pgate choisit seulement sous quel rôle on entre.
+- **Il n'isole pas les utilisateurs côté base.** Les rôles sont partagés : la
+  base voit le rôle, pas la personne. L'identité est dans la piste d'audit de
+  `pgated`.
+- **Il ne révoque pas un certificat précis.** Pas de révocation par numéro de
+  série : le verrou porte sur l'identité entière.
+- **Il ne ferme pas les sessions sur un changement de politique.** La
+  politique n'est consultée qu'à la connexion.
+- **Il ne suit pas Keycloak sans le client `pgate-sync`.** Secret vide : un
+  compte désactivé garde ses accès jusqu'à l'expiration de son certificat.
+- **Il ne protège pas une base joignable sans lui.** Le mot de passe partagé
+  suffit alors à le contourner : c'est `pg_hba.conf` et le réseau qui
+  l'empêchent.
+- **Il n'authentifie ni `/metrics` ni `/health`.** Ces routes restent sur le
+  réseau interne ; seul `/api/` est publié
+  ([`deployment.md`](deployment.md#répartiteur)).
+- **Il ne chiffre pas l'API.** Elle est servie en HTTP : TLS se termine sur
+  le reverse proxy placé devant.
+- **Il ne journalise pas les requêtes par défaut.** Activé par base, le
+  journal contient le texte SQL, littéraux compris, mais jamais les valeurs
+  des paramètres liés ni les résultats
+  ([`audit.md`](audit.md#journal-des-requêtes)).
+- **Il ne vérifie pas l'adresse annoncée par un répartiteur.** L'en-tête
+  PROXY protocol et `X-Forwarded-For` sont crus tels quels quand ils sont
+  activés.
+- **Il ne verrouille pas le compte dans Keycloak.** Le verrou pgate ne
+  protège que pgate.
+
+Les limites de chaque fonction sont listées dans sa page :
+[`proxy.md`](proxy.md#limites-connues),
+[`revocation.md`](revocation.md#limites-connues),
+[`keycloak-sync.md`](keycloak-sync.md#limites-connues),
+[`upstream-cert-auth.md`](upstream-cert-auth.md#limites).

@@ -101,11 +101,8 @@ pgate:
         app_write: {}
 ```
 
-| Clé | Défaut | Rôle |
-|---|---|---|
-| `pgate.database_ca.cert`, `.key` | — | CA bases (PEM). Obligatoires dès qu'une base est en `auth: cert`. |
-| `pgate.database_ca.cert_ttl_secs` | 300 | Validité du certificat d'une session. |
-| `pgate.databases.<nom>.auth` | `scram` | `scram` (mot de passe par rôle) ou `cert`. |
+Les défauts de ces clés sont dans
+[`configuration.md`](configuration.md#pgatedatabase_ca--ca-bases).
 
 Le choix se fait base par base : certaines peuvent rester en SCRAM. Une base
 est entièrement dans un mode ou dans l'autre. `pgated` refuse de démarrer si

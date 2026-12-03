@@ -5,7 +5,7 @@ configuration dont `pgated` et la CLI dépendent, ce que contiennent les tokens,
 et comment la reproduire sur un Keycloak de production.
 
 La référence exécutable est le realm de développement
-[`dev/keycloak/pgate-realm.json`](../dev/keycloak/pgate-realm.json), importé
+[`dev/keycloak/pgate-realm.json`](https://github.com/Plawn/pgate/blob/master/dev/keycloak/pgate-realm.json), importé
 automatiquement par `docker compose up` (Keycloak 26.4).
 
 ## Vue d'ensemble

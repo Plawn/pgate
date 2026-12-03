@@ -24,17 +24,9 @@ pgated ca init --cert /etc/pgate/user-ca.crt --key /run/secrets/pgate-user-ca.ke
 Qui détient la clé peut fabriquer l'identité de n'importe qui : elle se monte
 comme un secret, et seul `pgated` la lit.
 
-Configuration (`application.yaml`, section `pgate.ca`) :
-
-| Clé             | Rôle                                                                 |
-|-----------------|----------------------------------------------------------------------|
-| `cert`          | Chemin du certificat de la CA qui signe.                             |
-| `key`           | Chemin de sa clé privée (fichier ou secret monté).                   |
-| `trusted`       | Chemins d'autres certificats de CA encore acceptés en vérification.  |
-| `cert_ttl_secs` | Durée de vie d'un certificat utilisateur (28800 = 8 h par défaut).   |
-
-`cert` et `key` se surchargent par `PGATE_CA_CERT` / `PGATE_CA_KEY`. L'émission
-elle-même passe par l'API de contrôle : voir [`api.md`](api.md).
+La CA se déclare dans la section `pgate.ca`
+([`configuration.md`](configuration.md#pgateca--ca-des-certificats-utilisateurs)).
+L'émission elle-même passe par l'API de contrôle : voir [`api.md`](api.md).
 
 ## Format d'un certificat utilisateur
 
@@ -98,7 +90,7 @@ série.
 ## Rotation de la CA
 
 Avec une seule instance (plusieurs instances mises à jour l'une après
-l'autre : trois phases, voir [`deployment.md`](deployment.md#rotation-de-la-ca-utilisateurs)) :
+l'autre : trois phases, voir [`ca-rotation.md`](ca-rotation.md)) :
 
 1. Créer la nouvelle CA avec `pgated ca init` vers de nouveaux fichiers.
 2. Pointer `cert` / `key` vers la nouvelle CA et lister l'ancien certificat

@@ -1,0 +1,12 @@
+[book]
+title = "pgate"
+description = "Proxy d'accès PostgreSQL avec SSO Keycloak et certificats clients courts"
+language = "fr"
+src = "docs"
+
+[build]
+build-dir = "target/book"
+create-missing = false
+
+[output.html]
+git-repository-url = "https://github.com/Plawn/pgate"

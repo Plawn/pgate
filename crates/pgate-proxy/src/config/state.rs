@@ -58,7 +58,7 @@ impl std::fmt::Debug for StoreSettings {
 }
 
 /// Following Keycloak between two logins: disabled or deleted users, groups
-/// taken away (see `keycloak_sync`).
+/// taken away (see `directory_sync`).
 #[derive(Deserialize, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct KeycloakSyncSettings {

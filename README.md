@@ -105,7 +105,7 @@ cargo test --workspace
 ```
 
 `cargo test` n'a pas besoin de la stack Docker ; seuls
-`cargo test -p pgate-proxy -- --ignored` (tests `keycloak`, `keycloak_sync`,
+`cargo test -p pgate-proxy -- --ignored` (tests `keycloak`, `directory_sync`,
 `postgres`, `store`) s'appuie dessus, et demande aussi `psql`. La CI
 (`.github/workflows/ci.yml`, sous Linux et macOS) rejoue ces trois commandes
 et construit les deux binaires en release, la CLI sous Windows et l'image

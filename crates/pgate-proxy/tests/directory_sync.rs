@@ -5,13 +5,13 @@
 //! Ignored by default, since it needs the docker-compose stack:
 //!
 //! ```sh
-//! cargo test -p pgate-proxy --test keycloak_sync -- --ignored
+//! cargo test -p pgate-proxy --test directory_sync -- --ignored
 //! ```
 
 use std::time::Duration;
 
 use pgate_common::{DatabaseName, GroupName, Identity, RoleName, Sub, Username};
-use pgate_proxy::keycloak_sync::{AUTHOR, Directory, KeycloakDirectory, KeycloakSync, UserState};
+use pgate_proxy::directory_sync::{AUTHOR, Directory, KeycloakDirectory, KeycloakSync, UserState};
 use pgate_proxy::locks::{LockState, Locks, unix_now};
 use pgate_proxy::sessions::{CloseReason, NewSession, Sessions};
 use reqwest::{Client, Method, StatusCode};

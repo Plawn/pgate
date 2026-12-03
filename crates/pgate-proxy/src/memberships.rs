@@ -6,7 +6,7 @@
 //!
 //! - the *holders*: every identity with an unexpired certificate, and the
 //!   groups those certificates may name. This is what
-//!   [`crate::keycloak_sync`] compares with Keycloak;
+//!   [`crate::directory_sync`] compares with Keycloak;
 //! - the *withdrawals*: the groups an identity was taken out of. A
 //!   certificate issued before a withdrawal is not believed when it names one
 //!   of its groups; one issued after is, since Keycloak said so again.

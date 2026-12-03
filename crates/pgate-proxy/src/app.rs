@@ -12,7 +12,7 @@ pub mod ca;
 pub mod config;
 pub mod controllers;
 pub mod env;
-pub mod keycloak_sync;
+pub mod directory_sync;
 pub mod locks;
 pub mod memberships;
 pub mod metrics;
@@ -82,7 +82,7 @@ impl App for PgatedApp {
             // run on their own pool, owned by `PgListener`.
             .plugin(Executor)
             .plugin(PgListener)
-            .plugin(keycloak_sync::KeycloakSyncPlugin)
+            .plugin(directory_sync::KeycloakSyncPlugin)
             .try_build_state()
             .await?
             .with_layer_fn(move |routes| {

@@ -9,6 +9,9 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+mod upstream_auth;
+pub use upstream_auth::{DatabaseCaSettings, UpstreamAuthMethod};
+
 use r2e::prelude::*;
 use serde::Deserialize;
 
@@ -25,6 +28,9 @@ pub struct PgateSettings {
     pub auth: AuthSettings,
     pub api: ApiSettings,
     pub ca: CaSettings,
+    /// The CA of the certificates `pgated` presents to the databases whose
+    /// `auth` is `cert`. Never the user CA.
+    pub database_ca: DatabaseCaSettings,
     /// Target databases, keyed by the name users type (`pgate db connect <name>`).
     pub databases: BTreeMap<String, DatabaseSettings>,
     pub policy: PolicySettings,
@@ -240,6 +246,9 @@ pub struct DatabaseSettings {
     pub tls: UpstreamTls,
     /// CA bundle (PEM) the target's certificate must chain to.
     pub tls_ca: Option<String>,
+    /// How `pgated` logs in to the target.
+    #[serde(default)]
+    pub auth: UpstreamAuthMethod,
     /// Postgres roles the proxy may log in as, with their credentials.
     #[serde(default)]
     pub roles: BTreeMap<String, RoleSettings>,
@@ -267,6 +276,7 @@ impl DatabaseSettings {
             dbname: None,
             tls: UpstreamTls::Disable,
             tls_ca: None,
+            auth: UpstreamAuthMethod::Scram,
             roles: BTreeMap::new(),
             connect_timeout_secs: default_connect_timeout_secs(),
             log_queries: false,

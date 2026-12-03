@@ -1,7 +1,8 @@
 //! The authentication exchange with a target, on `pgated`'s side.
 //!
-//! SCRAM-SHA-256 or nothing: a method that would put the password itself, or
-//! an MD5 of it, on the wire is refused.
+//! SCRAM-SHA-256, or nothing at all when the target has already recognised
+//! the certificate of the TLS handshake (`cert`): a method that would put the
+//! password itself, or an MD5 of it, on the wire is refused.
 
 use postgres_protocol::authentication::sasl::{ChannelBinding, SCRAM_SHA_256, ScramSha256};
 
@@ -83,11 +84,21 @@ impl<'a> Authentication<'a> {
         if !offered {
             return Err(refused("the target offers no SCRAM-SHA-256"));
         }
-        let UpstreamAuth::Password(password) = self.auth else {
-            return Err(UpstreamError::Auth(format!(
-                "the target asks for a password and role `{}` has none configured",
-                self.role
-            )));
+        let password = match self.auth {
+            UpstreamAuth::Password(password) => password,
+            UpstreamAuth::Certificate => {
+                return Err(UpstreamError::Auth(format!(
+                    "the target asks role `{}` for a password: its pg_hba.conf does not \
+                     answer this connection with `cert`",
+                    self.role
+                )));
+            }
+            UpstreamAuth::None => {
+                return Err(UpstreamError::Auth(format!(
+                    "the target asks for a password and role `{}` has none configured",
+                    self.role
+                )));
+            }
         };
         // No channel binding: the target's certificate has just been
         // verified, which is what binding protects.

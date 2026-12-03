@@ -10,12 +10,12 @@ use r2e::prelude::*;
 use r2e::rt::TcpStream;
 use r2e::rt::io::{AsyncReadExt, AsyncWriteExt};
 use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, ServerName};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
 use tokio_rustls::TlsConnector;
 
-use super::{Io, UpstreamError};
-use crate::config::{DatabaseSettings, PgateSettings, UpstreamTls};
+use super::{DatabaseCa, Io, UpstreamError};
+use crate::config::{DatabaseSettings, PgateSettings, UpstreamAuthMethod, UpstreamTls};
 use crate::pg::tls::ALPN_POSTGRESQL;
 
 const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
@@ -30,6 +30,9 @@ pub enum UpstreamAuth {
     None,
     /// A password, used for SCRAM-SHA-256 only: it never crosses the wire.
     Password(Arc<str>),
+    /// A certificate named after the role, presented in the TLS handshake:
+    /// the target answers `AuthenticationOk` without asking anything.
+    Certificate,
 }
 
 // Hand-written: a derived `Debug` would print the password.
@@ -38,12 +41,15 @@ impl fmt::Debug for UpstreamAuth {
         f.write_str(match self {
             Self::None => "None",
             Self::Password(_) => "Password(<redacted>)",
+            Self::Certificate => "Certificate",
         })
     }
 }
 
 struct TargetTls {
     connector: TlsConnector,
+    /// Kept to build the connector of a handshake with a client certificate.
+    roots: Arc<RootCertStore>,
     server_name: ServerName<'static>,
 }
 
@@ -56,6 +62,8 @@ pub struct Target {
     pub(super) dbname: String,
     tls: Option<TargetTls>,
     roles: BTreeMap<String, UpstreamAuth>,
+    /// Signs the certificate of each session when `auth` is `cert`.
+    database_ca: Option<Arc<DatabaseCa>>,
     connect_timeout: Duration,
     /// `Some(max)`: statements are written to the audit trail, cut at `max` bytes.
     query_log: Option<usize>,
@@ -81,6 +89,25 @@ impl Target {
         settings: &DatabaseSettings,
         tls_ca_pem: Option<&str>,
     ) -> Result<Self, String> {
+        Self::with_database_ca(name, settings, tls_ca_pem, None)
+    }
+
+    /// [`new`](Self::new) for a target that may use `auth: cert`.
+    pub fn with_database_ca(
+        name: &str,
+        settings: &DatabaseSettings,
+        tls_ca_pem: Option<&str>,
+        database_ca: Option<Arc<DatabaseCa>>,
+    ) -> Result<Self, String> {
+        let by_certificate = settings.auth == UpstreamAuthMethod::Cert;
+        if by_certificate && settings.tls != UpstreamTls::VerifyFull {
+            return Err("`auth: cert` needs `tls: verify-full`: the certificate is presented \
+                        in the TLS handshake"
+                .into());
+        }
+        if by_certificate && database_ca.is_none() {
+            return Err("`auth: cert` needs pgate.database_ca (cert and key)".into());
+        }
         let tls = match settings.tls {
             UpstreamTls::Disable => None,
             UpstreamTls::VerifyFull => {
@@ -96,17 +123,13 @@ impl Target {
                 if roots.is_empty() {
                     return Err("tls_ca: no certificate found".into());
                 }
-                let provider = Arc::new(rustls::crypto::ring::default_provider());
-                let mut config = ClientConfig::builder_with_provider(provider)
-                    .with_safe_default_protocol_versions()
-                    .map_err(|e| e.to_string())?
-                    .with_root_certificates(roots)
-                    .with_no_client_auth();
-                config.alpn_protocols = vec![ALPN_POSTGRESQL.to_vec()];
+                let roots = Arc::new(roots);
+                let config = client_config(roots.clone(), None).map_err(|e| e.to_string())?;
                 let server_name = ServerName::try_from(settings.host.clone())
                     .map_err(|e| format!("host `{}`: {e}", settings.host))?;
                 Some(TargetTls {
                     connector: TlsConnector::from(Arc::new(config)),
+                    roots,
                     server_name,
                 })
             }
@@ -115,15 +138,20 @@ impl Target {
             .roles
             .iter()
             .map(|(role, settings)| {
-                let auth = match settings.password.as_deref() {
-                    Some(password) if !password.is_empty() => {
-                        UpstreamAuth::Password(password.into())
+                let password = settings.password.as_deref().filter(|p| !p.is_empty());
+                let auth = match (by_certificate, password) {
+                    (true, Some(_)) => {
+                        return Err(format!(
+                            "roles.{role}: a password is set, and `auth: cert` uses none"
+                        ));
                     }
-                    _ => UpstreamAuth::None,
+                    (true, None) => UpstreamAuth::Certificate,
+                    (false, Some(password)) => UpstreamAuth::Password(password.into()),
+                    (false, None) => UpstreamAuth::None,
                 };
-                (role.clone(), auth)
+                Ok((role.clone(), auth))
             })
-            .collect();
+            .collect::<Result<_, String>>()?;
         Ok(Self {
             name: name.to_owned(),
             host: settings.host.clone(),
@@ -131,6 +159,7 @@ impl Target {
             dbname: settings.dbname.clone().unwrap_or_else(|| name.to_owned()),
             tls,
             roles,
+            database_ca: database_ca.filter(|_| by_certificate),
             connect_timeout: Duration::from_secs(settings.connect_timeout_secs),
             query_log: settings
                 .log_queries
@@ -159,7 +188,12 @@ impl Target {
     }
 
     /// TCP, then TLS when the target is configured for it.
-    pub(super) async fn open(&self) -> Result<Box<dyn Io>, UpstreamError> {
+    /// `certificate_for`: the role to present a certificate for, when the
+    /// target authenticates by certificate.
+    pub(super) async fn open(
+        &self,
+        certificate_for: Option<&str>,
+    ) -> Result<Box<dyn Io>, UpstreamError> {
         let mut tcp = TcpStream::connect((self.host.as_str(), self.port))
             .await
             .map_err(UpstreamError::Connect)?;
@@ -174,13 +208,38 @@ impl Target {
             b'N' => return Err(UpstreamError::Tls("the target does not accept TLS".into())),
             _ => return Err(UpstreamError::Protocol("unexpected answer to SSLRequest")),
         }
-        let stream = tls
-            .connector
+        let connector = match (certificate_for, &self.database_ca) {
+            (Some(role), Some(ca)) => {
+                let config = client_config(tls.roots.clone(), Some(ca.credentials(role)?))
+                    .map_err(|e| UpstreamError::Tls(e.to_string()))?;
+                TlsConnector::from(Arc::new(config))
+            }
+            _ => tls.connector.clone(),
+        };
+        let stream = connector
             .connect(tls.server_name.clone(), tcp)
             .await
             .map_err(|e| UpstreamError::Tls(e.to_string()))?;
         Ok(Box::new(stream))
     }
+}
+
+type ClientCertificate = (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>);
+
+fn client_config(
+    roots: Arc<RootCertStore>,
+    certificate: Option<ClientCertificate>,
+) -> Result<ClientConfig, rustls::Error> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let builder = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots);
+    let mut config = match certificate {
+        Some((chain, key)) => builder.with_client_auth_cert(chain, key)?,
+        None => builder.with_no_client_auth(),
+    };
+    config.alpn_protocols = vec![ALPN_POSTGRESQL.to_vec()];
+    Ok(config)
 }
 
 /// The targets of `pgate.databases`.
@@ -208,6 +267,7 @@ impl Targets {
 
 #[producer]
 pub async fn load_targets(settings: PgateSettings) -> Result<Targets, BootError> {
+    let database_ca = DatabaseCa::from_settings(&settings)?;
     let mut targets = Vec::new();
     for (name, database) in &settings.databases {
         let ca = match (&database.tls, &database.tls_ca) {
@@ -217,8 +277,9 @@ pub async fn load_targets(settings: PgateSettings) -> Result<Targets, BootError>
             ),
             _ => None,
         };
-        let target = Target::new(name, database, ca.as_deref())
-            .map_err(|e| format!("pgate.databases.{name}: {e}"))?;
+        let target =
+            Target::with_database_ca(name, database, ca.as_deref(), database_ca.clone())
+                .map_err(|e| format!("pgate.databases.{name}: {e}"))?;
         targets.push(target);
     }
     Ok(Targets::new(targets))

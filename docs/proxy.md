@@ -273,7 +273,8 @@ octets dans chaque sens ; durée).
 | `dbname` | le nom de l'entrée | Base sur la cible. |
 | `tls` | `verify-full` | `verify-full` ou `disable`. |
 | `tls_ca` | — | Bundle PEM des CA de la cible ; obligatoire en `verify-full`. |
-| `roles.<rôle>.password` | — | Mot de passe SCRAM du rôle partagé. |
+| `auth` | `scram` | `scram`, ou `cert` : certificat signé par `pgated` à chaque session, sans mot de passe ([`upstream-cert-auth.md`](upstream-cert-auth.md)). |
+| `roles.<rôle>.password` | — | Mot de passe SCRAM du rôle partagé (`auth: scram`). |
 | `connect_timeout_secs` | 10 | Budget pour joindre la cible et s'y authentifier. |
 
 ## Configuration (`pgate.listener`)

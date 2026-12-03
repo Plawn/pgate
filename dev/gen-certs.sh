@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Generates the development TLS material into dev/certs/ (git-ignored):
 # - the *target* PostgreSQL: a private CA and a server certificate;
-# - pgated: the self-signed server certificate of its PostgreSQL port.
+# - pgated: the self-signed server certificate of its PostgreSQL port;
+# - the *database CA*: signs the client certificates pgated presents to the
+#   target for the roles that log in by `cert` (never the user CA).
 # Idempotent: existing files are kept unless --force is given.
 set -euo pipefail
 
@@ -19,6 +21,16 @@ if [[ ! -f "$dir/pgated.crt" ]]; then
     -addext "extendedKeyUsage=serverAuth" 2>/dev/null
   chmod 600 "$dir/pgated.key"
   echo "pgated server certificate written to $dir"
+fi
+
+if [[ ! -f "$dir/db-ca.crt" ]]; then
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+    -keyout "$dir/db-ca.key" -out "$dir/db-ca.crt" -days 3650 \
+    -subj "/CN=pgate dev database CA" \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
+  chmod 600 "$dir/db-ca.key"
+  echo "database CA written to $dir"
 fi
 
 if [[ -f "$dir/target.crt" ]]; then

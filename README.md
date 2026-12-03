@@ -24,6 +24,7 @@ Les choix d'architecture sont dans [`docs/adr/`](docs/adr/0001-socle-r2e.md).
 | déployer `pgated` (image, répartiteur, plusieurs instances, rotation de la CA) | [`docs/deployment.md`](docs/deployment.md) |
 | réagir à une panne ou à un incident de sécurité | [`docs/runbook.md`](docs/runbook.md) |
 | savoir quels clients PostgreSQL sont vérifiés | [`docs/compatibility.md`](docs/compatibility.md) |
+| ne plus stocker de mot de passe de base (certificat par session) | [`docs/upstream-cert-auth.md`](docs/upstream-cert-auth.md) |
 
 ## Lancer en local
 
@@ -75,6 +76,7 @@ valeurs sensibles ou propres à un environnement se surchargent par variable :
 | `PGATE_DEMO_HOST`, `PGATE_DEMO_TLS_CA` | `localhost`, `../../dev/certs/target-ca.crt` | base cible de démo |
 | `PGATE_DEMO_RO_PASSWORD`, `PGATE_DEMO_RW_PASSWORD` | `demo_ro`, `demo_rw` | mots de passe des rôles partagés |
 | `PGATE_CA_CERT`, `PGATE_CA_KEY` | `../../dev/certs/user-ca.{crt,key}` | CA des certificats utilisateurs |
+| `PGATE_DATABASE_CA_CERT`, `PGATE_DATABASE_CA_KEY` | aucune | CA des certificats que `pgated` présente aux bases en `auth: cert` ([`docs/upstream-cert-auth.md`](docs/upstream-cert-auth.md)) |
 | `PGATE_AUTH_ISSUER`, `PGATE_AUTH_JWKS_URL` | realm `pgate` local | realm Keycloak et son JWKS ([`docs/api.md`](docs/api.md)) |
 | `PGATE_KEYCLOAK_SYNC_SECRET`, `PGATE_KEYCLOAK_ADMIN_URL` | secret du realm local, dérivée de l'issuer | client `pgate-sync` qui suit Keycloak ; secret vide = pas de suivi ([`docs/keycloak-sync.md`](docs/keycloak-sync.md)) |
 | `PGATE_LOG_FORMAT` | `pretty` | `json` en production |

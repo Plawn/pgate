@@ -1,0 +1,39 @@
+//! How `pgated` logs in to its targets: settings of `auth` and of
+//! `pgate.database_ca`.
+
+use serde::Deserialize;
+
+/// How `pgated` proves to a target that it may take a role.
+#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum UpstreamAuthMethod {
+    /// The password of each role, by SCRAM-SHA-256.
+    #[default]
+    Scram,
+    /// A certificate signed for the session by `pgate.database_ca`, named
+    /// after the role: the `cert` method of `pg_hba.conf`.
+    Cert,
+}
+
+/// The CA `pgated` signs its own client certificates with.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct DatabaseCaSettings {
+    /// Path of the CA certificate (PEM), as written by `pgated ca init`.
+    pub cert: Option<String>,
+    /// Path of its private key (PEM): a file or a mounted secret.
+    pub key: Option<String>,
+    /// Lifetime of the certificate of one session. It only has to outlive
+    /// the handshake.
+    pub cert_ttl_secs: u64,
+}
+
+impl Default for DatabaseCaSettings {
+    fn default() -> Self {
+        Self {
+            cert: None,
+            key: None,
+            cert_ttl_secs: 300,
+        }
+    }
+}

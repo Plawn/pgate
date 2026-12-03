@@ -60,6 +60,12 @@ pgate:
     # trusted: [/etc/pgate/user-ca-previous.crt]   # during a CA rotation
     cert_ttl_secs: 28800 # 8 h
 
+  # The CA of the certificates pgated presents to the databases whose `auth`
+  # is `cert` (docs/upstream-cert-auth.md). Never the user CA above.
+  database_ca:
+    cert: ${PGATE_DATABASE_CA_CERT:}
+    key: ${PGATE_DATABASE_CA_KEY:}
+
   databases:
     demo:
       host: ${PGATE_DEMO_HOST:localhost}

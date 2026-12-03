@@ -68,6 +68,7 @@ Une variable sans défaut qui manque arrête le démarrage en la nommant.
 | `PGATE_PG_PROXY_PROTOCOL` | `false` | voir [Répartiteur](#répartiteur) |
 | `PGATE_PG_DRAIN_TIMEOUT_SECS` | `30` | voir [Arrêt et mise à jour](#arrêt-et-mise-à-jour) |
 | `PGATE_CA_CERT`, `PGATE_CA_KEY` | `/run/secrets/pgate_user_ca_{cert,key}` | CA des certificats utilisateurs |
+| `PGATE_DATABASE_CA_CERT`, `PGATE_DATABASE_CA_KEY` | aucune | CA des certificats que `pgated` présente aux bases en `auth: cert` ([`upstream-cert-auth.md`](upstream-cert-auth.md)) |
 | `PGATE_KEYCLOAK_SYNC_SECRET` | vide | secret du client `pgate-sync` ; vide = Keycloak n'est pas suivi ([`keycloak-sync.md`](keycloak-sync.md)) |
 | `PGATE_KEYCLOAK_ADMIN_URL` | dérivée de l'issuer | |
 | `PGATE_POLICY_FILE` | vide | règles relues sur `SIGHUP` ([`proxy.md`](proxy.md#rechargement-à-chaud)) |

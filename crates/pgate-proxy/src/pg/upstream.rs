@@ -10,12 +10,14 @@
 //! relayed untouched (`pg::session`).
 
 mod auth;
+mod client_cert;
 mod error;
 mod target;
 
 use r2e::rt::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use self::auth::{Authentication, Step};
+pub use self::client_cert::DatabaseCa;
 pub use self::error::UpstreamError;
 pub use self::target::{LoadTargets, Target, Targets, UpstreamAuth, load_targets};
 use crate::pg::protocol::{CancelKey, Startup};
@@ -109,7 +111,8 @@ pub async fn connect(
     auth: &UpstreamAuth,
     startup: &Startup,
 ) -> Result<Upstream, UpstreamError> {
-    let mut stream = target.open().await?;
+    let certificate_for = matches!(auth, UpstreamAuth::Certificate).then_some(role);
+    let mut stream = target.open(certificate_for).await?;
     stream
         .write_all(&startup_message(startup, role, &target.dbname))
         .await?;
@@ -166,7 +169,8 @@ pub async fn connect(
 /// Asks `target` to cancel the query running on the backend `key` names.
 /// Like any `CancelRequest`, it gets no answer: the target just closes.
 pub async fn cancel(target: &Target, key: &CancelKey) -> Result<(), UpstreamError> {
-    let mut stream = target.open().await?;
+    // A cancel request is not authenticated: no certificate to present.
+    let mut stream = target.open(None).await?;
     let mut request = ((12 + key.secret.len()) as u32).to_be_bytes().to_vec();
     request.extend(CANCEL_REQUEST.to_be_bytes());
     request.extend(key.process_id.to_be_bytes());

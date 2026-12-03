@@ -14,11 +14,13 @@
 //! presents on its ports is unrelated and can come from any PKI.
 
 mod authority;
+mod client;
 mod error;
 pub mod extension;
 mod trust;
 
 pub use authority::{CertificateAuthority, GeneratedCa, IssuedCertificate};
+pub use client::ClientCredentials;
 pub use error::CaError;
 pub use trust::{TrustStore, VerifiedCertificate, read_certificate};
 

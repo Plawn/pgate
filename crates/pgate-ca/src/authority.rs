@@ -43,7 +43,7 @@ pub struct IssuedCertificate {
 ///
 /// It only ever sees CSRs: the user's private key never leaves their machine.
 pub struct CertificateAuthority {
-    issuer: Issuer<'static, KeyPair>,
+    pub(crate) issuer: Issuer<'static, KeyPair>,
     cert_der: CertificateDer<'static>,
     cert_pem: String,
 }
@@ -200,7 +200,7 @@ impl CertificateAuthority {
 }
 
 /// 127 random bits: unique without a counter, and unguessable.
-fn random_serial() -> Result<SerialNumber, CaError> {
+pub(crate) fn random_serial() -> Result<SerialNumber, CaError> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).map_err(|e| CaError::Signing(format!("random source: {e}")))?;
     // Positive, and with a non-zero leading byte so that the DER integer and

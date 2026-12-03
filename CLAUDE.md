@@ -19,6 +19,26 @@ Keep files small enough to be read in one go.
 - A file already over the limit is not to be extended: split it in the same
   change, in a separate commit that moves code without modifying it.
 
+## Names and invalid states
+
+Names are newtypes from `pgate-common` (`names.rs`): `Sub`, `Username`,
+`GroupName`, `DatabaseName`, `RoleName`, `SessionId`. Never a bare `String`
+for one of these in a struct or a signature.
+
+- Checked where they enter (token, certificate, policy file, request body,
+  store row) with `X::new(..)` / `.parse()` / serde; `Identity::parse` for an
+  identity. `X::of("..")` and `Identity::of` panic: tests and fixtures only.
+- No `From<&str>`, no `Default` on these types or on structs that hold them.
+- `pgate-common` stays free of framework dependencies: no sqlx impls. The
+  store binds `.as_str()` / `.as_deref()` / `texts(..)` and reads back with
+  `name(..)` / `names(..)` (`store.rs`), a bad row being a decoding error.
+- Left as text on purpose: the audit trail (`AuditEvent`, `AuditQuery`), the
+  PostgreSQL startup packet, the targets of the configuration.
+- A value with several exclusive shapes is an enum, not optional fields
+  (`LockTarget`); a quantity that cannot be zero is a `NonZero*`. When the
+  HTTP contract must keep its 400 and its message, deserialize a lenient
+  body (`LockBody`) and convert with `TryFrom` in the controller.
+
 ## Checks
 
 ```sh

@@ -86,7 +86,7 @@ impl<'a> Authentication<'a> {
         }
         let password = match self.auth {
             UpstreamAuth::Password(password) => password,
-            UpstreamAuth::Certificate => {
+            UpstreamAuth::Certificate(_) => {
                 return Err(UpstreamError::Auth(format!(
                     "the target asks role `{}` for a password: its pg_hba.conf does not \
                      answer this connection with `cert`",

@@ -6,6 +6,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use pgate_common::{DatabaseName, RoleName};
 use r2e::prelude::*;
 use r2e::rt::TcpStream;
 use r2e::rt::io::{AsyncReadExt, AsyncWriteExt};
@@ -30,9 +31,10 @@ pub enum UpstreamAuth {
     None,
     /// A password, used for SCRAM-SHA-256 only: it never crosses the wire.
     Password(Arc<str>),
-    /// A certificate named after the role, presented in the TLS handshake:
-    /// the target answers `AuthenticationOk` without asking anything.
-    Certificate,
+    /// A certificate named after the role, signed for the session by the
+    /// database CA it comes with and presented in the TLS handshake: the
+    /// target answers `AuthenticationOk` without asking anything.
+    Certificate(Arc<DatabaseCa>),
 }
 
 // Hand-written: a derived `Debug` would print the password.
@@ -41,7 +43,7 @@ impl fmt::Debug for UpstreamAuth {
         f.write_str(match self {
             Self::None => "None",
             Self::Password(_) => "Password(<redacted>)",
-            Self::Certificate => "Certificate",
+            Self::Certificate(_) => "Certificate",
         })
     }
 }
@@ -56,14 +58,12 @@ struct TargetTls {
 /// One target database, ready to be connected to.
 pub struct Target {
     /// The key of `pgate.databases`, what users type.
-    pub name: String,
+    pub name: DatabaseName,
     host: String,
     port: u16,
     pub(super) dbname: String,
     tls: Option<TargetTls>,
-    roles: BTreeMap<String, UpstreamAuth>,
-    /// Signs the certificate of each session when `auth` is `cert`.
-    database_ca: Option<Arc<DatabaseCa>>,
+    roles: BTreeMap<RoleName, UpstreamAuth>,
     connect_timeout: Duration,
     /// `Some(max)`: statements are written to the audit trail, cut at `max` bytes.
     query_log: Option<usize>,
@@ -85,7 +85,7 @@ impl fmt::Debug for Target {
 impl Target {
     /// `tls_ca_pem`: the content of `settings.tls_ca`, read by the caller.
     pub fn new(
-        name: &str,
+        name: &DatabaseName,
         settings: &DatabaseSettings,
         tls_ca_pem: Option<&str>,
     ) -> Result<Self, String> {
@@ -94,20 +94,26 @@ impl Target {
 
     /// [`new`](Self::new) for a target that may use `auth: cert`.
     pub fn with_database_ca(
-        name: &str,
+        name: &DatabaseName,
         settings: &DatabaseSettings,
         tls_ca_pem: Option<&str>,
         database_ca: Option<Arc<DatabaseCa>>,
     ) -> Result<Self, String> {
-        let by_certificate = settings.auth == UpstreamAuthMethod::Cert;
-        if by_certificate && settings.tls != UpstreamTls::VerifyFull {
-            return Err("`auth: cert` needs `tls: verify-full`: the certificate is presented \
-                        in the TLS handshake"
-                .into());
-        }
-        if by_certificate && database_ca.is_none() {
-            return Err("`auth: cert` needs pgate.database_ca (cert and key)".into());
-        }
+        // `Some`: every role logs in with a certificate of this CA.
+        let by_certificate = match (settings.auth, database_ca) {
+            (UpstreamAuthMethod::Scram, _) => None,
+            (UpstreamAuthMethod::Cert, _) if settings.tls != UpstreamTls::VerifyFull => {
+                return Err(
+                    "`auth: cert` needs `tls: verify-full`: the certificate is presented \
+                     in the TLS handshake"
+                        .into(),
+                );
+            }
+            (UpstreamAuthMethod::Cert, None) => {
+                return Err("`auth: cert` needs pgate.database_ca (cert and key)".into());
+            }
+            (UpstreamAuthMethod::Cert, Some(ca)) => Some(ca),
+        };
         let tls = match settings.tls {
             UpstreamTls::Disable => None,
             UpstreamTls::VerifyFull => {
@@ -138,28 +144,29 @@ impl Target {
             .roles
             .iter()
             .map(|(role, settings)| {
-                let password = settings.password.as_deref().filter(|p| !p.is_empty());
-                let auth = match (by_certificate, password) {
-                    (true, Some(_)) => {
+                let auth = match (&by_certificate, settings.password.as_deref()) {
+                    (Some(_), Some(_)) => {
                         return Err(format!(
                             "roles.{role}: a password is set, and `auth: cert` uses none"
                         ));
                     }
-                    (true, None) => UpstreamAuth::Certificate,
-                    (false, Some(password)) => UpstreamAuth::Password(password.into()),
-                    (false, None) => UpstreamAuth::None,
+                    (Some(ca), None) => UpstreamAuth::Certificate(ca.clone()),
+                    (None, Some(password)) => UpstreamAuth::Password(password.into()),
+                    (None, None) => UpstreamAuth::None,
                 };
                 Ok((role.clone(), auth))
             })
             .collect::<Result<_, String>>()?;
         Ok(Self {
-            name: name.to_owned(),
+            name: name.clone(),
             host: settings.host.clone(),
             port: settings.port,
-            dbname: settings.dbname.clone().unwrap_or_else(|| name.to_owned()),
+            dbname: settings
+                .dbname
+                .clone()
+                .unwrap_or_else(|| name.to_string()),
             tls,
             roles,
-            database_ca: database_ca.filter(|_| by_certificate),
             connect_timeout: Duration::from_secs(settings.connect_timeout_secs),
             query_log: settings
                 .log_queries
@@ -172,8 +179,8 @@ impl Target {
         self.roles.get(role)
     }
 
-    pub fn roles(&self) -> impl Iterator<Item = &str> {
-        self.roles.keys().map(String::as_str)
+    pub fn roles(&self) -> impl Iterator<Item = &RoleName> {
+        self.roles.keys()
     }
 
     /// The longest statement text kept in the audit trail; `None`: this
@@ -188,11 +195,11 @@ impl Target {
     }
 
     /// TCP, then TLS when the target is configured for it.
-    /// `certificate_for`: the role to present a certificate for, when the
-    /// target authenticates by certificate.
+    /// `certificate`: the role to present a certificate for and the CA that
+    /// signs it, when the role logs in by certificate.
     pub(super) async fn open(
         &self,
-        certificate_for: Option<&str>,
+        certificate: Option<(&RoleName, &DatabaseCa)>,
     ) -> Result<Box<dyn Io>, UpstreamError> {
         let mut tcp = TcpStream::connect((self.host.as_str(), self.port))
             .await
@@ -208,13 +215,13 @@ impl Target {
             b'N' => return Err(UpstreamError::Tls("the target does not accept TLS".into())),
             _ => return Err(UpstreamError::Protocol("unexpected answer to SSLRequest")),
         }
-        let connector = match (certificate_for, &self.database_ca) {
-            (Some(role), Some(ca)) => {
+        let connector = match certificate {
+            Some((role, ca)) => {
                 let config = client_config(tls.roots.clone(), Some(ca.credentials(role)?))
                     .map_err(|e| UpstreamError::Tls(e.to_string()))?;
                 TlsConnector::from(Arc::new(config))
             }
-            _ => tls.connector.clone(),
+            None => tls.connector.clone(),
         };
         let stream = connector
             .connect(tls.server_name.clone(), tcp)
@@ -244,7 +251,7 @@ fn client_config(
 
 /// The targets of `pgate.databases`.
 #[derive(Clone, Default)]
-pub struct Targets(Arc<BTreeMap<String, Arc<Target>>>);
+pub struct Targets(Arc<BTreeMap<DatabaseName, Arc<Target>>>);
 
 impl Targets {
     pub fn new(targets: impl IntoIterator<Item = Target>) -> Self {

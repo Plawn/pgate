@@ -1,7 +1,11 @@
 //! How `pgated` logs in to its targets: settings of `auth` and of
 //! `pgate.database_ca`.
 
+use std::num::NonZeroU64;
+
 use serde::Deserialize;
+
+use super::unset;
 
 /// How `pgated` proves to a target that it may take a role.
 #[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -20,12 +24,14 @@ pub enum UpstreamAuthMethod {
 #[serde(default, deny_unknown_fields)]
 pub struct DatabaseCaSettings {
     /// Path of the CA certificate (PEM), as written by `pgated ca init`.
+    #[serde(deserialize_with = "unset::when_empty")]
     pub cert: Option<String>,
     /// Path of its private key (PEM): a file or a mounted secret.
+    #[serde(deserialize_with = "unset::when_empty")]
     pub key: Option<String>,
     /// Lifetime of the certificate of one session. It only has to outlive
-    /// the handshake.
-    pub cert_ttl_secs: u64,
+    /// the handshake. Never zero: `pgated` does not start on `0`.
+    pub cert_ttl_secs: NonZeroU64,
 }
 
 impl Default for DatabaseCaSettings {
@@ -33,7 +39,7 @@ impl Default for DatabaseCaSettings {
         Self {
             cert: None,
             key: None,
-            cert_ttl_secs: 300,
+            cert_ttl_secs: NonZeroU64::new(300).expect("not zero"),
         }
     }
 }

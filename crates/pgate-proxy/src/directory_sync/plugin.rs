@@ -34,7 +34,7 @@ impl Plugin for DirectorySyncPlugin {
             return Ok(());
         };
         let interval = settings.keycloak_sync.interval();
-        let cert_ttl = Duration::from_secs(settings.ca.cert_ttl_secs);
+        let cert_ttl = Duration::from_secs(settings.ca.cert_ttl_secs.get());
         tracing::info!(
             client_id = %settings.keycloak_sync.client_id,
             ?interval,

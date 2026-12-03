@@ -156,8 +156,7 @@ pub async fn load_pg_tls(settings: PgateSettings) -> Result<PgTls, BootError> {
         &read(key, "server private key")?,
     )
     .map_err(|e| format!("PostgreSQL port TLS ({cert}): {e}"))?;
-    // An empty path is an unset `${PGATE_PG_TLS_CA:}`.
-    match listener.tls_ca.as_deref().filter(|path| !path.is_empty()) {
+    match &listener.tls_ca {
         Some(ca) => tls
             .with_ca(&read(ca, "server CA")?)
             .map_err(|e| format!("PostgreSQL port TLS ({ca}): {e}").into()),

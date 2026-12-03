@@ -2,9 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use pgate_common::RoleName;
 use serde::Deserialize;
 
-use super::UpstreamAuthMethod;
+use super::{UpstreamAuthMethod, unset};
 
 /// One target database.
 #[derive(Deserialize, Clone, Debug)]
@@ -18,13 +19,14 @@ pub struct DatabaseSettings {
     #[serde(default)]
     pub tls: UpstreamTls,
     /// CA bundle (PEM) the target's certificate must chain to.
+    #[serde(default, deserialize_with = "unset::when_empty")]
     pub tls_ca: Option<String>,
     /// How `pgated` logs in to the target.
     #[serde(default)]
     pub auth: UpstreamAuthMethod,
     /// Postgres roles the proxy may log in as, with their credentials.
     #[serde(default)]
-    pub roles: BTreeMap<String, RoleSettings>,
+    pub roles: BTreeMap<RoleName, RoleSettings>,
     /// Budget to reach the target and log in, before the client is told the
     /// database is unreachable.
     #[serde(default = "default_connect_timeout_secs")]
@@ -70,7 +72,6 @@ fn default_log_queries_max_bytes() -> usize {
     4096
 }
 
-
 #[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum UpstreamTls {
@@ -84,6 +85,7 @@ pub enum UpstreamTls {
 #[serde(default, deny_unknown_fields)]
 pub struct RoleSettings {
     /// Password of the role on the target. Use a `${VAR}` placeholder.
+    #[serde(deserialize_with = "unset::when_empty")]
     pub password: Option<String>,
 }
 

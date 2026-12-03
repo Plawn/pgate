@@ -83,7 +83,7 @@ du serveur HTTP : voir [Hors de `pgate`](#hors-de-pgate).
 | `cert` | — | Certificat de la CA qui signe. `pgated` refuse de démarrer sans elle. |
 | `key` | — | Sa clé privée (fichier ou secret monté). |
 | `trusted` | liste vide | Certificats d'autres CA encore acceptés en vérification : l'ancienne CA pendant une rotation ([`ca-rotation.md`](ca-rotation.md)). |
-| `cert_ttl_secs` | 28800 (8 h) | Durée de vie d'un certificat utilisateur, et plafond de ce qu'un client peut demander. |
+| `cert_ttl_secs` | 28800 (8 h) | Durée de vie d'un certificat utilisateur, et plafond de ce qu'un client peut demander. Jamais `0` : `pgated` refuse de démarrer. |
 
 Créer la CA et le format des certificats : [`certificates.md`](certificates.md).
 
@@ -96,7 +96,7 @@ Seulement pour les bases en `auth: cert`
 | Clé | Défaut | Rôle |
 |---|---|---|
 | `cert`, `key` | — | CA (PEM) des certificats que `pgated` présente aux bases. Obligatoires dès qu'une base est en `auth: cert`. |
-| `cert_ttl_secs` | 300 | Validité du certificat d'une session. |
+| `cert_ttl_secs` | 300 | Validité du certificat d'une session. Jamais `0` : `pgated` refuse de démarrer. |
 
 ## `pgate.databases.<nom>` — bases cibles
 

@@ -32,12 +32,20 @@ for one of these in a struct or a signature.
 - `pgate-common` stays free of framework dependencies: no sqlx impls. The
   store binds `.as_str()` / `.as_deref()` / `texts(..)` and reads back with
   `name(..)` / `names(..)` (`store.rs`), a bad row being a decoding error.
-- Left as text on purpose: the audit trail (`AuditEvent`, `AuditQuery`), the
-  PostgreSQL startup packet, the targets of the configuration.
+- Left as text on purpose: the audit trail (`AuditEvent`, `AuditQuery`) and
+  the PostgreSQL startup packet.
 - A value with several exclusive shapes is an enum, not optional fields
   (`LockTarget`); a quantity that cannot be zero is a `NonZero*`. When the
   HTTP contract must keep its 400 and its message, deserialize a lenient
-  body (`LockBody`) and convert with `TryFrom` in the controller.
+  body (`LockBody`, `CertBody`) and convert with `TryFrom` in the controller.
+- Configuration (`config.rs`, `config/`): what serde can refuse is refused
+  when the settings are read, by the field's type: names as keys
+  (`databases`, `roles`), `NonZero*` lifetimes, and an optional path, URL or
+  secret left empty by a `${VAR:}` placeholder read as `None`
+  (`unset::when_empty`), so no code downstream tests for `""` or `0`. What
+  depends on two sections is decided once, where the settings become what
+  the code uses (`Target::with_database_ca`), and the result carries it:
+  `UpstreamAuth::Certificate` holds its CA.
 
 ## Checks
 

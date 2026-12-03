@@ -53,10 +53,7 @@ impl ProxyController {
         let bound = self.listener.local_addr().map(|addr| addr.port());
         let configured = || listener.listen.rsplit(':').next()?.parse().ok();
         Json(ProxyResponse {
-            host: listener
-                .public_host
-                .clone()
-                .filter(|host| !host.is_empty()),
+            host: listener.public_host.clone(),
             port: listener
                 .public_port
                 .or(bound)

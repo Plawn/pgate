@@ -35,10 +35,10 @@ fn target(ca: Arc<DatabaseCa>, roles: &[&str]) -> Target {
     for role in roles {
         settings
             .roles
-            .insert((*role).into(), RoleSettings::default());
+            .insert(pgate_common::RoleName::of(role), RoleSettings::default());
     }
     Target::with_database_ca(
-        "demo",
+        &pgate_common::DatabaseName::of("demo"),
         &settings,
         Some(&dev_cert("target-ca.crt")),
         Some(ca),
@@ -53,7 +53,13 @@ async fn login(target: &Target, role: &str) -> Result<Upstream, UpstreamError> {
         database: "demo".into(),
         params: vec![("application_name".into(), "postgres_cert".into())],
     };
-    connect(target, role, target.role(role).unwrap(), &startup).await
+    connect(
+        target,
+        &pgate_common::RoleName::of(role),
+        target.role(role).unwrap(),
+        &startup,
+    )
+    .await
 }
 
 /// The answer to a simple query, up to its `ReadyForQuery`, as text.

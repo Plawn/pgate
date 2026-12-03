@@ -79,9 +79,6 @@ pub async fn load_user_ca(settings: PgateSettings) -> Result<UserCa, BootError> 
                 .into(),
         );
     };
-    if ca.cert_ttl_secs == 0 {
-        return Err("pgate.ca.cert_ttl_secs must be greater than 0".into());
-    }
     let authority = CertificateAuthority::from_pem(
         &read(cert, "CA certificate")?,
         &read(key, "CA private key")?,
@@ -92,7 +89,7 @@ pub async fn load_user_ca(settings: PgateSettings) -> Result<UserCa, BootError> 
         .iter()
         .map(|path| read(path, "trusted CA certificate"))
         .collect::<Result<Vec<_>, _>>()?;
-    let user_ca = UserCa::new(authority, &trusted, Duration::from_secs(ca.cert_ttl_secs))
+    let user_ca = UserCa::new(authority, &trusted, Duration::from_secs(ca.cert_ttl_secs.get()))
         .map_err(|e| format!("user CA trust store: {e}"))?;
     Ok(user_ca)
 }

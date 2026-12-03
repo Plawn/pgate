@@ -78,7 +78,8 @@ pub fn lock(sub: &str) -> LockInfo {
 pub fn targets() -> Targets {
     let mut demo = DatabaseSettings::plaintext("127.0.0.1", 1);
     for role in ["demo_ro", "demo_rw"] {
-        demo.roles.insert(role.into(), RoleSettings::default());
+        demo.roles
+            .insert(pgate_common::RoleName::of(role), RoleSettings::default());
     }
-    Targets::new([Target::new("demo", &demo, None).unwrap()])
+    Targets::new([Target::new(&pgate_common::DatabaseName::of("demo"), &demo, None).unwrap()])
 }

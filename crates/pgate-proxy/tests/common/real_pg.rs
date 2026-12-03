@@ -52,9 +52,14 @@ impl Setup {
             let password = Some(password.to_owned());
             settings
                 .roles
-                .insert(role.into(), RoleSettings { password });
+                .insert(pgate_common::RoleName::of(role), RoleSettings { password });
         }
-        let targets = Targets::new([Target::new("demo", &settings, Some(&ca)).unwrap()]);
+        let targets = Targets::new([Target::new(
+            &pgate_common::DatabaseName::of("demo"),
+            &settings,
+            Some(&ca),
+        )
+        .unwrap()]);
         let rule = PolicyRule {
             group: GroupName::of("db-app-write"),
             database: DatabaseName::of("demo"),

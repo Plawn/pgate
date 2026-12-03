@@ -176,7 +176,7 @@ mod tests {
 
     fn target() -> Arc<Target> {
         let settings = DatabaseSettings::plaintext("127.0.0.1", 5432);
-        Arc::new(Target::new("demo", &settings, None).unwrap())
+        Arc::new(Target::new(&pgate_common::DatabaseName::of("demo"), &settings, None).unwrap())
     }
 
     fn backend() -> CancelKey {

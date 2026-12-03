@@ -14,6 +14,7 @@ mod client_cert;
 mod error;
 mod target;
 
+use pgate_common::RoleName;
 use r2e::rt::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use self::auth::{Authentication, Step};
@@ -107,12 +108,15 @@ fn error_fields(body: &[u8]) -> (String, String) {
 /// passed on, its `user` and `database` are not.
 pub async fn connect(
     target: &Target,
-    role: &str,
+    role: &RoleName,
     auth: &UpstreamAuth,
     startup: &Startup,
 ) -> Result<Upstream, UpstreamError> {
-    let certificate_for = matches!(auth, UpstreamAuth::Certificate).then_some(role);
-    let mut stream = target.open(certificate_for).await?;
+    let certificate = match auth {
+        UpstreamAuth::Certificate(ca) => Some((role, ca.as_ref())),
+        UpstreamAuth::Password(_) | UpstreamAuth::None => None,
+    };
+    let mut stream = target.open(certificate).await?;
     stream
         .write_all(&startup_message(startup, role, &target.dbname))
         .await?;

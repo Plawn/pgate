@@ -21,15 +21,21 @@ fn by_certificate() -> DatabaseSettings {
     let mut settings = DatabaseSettings::plaintext("db.internal", 5432);
     settings.tls = UpstreamTls::VerifyFull;
     settings.auth = UpstreamAuthMethod::Cert;
-    settings
-        .roles
-        .insert("app_ro".into(), RoleSettings::default());
+    settings.roles.insert(
+        pgate_common::RoleName::of("app_ro"),
+        RoleSettings::default(),
+    );
     settings
 }
 
 fn refusal(settings: &DatabaseSettings, ca: Option<Arc<DatabaseCa>>) -> String {
     let server_ca = CertificateAuthority::generate("server CA", HOUR).unwrap();
-    match Target::with_database_ca("app", settings, Some(&server_ca.cert_pem), ca) {
+    match Target::with_database_ca(
+        &pgate_common::DatabaseName::of("app"),
+        settings,
+        Some(&server_ca.cert_pem),
+        ca,
+    ) {
         Ok(_) => panic!("accepted"),
         Err(error) => error,
     }
@@ -40,14 +46,17 @@ fn the_setting_reads_as_cert_or_scram() {
     let cert: UpstreamAuthMethod = serde_json::from_str("\"cert\"").unwrap();
     assert_eq!(cert, UpstreamAuthMethod::Cert);
     assert_eq!(UpstreamAuthMethod::default(), UpstreamAuthMethod::Scram);
-    assert_eq!(PgateSettings::default().database_ca.cert_ttl_secs, 300);
+    assert_eq!(
+        PgateSettings::default().database_ca.cert_ttl_secs.get(),
+        300
+    );
 }
 
 #[test]
 fn every_role_of_a_cert_database_logs_in_by_certificate() {
     let server_ca = CertificateAuthority::generate("server CA", HOUR).unwrap();
     let target = Target::with_database_ca(
-        "app",
+        &pgate_common::DatabaseName::of("app"),
         &by_certificate(),
         Some(&server_ca.cert_pem),
         Some(database_ca()),
@@ -55,7 +64,7 @@ fn every_role_of_a_cert_database_logs_in_by_certificate() {
     .unwrap();
     assert!(matches!(
         target.role("app_ro"),
-        Some(UpstreamAuth::Certificate)
+        Some(UpstreamAuth::Certificate(_))
     ));
 }
 

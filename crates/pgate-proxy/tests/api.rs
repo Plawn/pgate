@@ -36,7 +36,7 @@ async fn metrics_are_exposed(app: TestApp) {
 async fn dev_configuration_matches_the_schema(app: TestApp, #[inject] settings: PgateSettings) {
     let _ = app;
     assert_eq!(settings.listener.max_sessions, 512);
-    assert_eq!(settings.ca.cert_ttl_secs, 8 * 3600);
+    assert_eq!(settings.ca.cert_ttl_secs.get(), 8 * 3600);
 
     let demo = &settings.databases["demo"];
     assert_eq!(demo.dbname.as_deref(), Some("demo"));

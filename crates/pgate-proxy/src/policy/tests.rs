@@ -8,9 +8,9 @@ fn targets() -> Targets {
         for role in roles {
             settings
                 .roles
-                .insert((*role).to_owned(), RoleSettings::default());
+                .insert(RoleName::of(role), RoleSettings::default());
         }
-        Target::new(name, &settings, None).unwrap()
+        Target::new(&DatabaseName::of(name), &settings, None).unwrap()
     };
     Targets::new([
         target("demo", &["demo_ro", "demo_rw"]),

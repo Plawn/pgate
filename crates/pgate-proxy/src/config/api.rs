@@ -1,7 +1,8 @@
 //! `pgate.auth` and `pgate.api`: the HTTP port.
 
-
 use serde::Deserialize;
+
+use super::unset;
 
 /// Validation of the Keycloak access tokens presented to the control API.
 #[derive(Deserialize, Clone, Debug)]
@@ -10,6 +11,7 @@ pub struct AuthSettings {
     /// Expected `iss`: the realm URL, exactly as Keycloak advertises it.
     pub issuer: String,
     /// JWKS endpoint; defaults to `<issuer>/protocol/openid-connect/certs`.
+    #[serde(deserialize_with = "unset::when_empty")]
     pub jwks_url: Option<String>,
     /// Expected `aud`. Also the client whose roles carry [`Self::admin_role`].
     pub audience: String,
@@ -40,9 +42,9 @@ impl Default for AuthSettings {
 
 impl AuthSettings {
     pub fn jwks_url(&self) -> String {
-        match self.jwks_url.as_deref() {
-            Some(url) if !url.is_empty() => url.to_owned(),
-            _ => format!(
+        match &self.jwks_url {
+            Some(url) => url.clone(),
+            None => format!(
                 "{}/protocol/openid-connect/certs",
                 self.issuer.trim_end_matches('/')
             ),

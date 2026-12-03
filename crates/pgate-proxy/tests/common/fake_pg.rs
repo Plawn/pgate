@@ -119,12 +119,17 @@ impl FakePostgres {
             let password = Some(format!("secret-of-{role}"));
             settings
                 .roles
-                .insert(role.into(), RoleSettings { password });
+                .insert(pgate_common::RoleName::of(role), RoleSettings { password });
         }
         if self.cert_pem.is_some() {
             settings.tls = UpstreamTls::VerifyFull;
         }
-        Target::new(name, &settings, self.cert_pem.as_deref()).unwrap()
+        Target::new(
+            &pgate_common::DatabaseName::of(name),
+            &settings,
+            self.cert_pem.as_deref(),
+        )
+        .unwrap()
     }
 
     pub async fn next_event(&mut self) -> Event {

@@ -58,9 +58,13 @@ async fn an_unreachable_target_is_reported_without_its_address() {
     drop(closed);
     let mut settings = DatabaseSettings::plaintext("127.0.0.1", port);
     for role in ["demo_ro", "demo_rw"] {
-        settings.roles.insert(role.into(), RoleSettings::default());
+        settings
+            .roles
+            .insert(pgate_common::RoleName::of(role), RoleSettings::default());
     }
-    let server = proxy_to(Target::new("demo", &settings, None).unwrap()).await;
+    let server =
+        proxy_to(Target::new(&pgate_common::DatabaseName::of("demo"), &settings, None).unwrap())
+            .await;
 
     let mut client = server.tls(Some(&server.login(&alice()))).await;
     let refusal = connect_as(&mut client, "demo_ro", "demo").await;
@@ -83,9 +87,13 @@ async fn a_silent_target_times_out() {
         DatabaseSettings::plaintext("127.0.0.1", silent.local_addr().unwrap().port());
     settings.connect_timeout_secs = 1;
     for role in ["demo_ro", "demo_rw"] {
-        settings.roles.insert(role.into(), RoleSettings::default());
+        settings
+            .roles
+            .insert(pgate_common::RoleName::of(role), RoleSettings::default());
     }
-    let server = proxy_to(Target::new("demo", &settings, None).unwrap()).await;
+    let server =
+        proxy_to(Target::new(&pgate_common::DatabaseName::of("demo"), &settings, None).unwrap())
+            .await;
 
     let mut client = server.tls(Some(&server.login(&alice()))).await;
     let refusal = connect_as(&mut client, "demo_ro", "demo").await;
@@ -107,10 +115,20 @@ async fn the_target_certificate_is_verified() {
     let mut settings = DatabaseSettings::plaintext("localhost", impostor.addr.port());
     settings.tls = UpstreamTls::VerifyFull;
     for role in ["demo_ro", "demo_rw"] {
-        settings.roles.insert(role.into(), RoleSettings::default());
+        settings
+            .roles
+            .insert(pgate_common::RoleName::of(role), RoleSettings::default());
     }
     let (other_ca, _) = common::server_cert();
-    let server = proxy_to(Target::new("demo", &settings, Some(&other_ca)).unwrap()).await;
+    let server = proxy_to(
+        Target::new(
+            &pgate_common::DatabaseName::of("demo"),
+            &settings,
+            Some(&other_ca),
+        )
+        .unwrap(),
+    )
+    .await;
     let mut client = server.tls(Some(&server.login(&alice()))).await;
     let refusal = connect_as(&mut client, "demo_ro", "demo").await;
     assert_eq!(refusal.code, "08006", "{refusal:?}");
@@ -121,10 +139,12 @@ async fn the_target_certificate_is_verified() {
     let mut settings = DatabaseSettings::plaintext("localhost", plain.addr.port());
     settings.tls = UpstreamTls::VerifyFull;
     for role in ["demo_ro", "demo_rw"] {
-        settings.roles.insert(role.into(), RoleSettings::default());
+        settings
+            .roles
+            .insert(pgate_common::RoleName::of(role), RoleSettings::default());
     }
     assert!(
-        Target::new("demo", &settings, None).is_err(),
+        Target::new(&pgate_common::DatabaseName::of("demo"), &settings, None).is_err(),
         "no CA, no TLS"
     );
     plain.assert_untouched().await;

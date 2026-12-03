@@ -25,7 +25,7 @@ use crate::pg::upstream::{Targets, UpstreamAuth};
 
 /// Database name → the roles `pgated` can log in as there. What rules are
 /// validated against.
-type Catalog = BTreeMap<String, BTreeSet<String>>;
+type Catalog = BTreeMap<DatabaseName, BTreeSet<RoleName>>;
 
 #[derive(Clone, Default)]
 pub struct Policy {
@@ -99,12 +99,7 @@ impl Policy {
             inner: Arc::new(Inner {
                 catalog: catalog(targets),
                 inline: settings.rules.clone(),
-                // An empty path is an unset `${PGATE_POLICY_FILE:}`.
-                file: settings
-                    .file
-                    .as_deref()
-                    .filter(|path| !path.is_empty())
-                    .map(PathBuf::from),
+                file: settings.file.as_deref().map(PathBuf::from),
                 rules: RwLock::default(),
             }),
         };
@@ -228,7 +223,7 @@ fn catalog(targets: &Targets) -> Catalog {
     targets
         .iter()
         .map(|target| {
-            let roles = target.roles().map(str::to_owned).collect();
+            let roles = target.roles().cloned().collect();
             (target.name.clone(), roles)
         })
         .collect()
@@ -250,13 +245,13 @@ fn validate(rules: &[PolicyRule], catalog: &Catalog) -> Result<(), PolicyError> 
                 "the rule of group \"{group}\" on database \"{database}\" grants no role"
             ));
         }
-        let Some(known) = catalog.get(database.as_str()) else {
+        let Some(known) = catalog.get(database) else {
             problems.push(format!(
                 "group \"{group}\" is granted database \"{database}\", which is not in pgate.databases"
             ));
             continue;
         };
-        for role in rule.roles.iter().filter(|role| !known.contains(role.as_str())) {
+        for role in rule.roles.iter().filter(|role| !known.contains(*role)) {
             problems.push(format!(
                 "group \"{group}\" is granted role \"{role}\", which database \"{database}\" does not declare"
             ));
@@ -293,7 +288,7 @@ pub async fn load_policy(settings: PgateSettings, targets: Targets) -> Result<Po
     }
     tracing::info!(
         rules = policy.rules().len(),
-        file = settings.policy.file.as_deref().filter(|path| !path.is_empty()).unwrap_or("none"),
+        file = settings.policy.file.as_deref().unwrap_or("none"),
         "policy loaded"
     );
     Ok(policy)

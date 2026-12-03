@@ -7,12 +7,14 @@
 //! injectable bean.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 use std::time::Duration;
 
 mod api;
 mod databases;
 mod listener;
 mod state;
+mod unset;
 mod upstream_auth;
 pub use api::*;
 pub use databases::*;
@@ -41,7 +43,7 @@ pub struct PgateSettings {
     /// `auth` is `cert`. Never the user CA.
     pub database_ca: DatabaseCaSettings,
     /// Target databases, keyed by the name users type (`pgate db connect <name>`).
-    pub databases: BTreeMap<String, DatabaseSettings>,
+    pub databases: BTreeMap<DatabaseName, DatabaseSettings>,
     pub policy: PolicySettings,
     pub store: StoreSettings,
     pub keycloak_sync: KeycloakSyncSettings,
@@ -53,16 +55,18 @@ pub struct PgateSettings {
 #[serde(default, deny_unknown_fields)]
 pub struct CaSettings {
     /// Path of the signing CA certificate (PEM), as written by `pgated ca init`.
+    #[serde(deserialize_with = "unset::when_empty")]
     pub cert: Option<String>,
     /// Path of the signing CA private key (PEM): a file or a mounted secret.
+    #[serde(deserialize_with = "unset::when_empty")]
     pub key: Option<String>,
     /// Paths of further CA certificates (PEM) whose user certificates are
     /// still accepted. The signing CA is always trusted; list the previous
     /// CA here while rotating.
     pub trusted: Vec<String>,
     /// Lifetime of an issued user certificate; also the most a client may
-    /// ask for.
-    pub cert_ttl_secs: u64,
+    /// ask for. Never zero: `pgated` does not start on `0`.
+    pub cert_ttl_secs: NonZeroU64,
 }
 
 impl Default for CaSettings {
@@ -71,7 +75,7 @@ impl Default for CaSettings {
             cert: None,
             key: None,
             trusted: Vec::new(),
-            cert_ttl_secs: 8 * 3600,
+            cert_ttl_secs: NonZeroU64::new(8 * 3600).expect("not zero"),
         }
     }
 }
@@ -109,7 +113,9 @@ impl AuditSettings {
 pub struct PolicySettings {
     pub rules: Vec<PolicyRule>,
     /// Path of a YAML file holding more `rules:`. Unlike the ones above, it
-    /// is read again when `pgated` receives `SIGHUP`.
+    /// is read again when `pgated` receives `SIGHUP`. An empty path (an unset
+    /// `${PGATE_POLICY_FILE:}`) is no file.
+    #[serde(deserialize_with = "unset::when_empty")]
     pub file: Option<String>,
 }
 

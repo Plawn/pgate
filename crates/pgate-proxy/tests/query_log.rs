@@ -26,10 +26,14 @@ async fn proxy(target: &FakePostgres, log_queries: bool) -> Server {
     settings.log_queries = log_queries;
     settings.log_queries_max_bytes = 24;
     let password = Some("secret".to_owned());
-    settings
-        .roles
-        .insert("demo_ro".into(), RoleSettings { password });
-    let targets = Targets::new([Target::new("demo", &settings, None).unwrap()]);
+    settings.roles.insert(
+        pgate_common::RoleName::of("demo_ro"),
+        RoleSettings { password },
+    );
+    let targets =
+        Targets::new([
+            Target::new(&pgate_common::DatabaseName::of("demo"), &settings, None).unwrap(),
+        ]);
     let rules = vec![PolicyRule {
         group: pgate_common::GroupName::of("db-app-read"),
         database: pgate_common::DatabaseName::of("demo"),

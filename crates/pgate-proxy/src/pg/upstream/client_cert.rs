@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use pgate_ca::CertificateAuthority;
+use pgate_common::RoleName;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 
 use super::UpstreamError;
@@ -36,13 +37,10 @@ impl DatabaseCa {
     pub fn from_settings(settings: &PgateSettings) -> Result<Option<Arc<Self>>, String> {
         let ca = &settings.database_ca;
         let (cert_path, key_path) = match (ca.cert.as_deref(), ca.key.as_deref()) {
-            (None | Some(""), None | Some("")) => return Ok(None),
-            (Some(cert), Some(key)) if !cert.is_empty() && !key.is_empty() => (cert, key),
+            (None, None) => return Ok(None),
+            (Some(cert), Some(key)) => (cert, key),
             _ => return Err("pgate.database_ca: cert and key go together".into()),
         };
-        if ca.cert_ttl_secs == 0 {
-            return Err("pgate.database_ca.cert_ttl_secs must be greater than 0".into());
-        }
         let read = |what: &str, path: &str| {
             std::fs::read_to_string(path)
                 .map_err(|e| format!("pgate.database_ca.{what} {path}: {e}"))
@@ -61,14 +59,14 @@ impl DatabaseCa {
                     .into(),
             );
         }
-        let ttl = Duration::from_secs(ca.cert_ttl_secs);
+        let ttl = Duration::from_secs(ca.cert_ttl_secs.get());
         Self::from_pem(&cert_pem, &key_pem, ttl).map(|ca| Some(Arc::new(ca)))
     }
 
     /// A certificate for `role` and its key, for one handshake.
     pub(super) fn credentials(
         &self,
-        role: &str,
+        role: &RoleName,
     ) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>), UpstreamError> {
         let issued = self
             .authority

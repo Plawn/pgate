@@ -65,6 +65,8 @@ pgate:
       - { group: db-app-read, database: demo, roles: [demo_ro] }
       - { group: db-app-write, database: demo, roles: [demo_ro, demo_rw] }
       - { group: db-app-write, database: e2e, roles: [e2e_rw] }
+    requestable:
+      - { group: db-app-read, database: demo, roles: [demo_rw], approvers: [db-app-write], max_ttl_secs: 3600 }
   keycloak_sync:
     client_id: pgate-sync
     client_secret: pgate-sync-dev-secret

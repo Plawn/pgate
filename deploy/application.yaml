@@ -87,6 +87,12 @@ pgate:
   sync_webhook:
     secret: ${PGATE_SYNC_WEBHOOK_SECRET:}
 
+  # Access for a time, on request (docs/access-requests.md). Each new request
+  # is posted to this URL as {"text": "..."}, what a Slack incoming webhook
+  # expects. Empty: nobody is told.
+  access_requests:
+    webhook_url: ${PGATE_ACCESS_WEBHOOK_URL:}
+
   audit:
     # Also write the audit events to the state store (`pgate admin audit`).
     store: true

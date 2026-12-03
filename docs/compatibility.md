@@ -54,6 +54,7 @@ Joués avec psql contre le même `pgated` ; à chaque fois la connexion doit
 | verrou posé pendant une session | la session est fermée en quelques secondes, avec le motif du verrou ; les suivantes sont refusées (`this identity is locked`) jusqu'à `pgate admin unlock` |
 | certificat qui expire pendant une session | la session est fermée à l'échéance : `your pgate certificate has expired` |
 | certificat expiré | `your pgate certificate has expired` |
+| rôle demandé pour un temps ([`access-requests.md`](access-requests.md)) | refusé tant que la demande n'est pas approuvée, et jamais par son auteur ; ouvert après l'accord d'un approbateur ; la session est fermée à l'échéance (`your temporary access to this database has expired`) et le rôle refusé ensuite |
 
 Une base inconnue et une base non accordée donnent le même message : on
 n'apprend pas quelles bases existent.

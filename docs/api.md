@@ -8,6 +8,8 @@ de courte durée.
 |---|---|---|
 | `POST /api/v1/certs` | `Authorization: Bearer <access token>` | Signe un CSR pour l'identité du token. |
 | `GET /api/v1/databases` | `Authorization: Bearer <access token>` | Bases et rôles ouverts à l'identité du token. |
+| `POST`, `GET /api/v1/requests` | `Authorization: Bearer <access token>` | Demander un rôle pour un temps, suivre ses demandes : [`access-requests.md`](access-requests.md#api). |
+| `/api/v1/admin/requests…` | token d'un approbateur ou d'un administrateur | Répondre aux demandes : [`access-requests.md`](access-requests.md#api). |
 | `/api/v1/admin/*` | token d'un administrateur (`pgate-admin`) | Verrous et sessions : [`revocation.md`](revocation.md). |
 | `GET /api/v1/ca` | aucune | Certificats des CA utilisateurs acceptées (PEM). |
 | `GET /api/v1/auth` | aucune | Où la CLI doit se connecter : `{ "issuer", "client_id" }`. |
@@ -160,10 +162,21 @@ Keycloak.
 Ce que la politique ouvre aux groupes du token, trié par nom de base :
 
 ```json
-{ "databases": [ { "name": "demo", "roles": ["demo_ro", "demo_rw"] } ] }
+{ "databases": [ {
+    "name": "demo",
+    "roles": ["demo_ro", "demo_rw"],
+    "temporary": [ { "role": "demo_rw", "expires_at": 1796301920 } ],
+    "requestable": [ { "role": "demo_admin", "max_ttl_secs": 3600 } ]
+} ] }
 ```
 
-Une base sans rôle utilisable n'apparaît pas, et rien n'est dit des hôtes ou
+`roles` liste tout ce qui est utilisable maintenant ; `temporary` dit
+lesquels de ces rôles sont tenus pour un temps et jusqu'à quand,
+`requestable` ceux qui peuvent être demandés
+([`access-requests.md`](access-requests.md)). Les deux sont omis quand ils
+sont vides.
+
+Une base sans rôle utilisable ni rôle à demander n'apparaît pas, et rien n'est dit des hôtes ou
 des ports des cibles. La liste vide est une réponse normale (`200`). `401` sans
 token valide, `403` si l'identité est verrouillée. La décision est celle du
 port PostgreSQL (voir [`proxy.md`](policy.md#autorisation)), à ceci près que les

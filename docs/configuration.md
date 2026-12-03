@@ -127,9 +127,20 @@ La connexion à la cible est décrite dans
 | Clé | Défaut | Rôle |
 |---|---|---|
 | `rules` | liste vide | Règles `{ group, database, roles }`, fixes pour la vie du processus. |
-| `file` | — | Fichier YAML de même forme (`rules:`), relu sur `SIGHUP` ; ses règles s'ajoutent aux précédentes. |
+| `requestable` | liste vide | Ce qui peut être demandé pour un temps : `{ group, database, roles, approvers, max_ttl_secs }`. |
+| `file` | — | Fichier YAML de même forme (`rules:`, `requestable:`), relu sur `SIGHUP` ; ses règles s'ajoutent aux précédentes. |
 
 Écrire et recharger la politique : [`policy.md`](policy.md).
+
+## `pgate.access_requests` — accès sur demande
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `webhook_url` | — | Où poster chaque nouvelle demande (`{"text": …}`, format d'un webhook entrant Slack). Vide : personne n'est prévenu. À traiter comme un secret. |
+| `webhook_timeout_secs` | 5 | Délai de cet envoi, qui ne retient jamais la demande. |
+
+La fonction demande `pgate.store.url` ; sans base d'état les routes
+répondent `501`. Voir [`access-requests.md`](access-requests.md).
 
 ## `pgate.store` — base d'état
 
@@ -213,6 +224,7 @@ colonne « Image » donne le défaut de `deploy/application.yaml`, la colonne
 | `PGATE_KEYCLOAK_SYNC_SECRET` | `keycloak_sync.client_secret` | vide | `pgate-sync-dev-secret` |
 | `PGATE_KEYCLOAK_ADMIN_URL` | `keycloak_sync.admin_url` | vide | vide |
 | `PGATE_SYNC_WEBHOOK_SECRET` | `sync_webhook.secret` | vide | `pgate-webhook-dev-secret` |
+| `PGATE_ACCESS_WEBHOOK_URL` | `access_requests.webhook_url` | vide | vide |
 | `PGATE_LOG_FORMAT` | `tracing.format` | `json` | `pretty` |
 | `R2E_SERVER_PORT` | `server.port` | `8080` | `8080` |
 

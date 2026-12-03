@@ -92,6 +92,23 @@ de groupes : `pgate login` en émet un nouveau.
 Avec un seul rôle sur une base, inutile de le nommer : le proxy le prend par
 défaut.
 
+Un rôle tenu pour un temps porte ce qu'il en reste (`demo_rw (29m left)`),
+et une colonne `ON REQUEST` apparaît quand un rôle peut être demandé.
+
+## Demander un rôle pour un temps
+
+```sh
+pgate request create --database demo --role demo_rw --ttl 30m --reason "INC-482"
+pgate request ls
+```
+
+`--ttl` prend `90s`, `30m`, `8h`, `7d` ou un nombre de secondes, dans la
+limite que montre `pgate db ls`. `request ls` liste vos demandes et leur
+état : `pending`, `approved` avec le temps restant, `denied` avec la raison
+de qui a refusé, `expired`. Une fois la demande approuvée, la connexion
+passe sans nouveau `pgate login`. Voir
+[`access-requests.md`](access-requests.md).
+
 ## Ouvrir une base
 
 Trois façons de donner le certificat du login à un client PostgreSQL. Dans les
@@ -179,6 +196,11 @@ d'utilisateur quelconque, pas de mot de passe, SSL désactivé (ou « prefer »)
 ferment des sessions ; réservé au rôle `pgate-admin`. Voir
 [`revocation.md`](revocation.md).
 
+`pgate admin requests / approve <id> / deny <id> [--reason …]` répondent aux
+demandes d'accès temporaire ; il faut être d'un groupe approbateur, le rôle
+`pgate-admin` seul ne fait que les lister (`--all` : celles déjà traitées
+aussi). Voir [`access-requests.md`](access-requests.md#qui-répond).
+
 `pgate admin audit` lit la piste d'audit : qui s'est connecté à quoi, sous
 quel rôle, quand.
 
@@ -204,6 +226,8 @@ Filtres `--user`, `--sub`, `--event`, `--database`, `--session`, `--since`,
 | `127.0.0.1:5433 is already in use` | Un autre tunnel ou un PostgreSQL local occupe le port : `--port`. |
 | `FATAL: cannot reach pgated: …` (dans le client) | Le tunnel n'atteint pas le port PostgreSQL de `pgated`, ou ne peut pas vérifier son certificat ; le détail est aussi dans le terminal du tunnel. Si le certificat du serveur a changé, `pgate login` récupère la nouvelle CA. |
 | `FATAL: your access was revoked by an administrator` | Identité verrouillée pendant la session ; la raison suit. |
+| `FATAL: your temporary access to this database has expired` | Fin d'un accès obtenu par `pgate request create` : en redemander un. |
+| `cannot ask for role …: access requests are disabled: …` | `pgated` tourne sans base d'état : pas d'accès sur demande sur ce déploiement. |
 | `cannot …: this needs the pgate administrator role` | `pgate admin` sans le rôle `pgate-admin`. |
 | `FATAL: … is not allowed to connect to database …` | Refus de la politique ; l'indice liste vos rôles. |
 

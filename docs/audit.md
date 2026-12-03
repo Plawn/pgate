@@ -27,6 +27,7 @@ Chaque événement de sécurité est émis une fois et va à deux endroits :
 | `pg_query` | une requête passe ([si demandé](#journal-des-requêtes)) | `kind`, `statement`, `truncated`, `role` |
 | `identity_locked`, `identity_unlocked` | un verrou est posé ou levé | `reason`, `author` |
 | `session_killed`, `session_withdrawn`, `groups_withdrawn` | une session est fermée par un administrateur ou par le suivi de Keycloak | selon le cas |
+| `access_requested`, `access_approved`, `access_denied`, `access_expired` | un accès temporaire est demandé, accordé, refusé, arrive à son terme ([`access-requests.md`](access-requests.md#audit)) | `request`, `role`, `reason` ou `author`, `expires_at` |
 | `policy_reloaded`, `policy_reload_failed` | la politique est relue | — |
 
 Tous portent `sub`, `username`, `session` et `database` quand ils ont un
@@ -37,7 +38,8 @@ au `cert_issued` et à l'adresse d'où il a été demandé.
 
 `reason` de `pg_session_end` : `closed` (un des deux côtés a fermé),
 `connection_lost`, `shutdown` (arrêt de l'instance), `revoked` (verrou),
-`killed`, `membership_changed`, `certificate_expired`.
+`killed`, `membership_changed`, `certificate_expired`, `access_expired`
+(fin d'un accès temporaire).
 
 ### La lire
 

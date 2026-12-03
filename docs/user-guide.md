@@ -84,6 +84,17 @@ Chaque ligne est une base que vos groupes vous ouvrent, avec les rôles
 PostgreSQL que vous pouvez y prendre. Une base absente de la liste : il vous
 manque un groupe, à demander à qui gère les accès.
 
+Une colonne `ON REQUEST` liste les rôles que vous pouvez obtenir pour un
+temps, après accord d'un approbateur :
+
+```sh
+pgate request create --database app --role app_rw --ttl 1h --reason "pourquoi"
+pgate request ls        # où en est la demande
+```
+
+Une fois approuvée, le rôle apparaît dans `pgate db ls` avec le temps qui
+reste ; à son terme, les sessions ouvertes avec lui sont fermées.
+
 ## 4. Ouvrir une base
 
 ### Avec `psql`

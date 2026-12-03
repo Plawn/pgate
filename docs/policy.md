@@ -54,6 +54,10 @@ déclaré dans `pgate.databases.<base>.roles`, groupe vide, liste de rôles vide
 couple (groupe, base) répété. `pgated` ne démarre pas sur une politique
 invalide.
 
+Une liste `requestable:`, à côté de `rules:`, dit quels rôles un groupe peut
+demander pour un temps et qui approuve :
+[`access-requests.md`](access-requests.md).
+
 ## Rechargement à chaud
 
 ```sh
@@ -132,6 +136,8 @@ comprise).
 - Seul le fichier de politique se recharge à chaud ; ajouter une base au
   catalogue demande un redémarrage.
 - Un changement de politique ne coupe pas les sessions déjà ouvertes.
+- Une règle donne un rôle sans limite de durée ; pour un rôle tenu une heure
+  et approuvé par quelqu'un, voir [`access-requests.md`](access-requests.md).
 - Les groupes sont ceux du certificat : sans le suivi de Keycloak
   ([`keycloak-sync.md`](keycloak-sync.md)), un retrait dans Keycloak prend
   effet au prochain certificat (8 h au plus).

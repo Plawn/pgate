@@ -13,7 +13,8 @@
 #   3. runs every client of tests/e2e/clients twice: straight to pgated with
 #      the certificate (mTLS), and through `pgate db proxy`;
 #   4. plays the refusals: no certificate, unknown CA, database or role not
-#      granted, lock and expiry during a session, expired certificate;
+#      granted, lock and expiry during a session, expired certificate, a
+#      role asked for, approved by somebody else, and the end of that access;
 #   5. compares pgbench through pgated with pgbench straight to PostgreSQL,
 #      then holds several hundred sessions at once.
 #
@@ -41,6 +42,7 @@ cargo_profile="${E2E_CARGO_PROFILE:-release}"
 api_port=18080 pg_port=16432      # pgated
 short_api_port=18081 short_pg_port=16433 short_ttl=15
 tunnel_port=16440
+access_ttl=20                     # seconds a requested role is held
 keycloak="http://localhost:8081"
 gateway=host.docker.internal      # the host, seen from a client container
 pg_image=postgres:17-alpine
@@ -191,9 +193,9 @@ if ! skipped security; then
     psql_as "$work/creds/alice" nowhere demo_ro -c 'select 1'
 
   # A session held open in the background, and what ends it.
-  hold() { # credentials directory, seconds
+  hold() { # credentials directory, seconds, [role]
     # shellcheck disable=SC2046
-    in_container "$pg_image" "$1" --name="e2e-held-$$" $(direct_env demo demo_ro) -- \
+    in_container "$pg_image" "$1" --name="e2e-held-$$" $(direct_env demo "${3:-demo_ro}") -- \
       psql -X -At -v ON_ERROR_STOP=1 -c "select pg_sleep($2)" >"$work/out/held.log" 2>&1
   }
   ended() { # scenario, pid, started at, at most this many seconds, expected words
@@ -220,6 +222,27 @@ if ! skipped security; then
   else
     record security direct unlocked_user fail "$out"
   fi
+
+  # A role asked for (docs/access-requests.md): alice may ask for demo_rw,
+  # bob answers, and the access ends $access_ttl seconds later.
+  request="$("$pgate" --profile alice request create --database demo --role demo_rw \
+    --ttl "${access_ttl}s" --reason "e2e: write for a moment" \
+    | sed -n 's/^Request \([^ ]*\) sent.*/\1/p')" || true
+  refused access_not_approved_yet 'not allowed' -- \
+    psql_as "$work/creds/alice" demo demo_rw -c 'select 1'
+  refused access_own_request 'own request' -- \
+    "$pgate" --profile alice admin approve "${request:-none}"
+  if out="$("$pgate" --profile bob admin approve "${request:-none}" 2>&1)"; then
+    record security direct access_approved ok "$out"
+  else
+    record security direct access_approved fail "$out"
+  fi
+  started=$(date +%s)
+  hold "$work/creds/alice" 60 demo_rw &
+  held=$!
+  ended access_expiry_during_session "$held" "$started" $((access_ttl + 20)) 'temporary access'
+  refused access_expired 'not allowed' -- \
+    psql_as "$work/creds/alice" demo demo_rw -c 'select 1'
 
   # A certificate of $short_ttl seconds, from the second pgated; the first one
   # trusts the same CA.

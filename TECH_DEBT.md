@@ -8,7 +8,7 @@ par sujet : ce qui se passe, pourquoi c'est ainsi, ce qu'il faudrait faire.
 **Constat.** Une fois `pgated` authentifié auprès de la base cible, une
 `ErrorResponse` qu'elle renvoie avant la fin de l'ouverture de session est
 transmise au client octet pour octet
-(`crates/pgate-proxy/src/pg/session/serve.rs`, `open_upstream`, cas `UpstreamError::Refused { authenticated: true, .. }`). Son texte vient de
+(`crates/pgate-proxy/src/pg/session/serve/access.rs`, `open_upstream`, cas `UpstreamError::Refused { authenticated: true, .. }`). Son texte vient de
 PostgreSQL et peut nommer ce que `pgate` cache par ailleurs : le nom réel de
 la base (`dbname` de la configuration, quand il diffère du nom exposé), ou le
 rôle tel que la cible le connaît.
@@ -35,47 +35,6 @@ par `sh -n`). L'image, elle, a été construite et démarrée en local.
 **À faire.** Au premier tag `v*`, suivre le workflow jusqu'au bout et essayer
 les deux scripts d'installation sur un poste vierge ; corriger puis retirer
 cette entrée.
-
-## La CI et la suite end to end n'ont jamais tourné sur le dépôt
-
-**Constat.** `.github/workflows/ci.yml` (fmt, clippy, tests, job `e2e`) n'a
-pas encore été exécuté : les vérifications ont toutes été faites sur un poste
-(macOS). `tests/e2e/run.sh` y passe, sauf pour pgjdbc.
-
-**Pourquoi.** Le dépôt n'avait pas été poussé au moment où la suite a été
-écrite.
-
-**À faire.** Au premier push, suivre le passage complet et corriger ce qui
-ne tient que sur un poste (chemins, `host.docker.internal` sous Linux, temps
-de démarrage de Keycloak).
-
-## pgjdbc n'a jamais été passé
-
-**Constat.** Le client pgjdbc de `tests/e2e/clients/` n'a été lancé ni en
-local ni en CI. DBeaver, DataGrip et les applications JVM ne sont donc
-vérifiés qu'indirectement, et le critère « client JDBC » reste sur parole
-([`docs/compatibility.md`](docs/compatibility.md)).
-
-**Pourquoi.** L'image et le pilote n'ont pas pu être téléchargés (réseau trop
-lent le jour de l'écriture).
-
-**À faire.** `E2E_CLIENTS=pgjdbc tests/e2e/run.sh`, en direct et à travers le
-tunnel ; mettre à jour la ligne pgjdbc et la première limitation de
-`docs/compatibility.md`.
-
-## Des fichiers dépassent la limite de taille de `CLAUDE.md`
-
-**Constat.** Écrits avant la règle (300 lignes visées, 400 au plus) :
-`crates/pgate-proxy/tests/pg_relay.rs` (~750), `src/store.rs` (~580),
-`tests/postgres.rs` (~530), `src/config.rs` (~490), `tests/e2e/run.sh`
-(~480).
-
-**Pourquoi.** La règle demande de les découper avant de les étendre, pas de
-les reprendre tous d'un coup.
-
-**À faire.** À la prochaine modification de chacun : un commit qui déplace
-sans modifier (module répertoire, un fichier par thème de test, `lib.sh`
-pour le script), puis la modification.
 
 ## Pas de jeton IAM vers les bases managées
 

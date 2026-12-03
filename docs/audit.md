@@ -146,6 +146,41 @@ qui monte (une base cible ne répond plus),
 n'entre), `pgate_audit_dropped_total` qui bouge, `pgate_pg_sessions_active`
 proche de `max_sessions`.
 
+## Tableau de bord Grafana
+
+[`deploy/grafana/pgate.json`](https://github.com/Plawn/pgate/blob/master/deploy/grafana/pgate.json)
+est un tableau de bord bâti sur les métriques ci-dessus, et sur elles seules.
+Dans Grafana (10 ou plus) : *Dashboards → New → Import*, charger le fichier,
+choisir la source Prometheus. Son identifiant est `pgate` : un nouvel import
+remplace le précédent.
+
+Prometheus doit collecter chaque instance, pas le répartiteur — les jauges
+sont celles d'une instance, et le tableau les additionne :
+
+```yaml
+scrape_configs:
+  - job_name: pgate
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["pgated-1:8080", "pgated-2:8080"]
+```
+
+Les filtres `Instance` et `Database` viennent des étiquettes `instance` (posée
+par Prometheus) et `database`.
+
+| Rangée | Ce qu'on y lit |
+|---|---|
+| Sessions | sessions en cours par base et par instance, ouvertures par seconde, durée de l'ouverture côté client (TLS, certificat) |
+| Refusals | refus par raison, part des connexions refusées |
+| Certificates and control API | certificats émis et refusés, requêtes HTTP par statut et par route, 5xx, 429 (limites de débit), 401/403, latence |
+| Target databases | connexions à la base cible par issue, leur durée, part des échecs |
+| Keycloak follow-up | état du suivi, temps depuis le dernier cycle complet, cycles en échec ; vide si Keycloak n'est pas suivi |
+| State store and health | refus `locks_unavailable`, événements d'audit perdus, verrous en vigueur |
+
+Ce que le tableau ne montre pas, faute de métrique : la durée des sessions,
+leurs fins par motif (elles sont dans le [journal d'audit](#la-piste-daudit)),
+et l'état de la base d'état autrement que par ses effets.
+
 ## Sondes
 
 | Chemin | Répond | À brancher sur |

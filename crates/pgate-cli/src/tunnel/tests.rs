@@ -23,7 +23,10 @@ fn user_and_database_are_forced_and_the_rest_is_kept() {
             ("options", "-c search_path=app"),
         ],
     );
-    let rewritten = parse_startup(&body).unwrap().encode_as("demo_ro", "demo");
+    let proxy = ApplicationName::cli("proxy");
+    let rewritten = parse_startup(&body)
+        .unwrap()
+        .encode_as("demo_ro", "demo", &proxy);
 
     assert_eq!(
         rewritten[..4],
@@ -37,7 +40,7 @@ fn user_and_database_are_forced_and_the_rest_is_kept() {
             parameters: [
                 ("user", "demo_ro"),
                 ("database", "demo"),
-                ("application_name", "DBeaver"),
+                ("application_name", "pgate-cli/proxy DBeaver"),
                 ("options", "-c search_path=app"),
             ]
             .map(|(name, value)| (name.to_owned(), value.to_owned()))
@@ -47,16 +50,20 @@ fn user_and_database_are_forced_and_the_rest_is_kept() {
 }
 
 #[test]
-fn a_client_that_names_no_database_still_gets_ours() {
+fn a_client_that_names_no_database_still_gets_ours_and_our_application() {
     let body = startup(196_610, &[("user", "anyone")]);
-    let rewritten = parse_startup(&body).unwrap().encode_as("alice", "demo");
+    let query = ApplicationName::cli("query");
+    let rewritten = parse_startup(&body)
+        .unwrap()
+        .encode_as("alice", "demo", &query);
     let parsed = parse_startup(&rewritten[4..]).unwrap();
     assert_eq!(parsed.protocol, 196_610, "protocol 3.2 is passed along");
     assert_eq!(
         parsed.parameters,
         [
             ("user".to_owned(), "alice".to_owned()),
-            ("database".to_owned(), "demo".to_owned())
+            ("database".to_owned(), "demo".to_owned()),
+            ("application_name".to_owned(), "pgate-cli/query".to_owned()),
         ]
     );
 }

@@ -13,10 +13,12 @@
 //! another terminal renews it without restarting the tunnel, and a `pgate
 //! logout` closes the door for new connections.
 
+mod application;
 mod startup;
 
 use std::net::SocketAddr;
 
+pub use self::application::ApplicationName;
 use self::startup::*;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -58,6 +60,8 @@ pub struct Tunnel {
     pub port: u16,
     pub database: String,
     pub user: String,
+    /// Put before the `application_name` of each client.
+    pub application: ApplicationName,
 }
 
 /// Listens on `bind` and relays until the process is interrupted.
@@ -93,6 +97,7 @@ pub fn run(tunnel: Tunnel, bind: SocketAddr, announce: impl FnOnce(SocketAddr)) 
                     continue;
                 }
             };
+            let _ = stream.set_nodelay(true);
             let tunnel = tunnel.clone();
             tokio::spawn(async move {
                 if let Err(refusal) = tunnel.serve(stream).await {
@@ -104,8 +109,12 @@ pub fn run(tunnel: Tunnel, bind: SocketAddr, announce: impl FnOnce(SocketAddr)) 
 }
 
 impl Tunnel {
-    async fn serve(&self, mut local: TcpStream) -> std::result::Result<(), Refusal> {
-        let _ = local.set_nodelay(true);
+    /// Relays one local client, over TCP or in memory (`pgate db query`).
+    /// A refusal is said to the client, then returned.
+    pub async fn serve<S>(&self, mut local: S) -> std::result::Result<(), Refusal>
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
+    {
         let first = match timeout(STARTUP_TIMEOUT, read_first(&mut local)).await {
             Ok(Ok(first)) => first,
             // A driver that wanted TLS and left, a port probe: nobody to tell.
@@ -127,7 +136,7 @@ impl Tunnel {
                         return Err(refusal);
                     }
                 };
-                let message = startup.encode_as(&self.user, &self.database);
+                let message = startup.encode_as(&self.user, &self.database, &self.application);
                 if upstream.write_all(&message).await.is_ok() {
                     // Either side hanging up ends the session; that is not an
                     // error worth a line.

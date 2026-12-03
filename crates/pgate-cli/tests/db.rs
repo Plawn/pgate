@@ -52,7 +52,7 @@ fn the_tunnel_relays_plain_clients_with_the_login_certificate() {
     let expected = [
         ("user", "demo_ro"),
         ("database", "demo"),
-        ("application_name", "DBeaver"),
+        ("application_name", "pgate-cli/proxy DBeaver"),
     ]
     .map(|(name, value)| (name.to_owned(), value.to_owned()))
     .to_vec();

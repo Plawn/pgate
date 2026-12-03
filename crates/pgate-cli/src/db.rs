@@ -201,6 +201,7 @@ pub fn proxy(options: ProxyOptions) -> Result<()> {
         port: endpoint.port,
         database: access.database.into_string(),
         user: access.user,
+        application: tunnel::ApplicationName::cli("proxy"),
     };
     tunnel::run(
         tunnel,

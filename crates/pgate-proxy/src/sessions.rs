@@ -56,7 +56,7 @@ struct Entry {
     close: watch::Sender<Option<CloseReason>>,
 }
 
-fn random_id(bytes: usize) -> String {
+pub(crate) fn random_id(bytes: usize) -> String {
     let mut raw = vec![0u8; bytes];
     // Not a secret, only a name: a failed draw costs uniqueness, not safety.
     let _ = getrandom::fill(&mut raw);

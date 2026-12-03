@@ -40,6 +40,7 @@ async fn instance() -> Instance {
     tokio::spawn(pgate_proxy::revocation::run(
         locks.clone(),
         sessions.clone(),
+        pgate_proxy::access_requests::Grants::new(store.clone()),
         std::sync::Arc::default(),
         Duration::from_secs(1),
         shutdown.clone(),

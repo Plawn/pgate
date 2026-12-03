@@ -8,6 +8,7 @@ pub mod pg;
 #[cfg(unix)]
 pub mod real_pg;
 pub mod relay;
+pub mod requests;
 
 use std::time::Duration;
 

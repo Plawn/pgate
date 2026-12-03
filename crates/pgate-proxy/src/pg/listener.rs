@@ -103,7 +103,7 @@ impl Plugin for PgListener {
     ) -> Result<Self::Provided, PluginBuildError> {
         let listener = settings.listener;
         let resync = settings.store.resync_interval();
-        let revocation = (locks.clone(), sessions.clone());
+        let revocation = (locks.clone(), sessions.clone(), policy.grants().clone());
         crate::metrics::expose(&locks);
         let handle = PgListenerHandle::default();
         let pool = SessionPool {
@@ -134,7 +134,7 @@ impl Plugin for PgListener {
                 "policy reload",
                 crate::policy::reload_on_sighup(policy, shutdown.clone()),
             );
-            let (locks, sessions) = revocation.clone();
+            let (locks, sessions, grants) = revocation.clone();
             // Outlives `shutdown`: the sessions that are draining can still be
             // revoked, killed or cancelled from another instance.
             let drained = CancelToken::new();
@@ -143,7 +143,7 @@ impl Plugin for PgListener {
             serve.track_named("audit", audit.clone().run(drained.clone()));
             serve.track_named(
                 "revocation sync",
-                crate::revocation::run(locks, sessions, cancels, resync, drained.clone()),
+                crate::revocation::run(locks, sessions, grants, cancels, resync, drained.clone()),
             );
             serve.track_named("pg listener", async move {
                 let bound = match bind.await {

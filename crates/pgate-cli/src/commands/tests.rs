@@ -42,6 +42,8 @@ fn databases_are_listed_in_aligned_columns() {
     let access = |name: &str, roles: &[&str]| DatabaseAccess {
         name: DatabaseName::of(name),
         roles: roles.iter().map(|&role| RoleName::of(role)).collect(),
+        temporary: Vec::new(),
+        requestable: Vec::new(),
     };
     assert_eq!(
         databases_table(&[

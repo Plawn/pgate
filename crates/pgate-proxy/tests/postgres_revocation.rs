@@ -147,6 +147,7 @@ async fn a_lock_taken_on_another_instance_drops_the_session_here() {
     tokio::spawn(pgate_proxy::revocation::run(
         locks.clone(),
         sessions.clone(),
+        pgate_proxy::access_requests::Grants::default(),
         Arc::default(),
         Duration::from_secs(10),
         shutdown.clone(),

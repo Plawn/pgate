@@ -2,7 +2,7 @@ use super::*;
 use crate::config::{DatabaseSettings, RoleSettings};
 use crate::pg::upstream::Target;
 
-fn targets() -> Targets {
+pub(super) fn targets() -> Targets {
     let target = |name: &str, roles: &[&str]| {
         let mut settings = DatabaseSettings::plaintext("127.0.0.1", 5432);
         for role in roles {
@@ -18,7 +18,7 @@ fn targets() -> Targets {
     ])
 }
 
-fn rule(group: &str, database: &str, roles: &[&str]) -> PolicyRule {
+pub(super) fn rule(group: &str, database: &str, roles: &[&str]) -> PolicyRule {
     PolicyRule {
         group: GroupName::of(group),
         database: DatabaseName::of(database),
@@ -38,14 +38,14 @@ fn policy() -> Policy {
     .unwrap()
 }
 
-fn allowed(decision: &Decision) -> Option<(&str, &str)> {
+pub(super) fn allowed(decision: &Decision) -> Option<(&str, &str)> {
     match decision {
         Decision::Allow(grant) => Some((&grant.role, &grant.group)),
         Decision::Deny(_) => None,
     }
 }
 
-fn denied(decision: Decision) -> Vec<RoleName> {
+pub(super) fn denied(decision: Decision) -> Vec<RoleName> {
     match decision {
         Decision::Deny(denial) => denial.usable_roles,
         Decision::Allow(grant) => panic!("allowed as {grant:?}"),
@@ -118,6 +118,7 @@ fn the_only_usable_role_is_the_default() {
             database: DatabaseName::of("demo"),
             role: RoleName::of("demo_ro"),
             group: GroupName::of("db-app-read"),
+            request: None,
             defaulted: true,
         })
     );
@@ -141,23 +142,14 @@ fn accesses_list_only_what_the_identity_may_use() {
     let alice = Identity::of("sub-alice", "alice", ["db-app-read"]);
     assert_eq!(
         policy.accesses(&alice),
-        [Access {
-            database: DatabaseName::of("demo"),
-            roles: vec![RoleName::of("demo_ro")],
-        }]
+        [Access::held(DatabaseName::of("demo"), vec![RoleName::of("demo_ro")])]
     );
     let dana = Identity::of("sub-d", "dana", ["finance", "db-app-write", "db-app-read"]);
     assert_eq!(
         policy.accesses(&dana),
         [
-            Access {
-                database: DatabaseName::of("billing"),
-                roles: vec![RoleName::of("billing_ro")],
-            },
-            Access {
-                database: DatabaseName::of("demo"),
-                roles: vec![RoleName::of("demo_ro"), RoleName::of("demo_rw")],
-            },
+            Access::held(DatabaseName::of("billing"), vec![RoleName::of("billing_ro")]),
+            Access::held(DatabaseName::of("demo"), vec![RoleName::of("demo_ro"), RoleName::of("demo_rw")]),
         ]
     );
 }
@@ -195,6 +187,7 @@ fn the_file_is_reloaded_all_or_nothing() {
     let settings = PolicySettings {
         rules: vec![rule("db-app-read", "demo", &["demo_ro"])],
         file: Some(path.display().to_string()),
+        ..PolicySettings::default()
     };
     let policy = Policy::load(&settings, &targets()).unwrap();
     let dana = Identity::of("sub-d", "dana", ["finance", "db-app-read", "db-app-write"]);

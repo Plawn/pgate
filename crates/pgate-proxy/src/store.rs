@@ -23,14 +23,20 @@ pub const KILL_CHANNEL: &str = "pgate_kill";
 /// payload is the client's key (`CancelKey::to_payload`).
 pub const CANCEL_CHANNEL: &str = "pgate_cancel";
 
+/// An access request was approved; the payload is its id.
+pub const ACCESS_CHANNEL: &str = "pgate_access";
+
 /// A session row not refreshed for this long belongs to a dead instance.
 const SESSION_STALE_SECS: i64 = 60;
 
+mod access;
 mod audit;
 mod identities;
 mod locks;
 mod rate;
 mod sessions;
+
+pub use self::access::ActiveGrant;
 
 pub type StoreError = sqlx::Error;
 
@@ -131,7 +137,7 @@ impl Store {
     pub async fn listen(&self) -> Result<PgListener, StoreError> {
         let mut listener = PgListener::connect_with(self.pool()?).await?;
         listener
-            .listen_all([LOCKS_CHANNEL, KILL_CHANNEL, CANCEL_CHANNEL])
+            .listen_all([LOCKS_CHANNEL, KILL_CHANNEL, CANCEL_CHANNEL, ACCESS_CHANNEL])
             .await?;
         Ok(listener)
     }

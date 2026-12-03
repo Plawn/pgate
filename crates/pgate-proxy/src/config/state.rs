@@ -1,4 +1,5 @@
-//! `pgate.store`, `pgate.keycloak_sync` and `pgate.sync_webhook`.
+//! `pgate.store`, `pgate.keycloak_sync`, `pgate.sync_webhook` and
+//! `pgate.access_requests`.
 
 use std::time::Duration;
 
@@ -140,6 +141,35 @@ impl std::fmt::Debug for SyncWebhookSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SyncWebhookSettings")
             .field("secret", &self.secret.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
+}
+
+/// Access requests (docs/access-requests.md). What can be asked for and who
+/// answers is in the policy; this is about telling people.
+#[derive(Deserialize, Clone, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct AccessRequestsSettings {
+    /// Where a new request is announced: a JSON `POST` a Slack incoming
+    /// webhook understands. Unset or empty: nobody is told.
+    #[serde(deserialize_with = "super::unset::when_empty")]
+    pub webhook_url: Option<String>,
+    /// How long the announcement may take before it is given up.
+    pub webhook_timeout_secs: Option<std::num::NonZeroU64>,
+}
+
+impl AccessRequestsSettings {
+    pub fn webhook_timeout(&self) -> Duration {
+        Duration::from_secs(self.webhook_timeout_secs.map_or(5, |secs| secs.get()))
+    }
+}
+
+// Hand-written: the URL of an incoming webhook is its own secret.
+impl std::fmt::Debug for AccessRequestsSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AccessRequestsSettings")
+            .field("webhook_url", &self.webhook_url.as_ref().map(|_| "<redacted>"))
+            .field("webhook_timeout_secs", &self.webhook_timeout_secs)
             .finish()
     }
 }

@@ -3,7 +3,9 @@
 
 mod common;
 
-use pgate_common::api::{DatabaseAccess, DatabasesResponse, ProxyResponse};
+use std::num::NonZeroU64;
+
+use pgate_common::api::{DatabaseAccess, DatabasesResponse, ProxyResponse, RequestableRole};
 use pgate_common::{DatabaseName, RoleName};
 use pgate_proxy::PgatedApp;
 use pgate_proxy::config::{PgateSettings, UpstreamTls};
@@ -89,19 +91,34 @@ async fn databases_lists_only_what_the_groups_grant(app: TestApp, jwt: TestJwt) 
         response.assert_ok();
         response.json::<DatabasesResponse>().databases
     };
-    let demo = |roles: &[&str]| {
+    let demo = |roles: &[&str], requestable: &[&str]| {
         vec![DatabaseAccess {
             name: DatabaseName::of("demo"),
             roles: roles.iter().map(|&role| RoleName::of(role)).collect(),
+            temporary: Vec::new(),
+            requestable: requestable
+                .iter()
+                .map(|&role| RequestableRole {
+                    role: RoleName::of(role),
+                    max_ttl_secs: NonZeroU64::new(3600).unwrap(),
+                })
+                .collect(),
         }]
     };
 
-    assert_eq!(list(&["db-app-read"]).await, demo(&["demo_ro"]));
-    assert_eq!(list(&["db-app-write"]).await, demo(&["demo_ro", "demo_rw"]));
-    // Both groups: each role once.
+    // What the group holds, and what it may ask for (docs/access-requests.md).
+    assert_eq!(
+        list(&["db-app-read"]).await,
+        demo(&["demo_ro"], &["demo_rw"])
+    );
+    assert_eq!(
+        list(&["db-app-write"]).await,
+        demo(&["demo_ro", "demo_rw"], &[])
+    );
+    // Both groups: each role once, and nothing left to ask for.
     assert_eq!(
         list(&["db-app-read", "db-app-write"]).await,
-        demo(&["demo_ro", "demo_rw"])
+        demo(&["demo_ro", "demo_rw"], &[])
     );
     // No group of the policy: nothing, not even that `demo` exists.
     assert!(list(&[]).await.is_empty());

@@ -74,6 +74,7 @@ async fn a_cancel_request_reaches_the_instance_that_holds_the_session() {
         tokio::spawn(pgate_proxy::revocation::run(
             server.locks.clone(),
             server.sessions.clone(),
+            pgate_proxy::access_requests::Grants::default(),
             server.context.cancels(),
             Duration::from_secs(10),
             server.shutdown.clone(),

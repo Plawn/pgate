@@ -1,0 +1,232 @@
+//! Asking, listing and answering: the rules of an access request, on top of
+//! the state store that holds them.
+
+use pgate_common::api::{AccessRequest, NewAccessRequest, RequestState};
+use pgate_common::{Identity, RequestId};
+use r2e::prelude::*;
+
+use super::webhook::{Webhook, lifetime};
+use crate::config::PgateSettings;
+use crate::policy::Policy;
+use crate::sessions::random_id;
+use crate::store::{Store, StoreError};
+
+/// Why a request, or its answer, is refused.
+#[derive(Debug, thiserror::Error)]
+pub enum RequestError {
+    #[error(
+        "access requests are disabled: pgated runs without a state store (pgate.store.url)"
+    )]
+    Disabled,
+    /// One answer for "no such database", "no such role" and "not for
+    /// you", as on the PostgreSQL port.
+    #[error(
+        "you may not ask for role \"{role}\" on database \"{database}\": \
+         `pgate db ls` shows what you may ask for"
+    )]
+    NotRequestable { database: String, role: String },
+    #[error("an access to role \"{role}\" on database \"{database}\" lasts {max} at most")]
+    TooLong {
+        database: String,
+        role: String,
+        max: String,
+    },
+    #[error("you already hold role \"{role}\" on database \"{database}\"")]
+    AlreadyHeld { database: String, role: String },
+    #[error(
+        "you already have a request waiting for role \"{role}\" on database \"{database}\""
+    )]
+    AlreadyPending { database: String, role: String },
+    #[error("no access request \"{0}\"")]
+    NotFound(String),
+    #[error("request \"{id}\" is not waiting for an answer: it is {status}")]
+    NotPending { id: String, status: &'static str },
+    #[error("nobody answers their own request")]
+    OwnRequest,
+    #[error("you are not an approver of this request")]
+    NotApprover,
+    #[error("this needs the pgate administrator role, or to be an approver")]
+    NoRequestsToAnswer,
+    #[error("the state store is unreachable, try again later")]
+    Store(#[from] StoreError),
+}
+
+/// The answer to a request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    Approve,
+    Deny { note: Option<String> },
+}
+
+#[derive(Clone)]
+pub struct AccessRequests {
+    store: Store,
+    policy: Policy,
+    webhook: Option<Webhook>,
+}
+
+impl AccessRequests {
+    pub fn new(store: Store, policy: Policy, webhook: Option<Webhook>) -> Self {
+        Self {
+            store,
+            policy,
+            webhook,
+        }
+    }
+
+    fn enabled(&self) -> Result<(), RequestError> {
+        if self.store.is_shared() {
+            Ok(())
+        } else {
+            Err(RequestError::Disabled)
+        }
+    }
+
+    /// Records what `requester` asks for, and tells the approvers.
+    pub async fn create(
+        &self,
+        requester: &Identity,
+        new: NewAccessRequest,
+    ) -> Result<AccessRequest, RequestError> {
+        self.enabled()?;
+        let (database, role) = (new.database.to_string(), new.role.to_string());
+        if self.policy.holds(requester, &database, &role) {
+            return Err(RequestError::AlreadyHeld { database, role });
+        }
+        let Some(askable) = self.policy.askable(requester, &database, &role) else {
+            return Err(RequestError::NotRequestable { database, role });
+        };
+        if new.ttl_secs > askable.max_ttl_secs {
+            return Err(RequestError::TooLong {
+                database,
+                role,
+                max: lifetime(askable.max_ttl_secs.get()),
+            });
+        }
+        let id = RequestId::new(random_id(4)).expect("a hexadecimal id is a valid name");
+        let created = self
+            .store
+            .create_request(&id, requester, &new, &askable.groups)
+            .await?;
+        let Some(request) = created else {
+            return Err(RequestError::AlreadyPending { database, role });
+        };
+        tracing::info!(
+            target: "pgate::audit",
+            event = "access_requested",
+            request = %request.id,
+            sub = %request.sub,
+            username = %request.username,
+            database = %request.database,
+            role = %request.role,
+            reason = %request.reason,
+            ttl_secs = request.ttl_secs.get(),
+            "temporary access requested"
+        );
+        if let Some(webhook) = &self.webhook {
+            webhook.announce(&request);
+        }
+        Ok(request)
+    }
+
+    /// The requests of `requester`, newest first.
+    pub async fn mine(&self, requester: &Identity) -> Result<Vec<AccessRequest>, RequestError> {
+        self.enabled()?;
+        Ok(self.store.requests_of(&requester.sub).await?)
+    }
+
+    /// What `reader` may see of everybody's requests: all of them for an
+    /// administrator, the ones they may answer for an approver. Without
+    /// `all`, only the ones waiting for an answer.
+    pub async fn list(
+        &self,
+        reader: &Identity,
+        all: bool,
+    ) -> Result<Vec<AccessRequest>, RequestError> {
+        if !reader.is_admin && !self.policy.is_approver(reader) {
+            return Err(RequestError::NoRequestsToAnswer);
+        }
+        self.enabled()?;
+        let mut requests = self.store.requests(!all).await?;
+        if !reader.is_admin {
+            requests.retain(|request| self.policy.may_decide(reader, request));
+        }
+        Ok(requests)
+    }
+
+    /// Answers a pending request. An approval takes effect at once here, and
+    /// on the other instances as soon as the store tells them.
+    pub async fn decide(
+        &self,
+        approver: &Identity,
+        id: &str,
+        verdict: Verdict,
+    ) -> Result<AccessRequest, RequestError> {
+        self.enabled()?;
+        let not_found = || RequestError::NotFound(id.to_owned());
+        let request = self.store.request(id).await?.ok_or_else(not_found)?;
+        if request.sub == approver.sub {
+            return Err(RequestError::OwnRequest);
+        }
+        if !self.policy.may_decide(approver, &request) {
+            return Err(RequestError::NotApprover);
+        }
+        let not_pending = |state: &RequestState| RequestError::NotPending {
+            id: id.to_owned(),
+            status: state.status(),
+        };
+        if request.state != RequestState::Pending {
+            return Err(not_pending(&request.state));
+        }
+        let decided = match &verdict {
+            Verdict::Approve => self.store.approve_request(id, approver).await?,
+            Verdict::Deny { note } => {
+                self.store
+                    .deny_request(id, approver, note.as_deref())
+                    .await?
+            }
+        };
+        let Some(decided) = decided else {
+            // Somebody else answered in between.
+            let now = self.store.request(id).await?.ok_or_else(not_found)?;
+            return Err(not_pending(&now.state));
+        };
+        let event = match verdict {
+            Verdict::Approve => "access_approved",
+            Verdict::Deny { .. } => "access_denied",
+        };
+        tracing::info!(
+            target: "pgate::audit",
+            event,
+            request = %decided.id,
+            sub = %decided.sub,
+            username = %decided.username,
+            database = %decided.database,
+            role = %decided.role,
+            author = %approver.username,
+            expires_at = decided.state.expires_at(),
+            "access request answered"
+        );
+        if verdict == Verdict::Approve
+            && let Err(error) = self.policy.grants().resync().await
+        {
+            // The periodic pass reads it within seconds.
+            tracing::warn!(%error, "cannot read the granted accesses from the state store");
+        }
+        Ok(decided)
+    }
+}
+
+#[producer]
+pub fn create_access_requests(
+    store: Store,
+    policy: Policy,
+    settings: PgateSettings,
+) -> AccessRequests {
+    let config = &settings.access_requests;
+    let webhook = config
+        .webhook_url
+        .clone()
+        .map(|url| Webhook::new(url, config.webhook_timeout()));
+    AccessRequests::new(store, policy, webhook)
+}

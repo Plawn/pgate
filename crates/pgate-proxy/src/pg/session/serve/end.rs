@@ -8,6 +8,20 @@ pub(super) enum End {
     Shutdown,
     Closed(CloseReason),
     Expired,
+    /// The approved request the role was held by reached its end.
+    AccessExpired,
+}
+
+/// Resolves when the access a request gave ends; never for a role held by
+/// rule.
+pub(super) async fn lease_over(request: Option<&Temporary>) {
+    match request {
+        Some(request) => {
+            let left = request.expires_at.saturating_sub(unix_now());
+            tokio::time::sleep(Duration::from_secs(left)).await
+        }
+        None => std::future::pending().await,
+    }
 }
 
 impl End {
@@ -22,6 +36,7 @@ impl End {
             Self::Closed(CloseReason::Killed) => "killed",
             Self::Closed(CloseReason::MembershipChanged { .. }) => "membership_changed",
             Self::Expired => "certificate_expired",
+            Self::AccessExpired => "access_expired",
         }
     }
 
@@ -49,6 +64,10 @@ impl End {
             Self::Expired => {
                 Some(termination("your pgate certificate has expired").hint(LOGIN_HINT))
             }
+            Self::AccessExpired => Some(
+                termination("your temporary access to this database has expired")
+                    .hint("`pgate request create` asks for a new one."),
+            ),
         }
     }
 }

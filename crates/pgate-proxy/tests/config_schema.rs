@@ -67,3 +67,44 @@ fn databases_and_roles_have_a_name() {
     let error = refusal("databases:\n  app:\n    host: db.internal\n    roles:\n      '': {}\n");
     assert!(error.contains("empty"), "{error}");
 }
+
+#[test]
+fn a_requestable_role_has_approvers_and_a_lifetime() {
+    let rule = |more: &str| {
+        format!(
+            "policy:\n  requestable:\n    - group: devs\n      database: app\n      \
+             roles: [app_rw]\n{more}"
+        )
+    };
+    let settings = read(&rule(
+        "      approvers: [leads]\n      max_ttl_secs: 3600\n",
+    ))
+    .unwrap();
+    let [requestable] = &settings.policy.requestable[..] else {
+        panic!("one rule")
+    };
+    assert_eq!(requestable.approvers, ["leads"]);
+    assert_eq!(requestable.max_ttl_secs.get(), 3600);
+
+    let error = refusal(&rule("      approvers: [leads]\n      max_ttl_secs: 0\n"));
+    assert!(error.contains("nonzero"), "{error}");
+    let error = refusal(&rule("      approvers: [leads]\n"));
+    assert!(error.contains("max_ttl_secs"), "{error}");
+    let error = refusal(&rule("      max_ttl_secs: 60\n"));
+    assert!(error.contains("approvers"), "{error}");
+    let error = refusal(&rule("      approvers: ['']\n      max_ttl_secs: 60\n"));
+    assert!(error.contains("empty"), "{error}");
+}
+
+#[test]
+fn the_webhook_of_access_requests_is_optional() {
+    let settings = read("access_requests: { webhook_url: '' }\n").unwrap();
+    assert_eq!(settings.access_requests.webhook_url, None);
+    let settings = read("access_requests: { webhook_url: 'https://hooks.example/T0/B0/secret' }\n");
+    let settings = settings.unwrap();
+    assert!(settings.access_requests.webhook_url.is_some());
+    // The URL of a webhook is its secret.
+    assert!(!format!("{:?}", settings.access_requests).contains("secret"));
+    let error = refusal("access_requests: { webhook_timeout_secs: 0 }\n");
+    assert!(error.contains("nonzero"), "{error}");
+}

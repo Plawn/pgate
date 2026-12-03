@@ -4,6 +4,10 @@ use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::access::{
+    AccessRequest, AccessRequestBody, AccessRequestsResponse, DenyBody, InvalidAccessRequest,
+    NewAccessRequest, RequestState, RequestableRole, TemporaryRole,
+};
 pub use crate::lock::{InvalidLockRequest, LockBody, LockRequest, LockTarget};
 use crate::names::{DatabaseName, RoleName, SessionId, Sub, Username};
 
@@ -92,6 +96,13 @@ pub struct DatabaseAccess {
     pub name: DatabaseName,
     /// The PostgreSQL roles the caller may use there.
     pub roles: Vec<RoleName>,
+    /// Those of `roles` held for a time only, by an approved access request.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub temporary: Vec<TemporaryRole>,
+    /// The roles the caller does not hold and may ask for
+    /// (`pgate request create`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requestable: Vec<RequestableRole>,
 }
 
 /// Answer of `GET /api/v1/proxy`: where the PostgreSQL port is and how to

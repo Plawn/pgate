@@ -13,7 +13,7 @@ use r2e::rt::{self, CancelToken, TcpStream};
 use tokio_rustls::server::TlsStream;
 
 use self::access::{Access, authorize, open_upstream, unix_secs};
-use self::end::End;
+use self::end::{End, lease_over};
 use super::refusal::{
     LOGIN_HINT, audit_refusal, lock_refusal, membership_detail, membership_refusal, refuse,
     termination,
@@ -25,7 +25,7 @@ use crate::metrics::{self, ActiveSession, METRICS};
 use crate::pg::protocol::{ErrorResponse, sqlstate};
 use crate::pg::query_log::QueryTap;
 use crate::pg::upstream::{self, Target, Upstream, UpstreamAuth, UpstreamError};
-use crate::policy::{Decision, Grant};
+use crate::policy::{Decision, Grant, Temporary};
 use crate::sessions::{CloseReason, NewSession};
 
 /// `AuthenticationOk`: the client is in. Sent only once the target is too.
@@ -96,7 +96,11 @@ pub(super) async fn serve(
             role: role.clone(),
             client_addr: session.peer.to_string(),
             started_at: unix_now(),
-            expires_at: cert_expires_at,
+            // A role held on request ends with the request.
+            expires_at: grant
+                .request
+                .as_ref()
+                .map_or(cert_expires_at, |request| request.expires_at.min(cert_expires_at)),
             granted_by: granted_by.clone(),
             cert_issued_at,
         })
@@ -146,6 +150,7 @@ pub(super) async fn serve(
         %database,
         %role,
         %group,
+        request = grant.request.as_ref().map(|request| request.id.as_str()),
         "pg session opened"
     );
     let started = Instant::now();
@@ -183,6 +188,7 @@ pub(super) async fn serve(
         _ = drained(&shutdown, ctx.drain_timeout) => End::Shutdown,
         reason = open.closed() => End::Closed(reason),
         _ = tokio::time::sleep(validity) => End::Expired,
+        _ = lease_over(grant.request.as_ref()) => End::AccessExpired,
     };
 
     // Best effort: a message the relay was in the middle of is cut short, and

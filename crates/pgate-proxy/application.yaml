@@ -94,6 +94,21 @@ pgate:
       - group: db-app-write
         database: demo
         roles: [demo_ro, demo_rw]
+    # Roles a group may ask for, for a time, with a reason: a member of an
+    # `approvers` group answers, never the requester (docs/access-requests.md).
+    # Needs the state store below.
+    requestable:
+      - group: db-app-read
+        database: demo
+        roles: [demo_rw]
+        approvers: [db-app-write]
+        max_ttl_secs: 3600
+
+  access_requests:
+    # Empty: nobody is told. Otherwise each new request is posted there as
+    # {"text": "..."}, what a Slack incoming webhook expects.
+    webhook_url: ${PGATE_ACCESS_WEBHOOK_URL:}
+    webhook_timeout_secs: 5
 
   # Following Keycloak between two logins: users disabled or deleted there
   # are locked, groups taken away are withdrawn; see docs/revocation.md.

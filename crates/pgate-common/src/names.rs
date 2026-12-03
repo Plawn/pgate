@@ -157,6 +157,11 @@ name_type!(
     SessionId,
     "the session id"
 );
+name_type!(
+    /// One access request, as `pgate request ls` lists it.
+    RequestId,
+    "the request id"
+);
 
 #[cfg(test)]
 mod tests {

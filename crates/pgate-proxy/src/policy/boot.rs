@@ -5,12 +5,24 @@ use super::*;
 /// The policy of the configuration. `pgated` does not start on a policy that
 /// does not validate.
 #[producer]
-pub async fn load_policy(settings: PgateSettings, targets: Targets) -> Result<Policy, BootError> {
-    let policy = Policy::load(&settings.policy, &targets)
+pub async fn load_policy(
+    settings: PgateSettings,
+    targets: Targets,
+    grants: Grants,
+) -> Result<Policy, BootError> {
+    let enabled = grants.is_enabled();
+    let policy = Policy::load_with(&settings.policy, &targets, grants)
         .map_err(|error| BootError::from(error.to_string()))?;
+    let rules = policy.rules();
+    if !enabled && !rules.requestable.is_empty() {
+        tracing::warn!(
+            "the policy names requestable roles but pgate.store.url is not set: \
+             access requests are disabled"
+        );
+    }
     // A granted role `pgated` holds no secret for only works on a target that
     // trusts the proxy's address: worth a line, not a refusal to start.
-    for rule in policy.rules().iter() {
+    for rule in &rules.rules {
         let Some(target) = targets.get(&rule.database) else {
             continue;
         };
@@ -25,7 +37,8 @@ pub async fn load_policy(settings: PgateSettings, targets: Targets) -> Result<Po
         }
     }
     tracing::info!(
-        rules = policy.rules().len(),
+        rules = rules.rules.len(),
+        requestable = rules.requestable.len(),
         file = settings.policy.file.as_deref().unwrap_or("none"),
         "policy loaded"
     );

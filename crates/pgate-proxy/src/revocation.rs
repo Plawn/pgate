@@ -10,11 +10,12 @@ use std::time::Duration;
 
 use r2e::rt::{self, CancelToken};
 
+use crate::access_requests::Grants;
 use crate::locks::Locks;
 use crate::pg::cancel::{self, CancelRegistry};
 use crate::pg::protocol::CancelKey;
 use crate::sessions::{CloseReason, Sessions};
-use crate::store::{CANCEL_CHANNEL, KILL_CHANNEL, LOCKS_CHANNEL};
+use crate::store::{ACCESS_CHANNEL, CANCEL_CHANNEL, KILL_CHANNEL, LOCKS_CHANNEL};
 
 /// Pause before listening again after the store connection failed.
 const RECONNECT_DELAY: Duration = Duration::from_secs(1);
@@ -60,6 +61,7 @@ fn cancel_announced(cancels: &CancelRegistry, payload: &str) {
 pub async fn run(
     locks: Locks,
     sessions: Sessions,
+    grants: Grants,
     cancels: Arc<CancelRegistry>,
     interval: Duration,
     shutdown: CancelToken,
@@ -79,6 +81,7 @@ pub async fn run(
         };
         // Whatever was announced while nobody listened.
         sync(&locks, &sessions).await;
+        grants.sync().await;
 
         loop {
             let notified = async {
@@ -91,6 +94,8 @@ pub async fn run(
                 _ = shutdown.cancelled() => return,
                 _ = ticker.tick() => {
                     let synced = sync(&locks, &sessions).await;
+                    // Accesses past their end are marked, the others read again.
+                    grants.sync().await;
                     if synced != healthy {
                         healthy = synced;
                         if synced {
@@ -122,12 +127,15 @@ pub async fn run(
                         KILL_CHANNEL => {
                             sessions.close(notification.payload(), CloseReason::Killed);
                         }
+                        // An access was approved on another instance.
+                        ACCESS_CHANNEL => grants.sync().await,
                         CANCEL_CHANNEL => cancel_announced(&cancels, notification.payload()),
                         _ => {}
                     },
                     // The connection was lost and is back: catch up.
                     Ok(None) => {
                         sync(&locks, &sessions).await;
+                        grants.sync().await;
                     }
                     Err(error) => {
                         tracing::warn!(%error, "lost the notifications of the state store");

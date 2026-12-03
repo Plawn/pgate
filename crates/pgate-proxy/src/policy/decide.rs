@@ -1,0 +1,174 @@
+//! The one place the rules are matched, for the PostgreSQL port and for the
+//! API alike.
+
+use super::*;
+
+/// A role an identity may take on a database, and why.
+struct Usable {
+    database: DatabaseName,
+    role: RoleName,
+    group: GroupName,
+    request: Option<Temporary>,
+}
+
+impl Policy {
+    /// May `identity` open a session on `database` as `requested`?
+    ///
+    /// A client that has no role in mind sends its own username: it then gets
+    /// the role it may use on that database, provided there is exactly one.
+    pub fn authorize(&self, identity: &Identity, database: &str, requested: &str) -> Decision {
+        let mut usable = self.usable(&self.rules(), identity, database);
+        let found = match usable.iter().position(|usable| usable.role == requested) {
+            Some(found) => Some((found, false)),
+            None => (identity.username == requested && usable.len() == 1).then_some((0, true)),
+        };
+        match found {
+            Some((found, defaulted)) => {
+                let usable = usable.swap_remove(found);
+                Decision::Allow(Grant {
+                    database: usable.database,
+                    role: usable.role,
+                    group: usable.group,
+                    request: usable.request,
+                    defaulted,
+                })
+            }
+            None => Decision::Deny(Denial {
+                usable_roles: usable.into_iter().map(|usable| usable.role).collect(),
+            }),
+        }
+    }
+
+    /// Every group of `identity` that grants `role` on `database`: what a
+    /// session opened as that role stands on. For a role held on request,
+    /// the groups that let the identity ask for it.
+    pub fn granting_groups(&self, identity: &Identity, database: &str, role: &str) -> Vec<GroupName> {
+        let rules = self.rules();
+        let by_rule: Vec<GroupName> = rules
+            .rules
+            .iter()
+            .filter(|rule| rule.database == database && identity.in_group(&rule.group))
+            .filter(|rule| rule.roles.iter().any(|granted| granted == role))
+            .map(|rule| rule.group.clone())
+            .collect();
+        if !by_rule.is_empty() {
+            return by_rule;
+        }
+        asking(&rules, identity, database)
+            .filter(|rule| rule.roles.iter().any(|asked| asked == role))
+            .map(|rule| rule.group.clone())
+            .collect()
+    }
+
+    /// Everything `identity` may reach or ask for, sorted by database name.
+    pub fn accesses(&self, identity: &Identity) -> Vec<Access> {
+        let rules = self.rules();
+        let databases: BTreeSet<&DatabaseName> = rules
+            .rules
+            .iter()
+            .map(|rule| &rule.database)
+            .chain(rules.requestable.iter().map(|rule| &rule.database))
+            .collect();
+        databases
+            .into_iter()
+            .filter_map(|database| {
+                let usable = self.usable(&rules, identity, database);
+                let mut requestable: Vec<RequestableRole> = Vec::new();
+                for rule in asking(&rules, identity, database) {
+                    for role in &rule.roles {
+                        if usable.iter().any(|usable| usable.role == *role) {
+                            continue;
+                        }
+                        match requestable.iter_mut().find(|known| known.role == *role) {
+                            Some(known) => known.max_ttl_secs = known.max_ttl_secs.max(rule.max_ttl_secs),
+                            None => requestable.push(RequestableRole {
+                                role: role.clone(),
+                                max_ttl_secs: rule.max_ttl_secs,
+                            }),
+                        }
+                    }
+                }
+                let temporary = usable
+                    .iter()
+                    .filter_map(|usable| {
+                        Some(TemporaryRole {
+                            role: usable.role.clone(),
+                            expires_at: usable.request.as_ref()?.expires_at,
+                        })
+                    })
+                    .collect();
+                (!usable.is_empty() || !requestable.is_empty()).then(|| Access {
+                    database: database.clone(),
+                    roles: usable.into_iter().map(|usable| usable.role).collect(),
+                    temporary,
+                    requestable,
+                })
+            })
+            .collect()
+    }
+
+    /// Whether a rule gives `role` on `database` to `identity`, without any
+    /// request.
+    pub fn holds(&self, identity: &Identity, database: &str, role: &str) -> bool {
+        self.usable(&self.rules(), identity, database)
+            .iter()
+            .any(|usable| usable.role == role && usable.request.is_none())
+    }
+
+    /// The roles `identity` may take on `database`, once each: the ones of
+    /// the rules in rule order, then the ones held by an approved request.
+    ///
+    /// A request only counts while a `requestable` rule of a group the
+    /// identity is still in covers its role: leaving the group, or the rule
+    /// leaving the policy, ends the access like any other.
+    fn usable(&self, rules: &Rules, identity: &Identity, database: &str) -> Vec<Usable> {
+        let mut usable: Vec<Usable> = Vec::new();
+        for rule in &rules.rules {
+            if rule.database != database || !identity.in_group(&rule.group) {
+                continue;
+            }
+            for role in &rule.roles {
+                if !usable.iter().any(|known| known.role == *role) {
+                    usable.push(Usable {
+                        database: rule.database.clone(),
+                        role: role.clone(),
+                        group: rule.group.clone(),
+                        request: None,
+                    });
+                }
+            }
+        }
+        // The one that lasts longest comes first.
+        for grant in self.inner.grants.active(&identity.sub, database) {
+            if usable.iter().any(|known| known.role == grant.role) {
+                continue;
+            }
+            let covered = asking(rules, identity, database)
+                .find(|rule| rule.roles.contains(&grant.role));
+            if let Some(rule) = covered {
+                usable.push(Usable {
+                    database: grant.database,
+                    role: grant.role,
+                    group: rule.group.clone(),
+                    request: Some(Temporary {
+                        id: grant.id,
+                        expires_at: grant.expires_at,
+                    }),
+                });
+            }
+        }
+        usable
+    }
+}
+
+/// The `requestable` rules of `database` that speak of a group of `identity`.
+pub(super) fn asking<'a>(
+    rules: &'a Rules,
+    identity: &'a Identity,
+    database: &'a str,
+) -> impl Iterator<Item = &'a RequestableRule> {
+    rules
+        .requestable
+        .iter()
+        .filter(move |rule| rule.database == database && identity.in_group(&rule.group))
+}

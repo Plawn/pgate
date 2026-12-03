@@ -35,6 +35,8 @@ impl DatabasesController {
             .map(|access| DatabaseAccess {
                 name: access.database,
                 roles: access.roles,
+                temporary: access.temporary,
+                requestable: access.requestable,
             })
             .collect();
         Ok(Json(DatabasesResponse { databases }))

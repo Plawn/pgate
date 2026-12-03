@@ -7,6 +7,7 @@ use r2e::prelude::*;
 use r2e::r2e_executor::Executor;
 use r2e::r2e_prometheus::Prometheus;
 
+pub mod access_requests;
 pub mod audit;
 pub mod ca;
 pub mod config;
@@ -31,6 +32,7 @@ use controllers::certs::CertsController;
 use controllers::databases::DatabasesController;
 use controllers::health::HealthController;
 use controllers::info::{InfoController, ProxyController};
+use controllers::requests::RequestsController;
 use env::{AppEnv, setup_env};
 use pg::listener::PgListener;
 
@@ -59,10 +61,12 @@ impl App for PgatedApp {
             .register::<store::LoadStore>()
             .register::<locks::CreateLocks>()
             .register::<sessions::CreateSessions>()
+            .register::<access_requests::CreateGrants>()
             .register::<ca::LoadUserCa>()
             .register::<pg::tls::LoadPgTls>()
             .register::<pg::upstream::LoadTargets>()
             .register::<policy::LoadPolicy>()
+            .register::<access_requests::CreateAccessRequests>()
             .register::<rate_limit::CreateRateLimiters>()
             .register::<audit::CreateAudit>()
             .register::<controllers::health::CreateReadiness>()
@@ -94,6 +98,7 @@ impl App for PgatedApp {
             .register_controller::<DatabasesController>()
             .register_controller::<ProxyController>()
             .register_controller::<AdminController>()
+            .register_controller::<RequestsController>()
             .register_controller::<SyncController>()
             .register_controller::<HealthController>())
     }

@@ -48,6 +48,7 @@ pub struct PgateSettings {
     pub store: StoreSettings,
     pub keycloak_sync: KeycloakSyncSettings,
     pub sync_webhook: SyncWebhookSettings,
+    pub access_requests: AccessRequestsSettings,
     pub audit: AuditSettings,
 }
 
@@ -113,7 +114,9 @@ impl AuditSettings {
 #[serde(default, deny_unknown_fields)]
 pub struct PolicySettings {
     pub rules: Vec<PolicyRule>,
-    /// Path of a YAML file holding more `rules:`. Unlike the ones above, it
+    /// What can be held for a time, on request (docs/access-requests.md).
+    pub requestable: Vec<RequestableRule>,
+    /// Path of a YAML file holding more `rules:` and `requestable:`. Unlike the ones above, it
     /// is read again when `pgated` receives `SIGHUP`. An empty path (an unset
     /// `${PGATE_POLICY_FILE:}`) is no file.
     #[serde(deserialize_with = "unset::when_empty")]
@@ -131,3 +134,19 @@ pub struct PolicyRule {
     pub roles: Vec<RoleName>,
 }
 
+
+/// A role nobody of the group holds, and anybody of the group may ask for.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct RequestableRule {
+    /// Keycloak group whose members may ask.
+    pub group: GroupName,
+    /// Key of `pgate.databases`.
+    pub database: DatabaseName,
+    /// Postgres roles a member may ask for on that database.
+    pub roles: Vec<RoleName>,
+    /// Keycloak groups whose members answer the requests; never their own.
+    pub approvers: Vec<GroupName>,
+    /// The longest access a request may ask for. Never zero.
+    pub max_ttl_secs: NonZeroU64,
+}

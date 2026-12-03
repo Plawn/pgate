@@ -11,7 +11,7 @@ use common::*;
 fn env_prints_the_libpq_environment() {
     let stub = Stub::start();
     let home = Home::new("db-env");
-    assert_fails_with(&home.run(&["db", "env", "demo"]), "not logged in");
+    assert_fails_as(&home.run(&["db", "env", "demo"]), 3, "not logged in");
 
     stub.state().proxy = json!({
         "host": "pg.example.com",
@@ -50,7 +50,11 @@ fn env_prints_the_libpq_environment() {
     // Nothing to evaluate once the certificate is dead.
     expire_certificate(&home, &stub);
     let expired = home.run(&["db", "env", "demo"]);
-    assert_fails_with(&expired, "your certificate has expired: run `pgate login`");
+    assert_fails_as(
+        &expired,
+        3,
+        "your certificate has expired: run `pgate login`",
+    );
     assert!(expired.stdout.is_empty());
 }
 
@@ -121,8 +125,9 @@ fn connect_hands_the_certificate_to_psql() {
     assert_fails_with(&missing, "psql was not found in your PATH");
 
     expire_certificate(&home, &stub);
-    assert_fails_with(
+    assert_fails_as(
         &home.run(&["db", "connect", "demo"]),
+        3,
         "your certificate has expired: run `pgate login`",
     );
 }

@@ -18,8 +18,9 @@ use pgate_common::api::{
 };
 
 use crate::commands::{human_duration, not_logged_in, selected_profile};
-use crate::error::{Result, fail};
+use crate::error::{Result, fail, refused};
 use crate::http::{Http, Reply};
+use crate::output::Format;
 use crate::session;
 use crate::store::Home;
 
@@ -73,15 +74,21 @@ impl Admin {
 fn accepted(reply: Reply, action: &str) -> Result<Reply> {
     match reply.status {
         200..300 => Ok(reply),
-        401 => Err(fail(format!(
-            "pgated did not accept your identity token: {}",
-            reply.reason()
-        ))),
-        403 | 404 => Err(fail(format!("cannot {action}: {}", reply.reason()))),
-        status => Err(fail(format!(
-            "cannot {action} (HTTP {status}): {}",
-            reply.reason()
-        ))),
+        401 => Err(refused(
+            &reply,
+            format!(
+                "pgated did not accept your identity token: {}",
+                reply.reason()
+            ),
+        )),
+        403 | 404 => Err(refused(
+            &reply,
+            format!("cannot {action}: {}", reply.reason()),
+        )),
+        status => Err(refused(
+            &reply,
+            format!("cannot {action} (HTTP {status}): {}", reply.reason()),
+        )),
     }
 }
 
@@ -163,8 +170,7 @@ pub struct AuditOptions {
     pub query: AuditQuery,
     /// How far back, in seconds.
     pub since: Option<u64>,
-    /// One JSON object per line instead of a table, oldest first.
-    pub json: bool,
+    pub format: Format,
 }
 
 pub fn audit(options: AuditOptions) -> Result<()> {
@@ -198,7 +204,7 @@ pub fn audit(options: AuditOptions) -> Result<()> {
     }
     let reply = admin.http.get_auth(url.as_str(), &admin.token)?;
     let found: AuditResponse = accepted(reply, "read the audit trail")?.json("audit events")?;
-    if options.json {
+    if options.format == Format::Json {
         for event in found.events.iter().rev() {
             let line = serde_json::to_string(event)
                 .map_err(|e| fail(format!("cannot print an audit event: {e}")))?;

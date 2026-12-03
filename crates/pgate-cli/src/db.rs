@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use pgate_common::{DatabaseName, RoleName};
 
 use crate::commands::{human_duration, not_logged_in, selected_profile, unix_secs};
-use crate::error::{CliError, Result, fail};
+use crate::error::{CliError, ErrorKind, Result, fail, fail_as};
 use crate::http::Http;
 use crate::session;
 use crate::store::{Home, PgEndpoint, ProfileDir};
@@ -39,7 +39,7 @@ fn access(
 
     let now = unix_secs(SystemTime::now());
     if profile.not_after <= now {
-        return Err(fail(CERTIFICATE_EXPIRED));
+        return Err(fail_as(ErrorKind::CertificateExpired, CERTIFICATE_EXPIRED));
     }
     for path in [dir.key_path(), dir.cert_path()] {
         if !path.is_file() {

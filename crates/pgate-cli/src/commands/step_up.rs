@@ -50,9 +50,10 @@ fn asked_by(
     let databases = session::databases(http, server, access_token)?;
     let found = databases.into_iter().find(|entry| entry.name == *database);
     let entry = found.ok_or_else(|| {
-        fail(format!(
-            "`{database}` is not a database open to you: see `pgate db ls`"
-        ))
+        fail_as(
+            ErrorKind::Denied,
+            format!("`{database}` is not a database open to you: see `pgate db ls`"),
+        )
     })?;
     Ok(entry.step_up)
 }
@@ -71,15 +72,18 @@ fn authenticate_for(
     let server = profile.server.clone();
     let (profile, _) = fresh_login(http, dir, server, Some(profile), options, &demand(asked))?;
     check(database, asked, &profile.identity.authentication).map_err(|reason| {
-        fail(format!(
-            "you are logged in, but {reason}: the identity provider did not authenticate you \
+        fail_as(
+            ErrorKind::StepUp,
+            format!(
+                "you are logged in, but {reason}: the identity provider did not authenticate you \
              as asked{}. Ask the administrators of pgate whether the realm has a flow for it",
-            if options.device {
-                " (try without --device)"
-            } else {
-                ""
-            }
-        ))
+                if options.device {
+                    " (try without --device)"
+                } else {
+                    ""
+                }
+            ),
+        )
     })?;
     Ok(profile)
 }

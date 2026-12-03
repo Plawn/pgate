@@ -20,6 +20,10 @@ pub struct Cli {
     /// the server of the project file, then to the last login.
     #[arg(long, global = true)]
     pub profile: Option<String>,
+    /// Output for programs: one JSON document on stdout, errors as JSON on
+    /// stderr (docs/cli-json.md).
+    #[arg(long, global = true)]
+    pub json: bool,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -124,16 +128,13 @@ pub enum AdminCommand {
         reason: Option<String>,
     },
     /// Read what a recorded session ran, in order, and how each statement
-    /// ended.
+    /// ended. With --json, the lines of the recording as they are kept, one
+    /// JSON object per line.
     Replay {
         /// The session, by the id `pgate admin sessions` and the audit trail
         /// show.
         #[arg(long)]
         session: SessionId,
-        /// The lines of the recording as they are kept, one JSON object per
-        /// line, instead of a table.
-        #[arg(long)]
-        json: bool,
     },
     /// Read the audit trail: certificates, sessions, refusals, locks.
     Audit {
@@ -158,9 +159,6 @@ pub enum AdminCommand {
         /// How many events at most, newest first (100 by default, 1000 at most).
         #[arg(long)]
         limit: Option<u32>,
-        /// One JSON object per line, oldest first, instead of a table.
-        #[arg(long)]
-        json: bool,
     },
 }
 

@@ -6,8 +6,10 @@ mod cli;
 mod commands;
 mod db;
 mod error;
+mod exit;
 mod http;
 mod oidc;
+mod output;
 mod project;
 mod resolve;
 mod session;
@@ -21,18 +23,21 @@ use clap::Parser;
 
 use self::admin::requests;
 use self::cli::{AdminCommand, Cli, Command, DbCommand, RequestCommand, SessionsCommand};
+use self::output::Format;
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => return exit::usage(error, Format::of_arguments(std::env::args())),
+    };
+    let format = Format::new(cli.json);
+    match run(cli, format) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("pgate: {error}");
-            ExitCode::FAILURE
-        }
+        Err(error) => exit::report(&error, format),
     }
 }
 
-fn run(cli: Cli) -> error::Result<()> {
+fn run(cli: Cli, format: Format) -> error::Result<()> {
     let context = resolve::Context::load(cli.profile)?;
     // `login` and `status` say themselves what they make of a project whose
     // server has no login; every other command needs the profile.
@@ -63,7 +68,7 @@ fn run(cli: Cli) -> error::Result<()> {
                 None => commands::login(options),
             }
         }
-        Command::Status => commands::status(&context),
+        Command::Status => commands::status(&context, format),
         Command::Logout => commands::logout(profile),
         Command::Admin(AdminCommand::Lock {
             user,
@@ -89,7 +94,6 @@ fn run(cli: Cli) -> error::Result<()> {
             session,
             since,
             limit,
-            json,
         }) => admin::audit(admin::AuditOptions {
             profile,
             query: pgate_common::api::AuditQuery {
@@ -102,10 +106,10 @@ fn run(cli: Cli) -> error::Result<()> {
                 limit,
             },
             since,
-            json,
+            format,
         }),
-        Command::Admin(AdminCommand::Replay { session, json }) => {
-            admin::replay(profile, &session, json)
+        Command::Admin(AdminCommand::Replay { session }) => {
+            admin::replay(profile, &session, format == Format::Json)
         }
         Command::Admin(AdminCommand::Sessions {
             action: Some(SessionsCommand::Kill { id }),
@@ -126,7 +130,7 @@ fn run(cli: Cli) -> error::Result<()> {
         Command::Admin(AdminCommand::Requests { all }) => requests::to_answer(profile, all),
         Command::Admin(AdminCommand::Approve { id }) => requests::approve(profile, id),
         Command::Admin(AdminCommand::Deny { id, reason }) => requests::deny(profile, id, reason),
-        Command::Db(DbCommand::Ls) => commands::db_ls(profile),
+        Command::Db(DbCommand::Ls) => commands::db_ls(profile, format),
         Command::Db(DbCommand::Connect {
             database,
             role,

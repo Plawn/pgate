@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use pgate_common::{DatabaseName, RoleName};
 
-use crate::error::{Result, fail};
+use crate::error::{ErrorKind, Result, fail_as};
 use crate::project::{self, Entry, Project};
 use crate::store::Home;
 
@@ -128,7 +128,8 @@ pub fn target(
 ) -> Result<Target> {
     let role = match role {
         Some(Chosen { value, source }) => {
-            let role = RoleName::new(value).map_err(|_| fail("invalid role name"))?;
+            let role =
+                RoleName::new(value).map_err(|_| fail_as(ErrorKind::Usage, "invalid role name"))?;
             Some(Chosen::new(role, source))
         }
         None => None,
@@ -139,7 +140,8 @@ pub fn target(
             let entry = project.and_then(|project| project.lookup(&value));
             let name = match entry {
                 Some(entry) => entry.database.clone(),
-                None => DatabaseName::new(value).map_err(|_| fail("invalid database name"))?,
+                None => DatabaseName::new(value)
+                    .map_err(|_| fail_as(ErrorKind::Usage, "invalid database name"))?,
             };
             (Chosen::new(name, source), entry.zip(project))
         }
@@ -149,11 +151,14 @@ pub fn target(
             (database, Some((entry, project)))
         }
         (None, None) => {
-            return Err(fail(format!(
-                "which database? name one (`pgate db ls` lists them), \
+            return Err(fail_as(
+                ErrorKind::Usage,
+                format!(
+                    "which database? name one (`pgate db ls` lists them), \
                  or give the project a `{}`",
-                project::FILE_NAME
-            )));
+                    project::FILE_NAME
+                ),
+            ));
         }
     };
     let from_entry = |(entry, project): (&Entry, &Project)| {
@@ -241,11 +246,12 @@ impl Context {
         let logins = logins(&self.home);
         let asked = self.asked_profile.clone();
         profile(asked, self.found(), &logins, self.home.current()).map_err(|missing| {
-            fail(format!(
+            let message = format!(
                 "not logged in to {}, the server of {}: run `pgate login`",
                 missing.server,
                 missing.file.display()
-            ))
+            );
+            fail_as(ErrorKind::NotLoggedIn, message)
         })
     }
 

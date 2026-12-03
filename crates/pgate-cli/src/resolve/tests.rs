@@ -161,15 +161,17 @@ fn without_project_a_database_must_be_named() {
     assert!(
         target(None, None, None)
             .unwrap_err()
-            .0
+            .message
             .contains("which database?")
     );
     assert_eq!(
-        target(option(""), None, None).unwrap_err().0,
+        target(option(""), None, None).unwrap_err().message,
         "invalid database name"
     );
     assert_eq!(
-        target(option("demo"), option(""), None).unwrap_err().0,
+        target(option("demo"), option(""), None)
+            .unwrap_err()
+            .message,
         "invalid role name"
     );
 }

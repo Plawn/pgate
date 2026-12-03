@@ -151,8 +151,9 @@ fn the_server_of_the_project_chooses_the_profile() {
     let status = text(&repository.run_with(&home, &["status"], &variables).stdout);
     let profile = format!("Profile:      {asked} (variable PGATE_PROFILE)");
     assert_eq!(line(&status, "Profile:"), profile);
-    assert_fails_with(
+    assert_fails_as(
         &repository.run(&home, &["db", "env", "--profile", &asked]),
+        2,
         "which database?",
     );
 }
@@ -193,7 +194,7 @@ fn a_server_never_logged_in_to_is_not_contacted_on_the_word_of_the_file() {
         &["request", "ls"],
         &["logout"],
     ] {
-        assert_fails_with(&repository.run(&home, command), &not_logged_in);
+        assert_fails_as(&repository.run(&home, command), 3, &not_logged_in);
     }
     assert!(profile_path(&home, &stub).is_dir());
 
@@ -226,7 +227,7 @@ fn without_a_file_a_database_must_be_named() {
     let home = Home::new("project-none");
     let repository = Repository::new("none");
     assert_success(&home.login(&stub, &[]));
-    assert_fails_with(&repository.run(&home, &["db", "env"]), "which database?");
+    assert_fails_as(&repository.run(&home, &["db", "env"]), 2, "which database?");
     assert_success(&repository.run(&home, &["db", "env", "demo"]));
     let status = text(&repository.run(&home, &["status"]).stdout);
     assert!(status.contains("(current profile)"), "{status}");

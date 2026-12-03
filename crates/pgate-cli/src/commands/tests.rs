@@ -16,7 +16,11 @@ fn durations_read_like_a_person_would_say_them() {
 
 #[test]
 fn server_urls_are_normalized_or_refused() {
-    let base = |s: &str| normalize_server(s).map(|(_, base)| base).map_err(|e| e.0);
+    let base = |s: &str| {
+        normalize_server(s)
+            .map(|(_, base)| base)
+            .map_err(|e| e.message)
+    };
     assert_eq!(
         base("https://pgate.example.com/").unwrap(),
         "https://pgate.example.com"

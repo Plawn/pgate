@@ -101,14 +101,15 @@ fn refusals_say_why() {
         &["admin", "unlock", "bob"],
         &["admin", "sessions", "kill", "abc"],
     ] {
-        assert_fails_with(
+        assert_fails_as(
             &home.run(command),
+            4,
             "this needs the pgate administrator role",
         );
     }
 
     let nobody = Home::new("admin-nobody");
-    assert_fails_with(&nobody.run(&["admin", "locks"]), "pgate login");
+    assert_fails_as(&nobody.run(&["admin", "locks"]), 3, "pgate login");
 }
 
 #[test]

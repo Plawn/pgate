@@ -253,6 +253,9 @@ fn a_file_found_is_read_and_a_bad_one_names_itself() {
 
     let bad = tree.file("bad/.pgate.toml", "server = \"http://h\"\n");
     let error = load(&tree.dir("bad")).unwrap_err();
-    assert!(error.0.starts_with(&bad.display().to_string()), "{error}");
-    assert!(error.0.contains("no database"), "{error}");
+    assert!(
+        error.message.starts_with(&bad.display().to_string()),
+        "{error}"
+    );
+    assert!(error.message.contains("no database"), "{error}");
 }

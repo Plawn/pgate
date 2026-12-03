@@ -265,8 +265,14 @@ pub fn assert_success(output: &Output) {
 
 #[track_caller]
 pub fn assert_fails_with(output: &Output, needle: &str) {
+    assert_fails_as(output, 1, needle);
+}
+
+/// A failure with exit code `code` (docs/cli.md) that says `needle`.
+#[track_caller]
+pub fn assert_fails_as(output: &Output, code: i32, needle: &str) {
     let stderr = text(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert_eq!(output.status.code(), Some(code), "{stderr}");
     assert!(stderr.contains(needle), "expected `{needle}` in: {stderr}");
 }
 

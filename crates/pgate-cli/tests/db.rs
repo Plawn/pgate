@@ -128,7 +128,7 @@ fn the_tunnel_says_when_pgated_cannot_be_reached_or_trusted() {
 fn the_tunnel_stays_on_the_loopback_unless_told_otherwise() {
     let stub = Stub::start();
     let home = Home::new("db-proxy-bind");
-    assert_fails_with(&home.run(&["db", "proxy", "demo"]), "not logged in");
+    assert_fails_as(&home.run(&["db", "proxy", "demo"]), 3, "not logged in");
     assert_success(&home.login(&stub, &[]));
 
     assert_fails_with(
@@ -143,8 +143,9 @@ fn the_tunnel_stays_on_the_loopback_unless_told_otherwise() {
     );
 
     expire_certificate(&home, &stub);
-    assert_fails_with(
+    assert_fails_as(
         &home.run(&["db", "proxy", "demo"]),
+        3,
         "your certificate has expired: run `pgate login`",
     );
 }

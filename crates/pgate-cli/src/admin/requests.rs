@@ -10,7 +10,7 @@ use pgate_common::{DatabaseName, RequestId, RoleName};
 
 use super::tables::{ago, now, table};
 use super::{Admin, human_duration};
-use crate::error::{Result, fail};
+use crate::error::{Result, refused};
 use crate::http::Reply;
 
 pub struct CreateOptions {
@@ -26,15 +26,21 @@ pub struct CreateOptions {
 fn answered(reply: Reply, action: &str) -> Result<Reply> {
     match reply.status {
         200..300 => Ok(reply),
-        401 => Err(fail(format!(
-            "pgated did not accept your identity token: {}",
-            reply.reason()
-        ))),
-        400 | 403 | 404 | 409 | 501 => Err(fail(format!("cannot {action}: {}", reply.reason()))),
-        status => Err(fail(format!(
-            "cannot {action} (HTTP {status}): {}",
-            reply.reason()
-        ))),
+        401 => Err(refused(
+            &reply,
+            format!(
+                "pgated did not accept your identity token: {}",
+                reply.reason()
+            ),
+        )),
+        400 | 403 | 404 | 409 | 501 => Err(refused(
+            &reply,
+            format!("cannot {action}: {}", reply.reason()),
+        )),
+        status => Err(refused(
+            &reply,
+            format!("cannot {action} (HTTP {status}): {}", reply.reason()),
+        )),
     }
 }
 

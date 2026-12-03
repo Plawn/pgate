@@ -8,7 +8,7 @@ use pgate_common::api::{
     AuthConfigResponse, CertRequest, CertResponse, DatabaseAccess, DatabasesResponse, ProxyResponse,
 };
 
-use crate::error::{Result, fail};
+use crate::error::{ErrorKind, Result, fail, fail_as, refused};
 use crate::http::Http;
 use crate::oidc::{self, RefreshError};
 use crate::store::{PgEndpoint, Profile, ProfileDir, TokenStorePreference};
@@ -21,7 +21,7 @@ pub const LOGIN_AGAIN: &str = "your session has expired or was revoked: run `pga
 pub fn access_token(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<String> {
     let refresh_token = dir
         .load_refresh_token(profile.token_store)
-        .ok_or_else(|| fail(LOGIN_AGAIN))?;
+        .ok_or_else(|| fail_as(ErrorKind::NotLoggedIn, LOGIN_AGAIN))?;
     let tokens = oidc::refresh(
         http,
         &profile.token_endpoint,
@@ -29,7 +29,7 @@ pub fn access_token(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Res
         &refresh_token,
     )
     .map_err(|e| match e {
-        RefreshError::SessionEnded => fail(LOGIN_AGAIN),
+        RefreshError::SessionEnded => fail_as(ErrorKind::NotLoggedIn, LOGIN_AGAIN),
         RefreshError::Other(e) => e,
     })?;
     if let Some(rotated) = tokens.refresh_token.filter(|new| *new != refresh_token) {
@@ -105,18 +105,24 @@ pub fn databases(http: &Http, server: &str, access_token: &str) -> Result<Vec<Da
         200 => Ok(reply
             .json::<DatabasesResponse>("the list of databases")?
             .databases),
-        401 => Err(fail(format!(
-            "pgated did not accept your identity token: {}",
-            reply.reason()
-        ))),
-        403 => Err(fail(format!(
-            "pgated refused to list your databases: {}",
-            reply.reason()
-        ))),
-        status => Err(fail(format!(
-            "pgated could not list your databases (HTTP {status}): {}",
-            reply.reason()
-        ))),
+        401 => Err(refused(
+            &reply,
+            format!(
+                "pgated did not accept your identity token: {}",
+                reply.reason()
+            ),
+        )),
+        403 => Err(refused(
+            &reply,
+            format!("pgated refused to list your databases: {}", reply.reason()),
+        )),
+        status => Err(refused(
+            &reply,
+            format!(
+                "pgated could not list your databases (HTTP {status}): {}",
+                reply.reason()
+            ),
+        )),
     }
 }
 
@@ -141,27 +147,34 @@ pub fn request_certificate(http: &Http, server: &str, access_token: &str) -> Res
     match reply.status {
         200 => {}
         401 => {
-            return Err(fail(format!(
-                "pgated did not accept your identity token: {}",
-                reply.reason()
-            )));
+            return Err(refused(
+                &reply,
+                format!(
+                    "pgated did not accept your identity token: {}",
+                    reply.reason()
+                ),
+            ));
         }
         403 => {
-            return Err(fail(format!(
-                "pgated refused to issue a certificate: {}",
-                reply.reason()
-            )));
+            return Err(refused(
+                &reply,
+                format!("pgated refused to issue a certificate: {}", reply.reason()),
+            ));
         }
         429 => {
-            return Err(fail(
+            return Err(refused(
+                &reply,
                 "too many certificate requests for your account: wait a minute and retry",
             ));
         }
         status => {
-            return Err(fail(format!(
-                "pgated could not issue a certificate (HTTP {status}): {}",
-                reply.reason()
-            )));
+            return Err(refused(
+                &reply,
+                format!(
+                    "pgated could not issue a certificate (HTTP {status}): {}",
+                    reply.reason()
+                ),
+            ));
         }
     }
     let response: CertResponse = reply.json("answer from pgated")?;

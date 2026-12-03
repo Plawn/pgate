@@ -5,6 +5,9 @@
 
 pub mod fake_pg;
 pub mod pg;
+#[cfg(unix)]
+pub mod real_pg;
+pub mod relay;
 
 use std::time::Duration;
 

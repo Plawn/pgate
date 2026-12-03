@@ -9,6 +9,7 @@ pub mod error;
 pub mod identity;
 pub mod lock;
 pub mod names;
+pub mod recording;
 
 pub use error::Error;
 pub use identity::Identity;

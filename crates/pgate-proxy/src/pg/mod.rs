@@ -1,6 +1,7 @@
 //! The PostgreSQL port.
 
 pub mod cancel;
+pub mod exchange;
 pub mod listener;
 pub mod protocol;
 pub mod proxy_protocol;

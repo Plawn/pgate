@@ -1,0 +1,6 @@
+# The build needs the workspace and nothing else.
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!deploy/application.yaml

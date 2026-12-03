@@ -1,0 +1,36 @@
+# What this site adds to the configuration of the image: its databases and
+# who may reach them. Mounted as /etc/pgate/application-site.yaml and laid
+# over /etc/pgate/application.yaml key by key.
+#
+# ${file:…} reads a Docker secret; ${VAR} an environment variable.
+
+pgate:
+  databases:
+    app:
+      host: app-db.internal
+      port: 5432
+      dbname: app
+      tls: verify-full
+      tls_ca: /run/secrets/pgate_app_db_ca
+      roles:
+        app_ro:
+          password: ${file:/run/secrets/pgate_app_ro_password}
+        app_rw:
+          password: ${file:/run/secrets/pgate_app_rw_password}
+
+  # Deny by default: a Keycloak group opens roles of one database.
+  policy:
+    rules:
+      - group: db-app-read
+        database: app
+        roles: [app_ro]
+      - group: db-app-write
+        database: app
+        roles: [app_ro, app_rw]
+
+  keycloak_sync:
+    client_secret: ${file:/run/secrets/pgate_keycloak_sync_secret}
+
+  store:
+    # One line: postgres://pgate:<password>@state-db.internal/pgate?sslmode=verify-full
+    url: ${file:/run/secrets/pgate_store_url}

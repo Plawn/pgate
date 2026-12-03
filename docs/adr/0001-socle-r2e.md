@@ -50,7 +50,8 @@ Sur SIGTERM (ou `StopHandle::stop()`) :
 
 1. le token d'arrêt se déclenche : la boucle d'accept se termine, plus aucune
    connexion PG n'est acceptée ; le serveur HTTP draine (`server.drain-timeout`) ;
-2. les sessions en cours observent le même token et ont
+2. les sessions en cours ont `pgate.listener.drain_timeout_secs` pour finir
+   d'elles-mêmes, puis reçoivent `57P01` et ont
    `pgate.listener.shutdown_timeout_secs` pour se fermer proprement ;
 3. passé ce délai, elles sont abandonnées et le processus sort.
 

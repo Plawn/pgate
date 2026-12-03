@@ -1,8 +1,10 @@
 //! Command line of `pgated`: without a subcommand it serves; `ca init`
-//! creates the user CA and exits.
+//! creates the user CA and exits; `health` asks a running `pgated` how it is
+//! (the health check of a container that has neither shell nor curl).
 
 use std::fs::OpenOptions;
-use std::io::Write;
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -28,6 +30,12 @@ enum Command {
     Ca {
         #[command(subcommand)]
         command: CaCommand,
+    },
+    /// Exit 0 when the `pgated` of this machine answers on `/health`.
+    Health {
+        /// Port of the control API; `R2E_SERVER_PORT` when it is set.
+        #[arg(long)]
+        port: Option<u16>,
     },
 }
 
@@ -55,6 +63,18 @@ enum CaCommand {
 pub fn dispatch() {
     match Cli::parse().command {
         None | Some(Command::Serve) => {}
+        Some(Command::Health { port }) => {
+            let port = port
+                .or_else(|| std::env::var("R2E_SERVER_PORT").ok()?.parse().ok())
+                .unwrap_or(8080);
+            match health(port) {
+                Ok(()) => std::process::exit(0),
+                Err(message) => {
+                    eprintln!("unhealthy: {message}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Some(Command::Ca {
             command:
                 CaCommand::Init {
@@ -74,6 +94,25 @@ pub fn dispatch() {
                 std::process::exit(1);
             }
         },
+    }
+}
+
+/// One `GET /health` on the loopback, by hand: the answer is a status line.
+fn health(port: u16) -> Result<(), String> {
+    const TIMEOUT: Duration = Duration::from_secs(3);
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let mut stream = TcpStream::connect_timeout(&address, TIMEOUT).map_err(|e| e.to_string())?;
+    stream
+        .set_read_timeout(Some(TIMEOUT))
+        .and_then(|()| stream.set_write_timeout(Some(TIMEOUT)))
+        .and_then(|()| stream.write_all(b"GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n"))
+        .map_err(|e| e.to_string())?;
+    let mut status = [0u8; 12];
+    stream.read_exact(&mut status).map_err(|e| e.to_string())?;
+    let status = String::from_utf8_lossy(&status);
+    match status.strip_prefix("HTTP/1.") {
+        Some(rest) if rest.get(2..) == Some("200") => Ok(()),
+        _ => Err(format!("answered \"{status}\"")),
     }
 }
 

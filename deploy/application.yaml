@@ -1,0 +1,80 @@
+# pgated — production base, shipped in the image as /etc/pgate/application.yaml.
+#
+# What differs from one site to the next is not written here:
+#   - values: environment variables, the ${VAR:default} placeholders below;
+#   - secrets: files, by default under /run/secrets (Docker secrets);
+#   - databases and policy: /etc/pgate/application-site.yaml, laid over this
+#     file key by key when it exists (see deploy/swarm/application-site.yaml).
+#
+# docs/deployment.md walks through all of it.
+
+r2e:
+  profile: site
+
+server:
+  host: 0.0.0.0
+  port: 8080
+  drain-timeout: 10s
+
+tracing:
+  format: ${PGATE_LOG_FORMAT:json}
+
+pgate:
+  listener:
+    listen: ${PGATE_PG_LISTEN:0.0.0.0:6432}
+    # Server certificate of the PostgreSQL port: any PKI, not the user CA.
+    tls_cert: ${PGATE_PG_TLS_CERT:/run/secrets/pgate_pg_tls_cert}
+    tls_key: ${PGATE_PG_TLS_KEY:/run/secrets/pgate_pg_tls_key}
+    # The CA of tls_cert, handed to the clients. Empty: a CA their machines
+    # already trust.
+    tls_ca: ${PGATE_PG_TLS_CA:}
+    # Where clients reach the port: the name of the load balancer.
+    public_host: ${PGATE_PG_PUBLIC_HOST:}
+    # true behind a balancer that sends the PROXY protocol, and only then.
+    proxy_protocol: ${PGATE_PG_PROXY_PROTOCOL:false}
+    max_sessions: 512
+    handshake_timeout_secs: 10
+    # The orchestrator must wait longer than this before it kills (Swarm:
+    # stop_grace_period; Kubernetes: terminationGracePeriodSeconds).
+    drain_timeout_secs: ${PGATE_PG_DRAIN_TIMEOUT_SECS:30}
+    shutdown_timeout_secs: 5
+
+  auth:
+    # https://<keycloak>/realms/<realm>
+    issuer: ${PGATE_AUTH_ISSUER}
+    jwks_url: ${PGATE_AUTH_JWKS_URL:}
+    audience: pgate-api
+    admin_role: pgate-admin
+    cli_client_id: pgate-cli
+    leeway_secs: 30
+    allow_insecure_jwks_url: false
+
+  api:
+    # true only when the API is reached through a reverse proxy that
+    # overwrites X-Forwarded-For, and through nothing else.
+    trust_forwarded_for: ${PGATE_API_TRUST_FORWARDED_FOR:false}
+    cert_rate_limit:
+      max: 10
+      window_secs: 60
+
+  ca:
+    cert: ${PGATE_CA_CERT:/run/secrets/pgate_user_ca_cert}
+    key: ${PGATE_CA_KEY:/run/secrets/pgate_user_ca_key}
+    cert_ttl_secs: 28800 # 8 h
+
+  policy:
+    # Read again on SIGHUP. The rules can also be written in
+    # application-site.yaml, fixed for the life of the process.
+    file: ${PGATE_POLICY_FILE:}
+
+  keycloak_sync:
+    client_id: ${PGATE_KEYCLOAK_SYNC_CLIENT_ID:pgate-sync}
+    # Empty: Keycloak is not followed between two logins.
+    client_secret: ${PGATE_KEYCLOAK_SYNC_SECRET:}
+    interval_secs: 30
+    timeout_secs: 5
+    admin_url: ${PGATE_KEYCLOAK_ADMIN_URL:}
+
+  store:
+    # postgres://user:password@host/db — shared by every instance.
+    url: ${PGATE_STORE_URL}

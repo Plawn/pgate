@@ -97,6 +97,9 @@ série.
 
 ## Rotation de la CA
 
+Avec une seule instance (plusieurs instances mises à jour l'une après
+l'autre : trois phases, voir [`deployment.md`](deployment.md#rotation-de-la-ca-utilisateurs)) :
+
 1. Créer la nouvelle CA avec `pgated ca init` vers de nouveaux fichiers.
 2. Pointer `cert` / `key` vers la nouvelle CA et lister l'ancien certificat
    dans `trusted`, puis redémarrer `pgated`. Les nouveaux certificats sont

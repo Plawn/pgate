@@ -1,0 +1,95 @@
+# pgated on Docker Swarm: two instances behind Traefik. An example to adapt,
+# explained in docs/deployment.md.
+#
+#   docker stack deploy -c deploy/swarm/stack.yml pgate
+#
+# Expected around it:
+#   - Traefik v3 on the overlay network `traefik-public`, with an entry point
+#     for HTTPS (`websecure`) and one for the PostgreSQL port:
+#       --entryPoints.pgate.address=:6432
+#   - the state database (PostgreSQL), reachable from every instance;
+#   - the secrets below (`docker secret create <name> <file>`).
+
+services:
+  pgated:
+    image: ghcr.io/plawn/pgated:0.1
+    environment:
+      PGATE_AUTH_ISSUER: https://sso.example.com/realms/pgate
+      # The name clients reach the PostgreSQL port by: Traefik's.
+      PGATE_PG_PUBLIC_HOST: pgate.example.com
+      # Traefik names the client in a PROXY protocol header (label below).
+      # The port is only on the overlay network: nobody else can forge one.
+      PGATE_PG_PROXY_PROTOCOL: "true"
+      # The API is only reached through Traefik, which sets X-Forwarded-For.
+      PGATE_API_TRUST_FORWARDED_FOR: "true"
+      PGATE_PG_DRAIN_TIMEOUT_SECS: "30"
+    configs:
+      - source: pgate_site
+        target: /etc/pgate/application-site.yaml
+    secrets:
+      # Read by the user of the image (nonroot, 65532) and nobody else.
+      - { source: pgate_pg_tls_cert, uid: "65532", mode: 0400 }
+      - { source: pgate_pg_tls_key, uid: "65532", mode: 0400 }
+      - { source: pgate_user_ca_cert, uid: "65532", mode: 0400 }
+      - { source: pgate_user_ca_key, uid: "65532", mode: 0400 }
+      - { source: pgate_store_url, uid: "65532", mode: 0400 }
+      - { source: pgate_keycloak_sync_secret, uid: "65532", mode: 0400 }
+      - { source: pgate_app_db_ca, uid: "65532", mode: 0400 }
+      - { source: pgate_app_ro_password, uid: "65532", mode: 0400 }
+      - { source: pgate_app_rw_password, uid: "65532", mode: 0400 }
+    networks:
+      - traefik-public
+    # Longer than drain_timeout_secs + shutdown_timeout_secs (30 s + 5 s):
+    # Swarm kills at the end of it, whatever the sessions are doing.
+    stop_grace_period: 45s
+    deploy:
+      replicas: 2
+      update_config:
+        # One at a time, the new one healthy before the old one is stopped.
+        parallelism: 1
+        order: start-first
+        delay: 10s
+        failure_action: rollback
+      rollback_config:
+        parallelism: 1
+        order: start-first
+      restart_policy:
+        condition: any
+        delay: 5s
+      labels:
+        traefik.enable: "true"
+        traefik.swarm.network: traefik-public
+
+        # Control API: HTTPS ends at Traefik. Only /api is published;
+        # /metrics and /health stay inside the network.
+        traefik.http.routers.pgate.rule: Host(`pgate.example.com`) && PathPrefix(`/api/`)
+        traefik.http.routers.pgate.entrypoints: websecure
+        traefik.http.routers.pgate.tls: "true"
+        traefik.http.services.pgate.loadbalancer.server.port: "8080"
+
+        # PostgreSQL port: bytes are passed as they are, TLS ends at pgated
+        # (it is where the client certificate is checked). A PostgreSQL client
+        # starts in clear, so there is no SNI to route on: HostSNI(`*`).
+        traefik.tcp.routers.pgate-pg.rule: HostSNI(`*`)
+        traefik.tcp.routers.pgate-pg.entrypoints: pgate
+        traefik.tcp.services.pgate-pg.loadbalancer.server.port: "6432"
+        traefik.tcp.services.pgate-pg.loadbalancer.proxyprotocol.version: "2"
+
+configs:
+  pgate_site:
+    file: ./application-site.yaml
+
+secrets:
+  pgate_pg_tls_cert: { external: true }
+  pgate_pg_tls_key: { external: true }
+  pgate_user_ca_cert: { external: true }
+  pgate_user_ca_key: { external: true }
+  pgate_store_url: { external: true }
+  pgate_keycloak_sync_secret: { external: true }
+  pgate_app_db_ca: { external: true }
+  pgate_app_ro_password: { external: true }
+  pgate_app_rw_password: { external: true }
+
+networks:
+  traefik-public:
+    external: true

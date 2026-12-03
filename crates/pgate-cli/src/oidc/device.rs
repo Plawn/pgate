@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use super::{OAuthError, Pkce, Provider, SCOPE, Tokens, tokens};
+use super::{Demand, OAuthError, Pkce, Provider, SCOPE, Tokens, tokens};
 use crate::error::{Result, fail};
 use crate::http::Http;
 
@@ -26,6 +26,7 @@ pub fn device_login(
     http: &Http,
     provider: &Provider,
     client_id: &str,
+    demand: &Demand,
     show: impl FnOnce(&DevicePrompt),
 ) -> Result<Tokens> {
     let endpoint = provider.device_authorization_endpoint.as_deref().ok_or_else(|| {
@@ -33,15 +34,15 @@ pub fn device_login(
     })?;
     // Keycloak applies the client's PKCE policy to the device flow as well.
     let pkce = Pkce::generate()?;
-    let reply = http.post_form(
-        endpoint,
-        &[
-            ("client_id", client_id),
-            ("scope", SCOPE),
-            ("code_challenge", &pkce.challenge),
-            ("code_challenge_method", "S256"),
-        ],
-    )?;
+    let asked = demand.params();
+    let mut form = vec![
+        ("client_id", client_id),
+        ("scope", SCOPE),
+        ("code_challenge", pkce.challenge.as_str()),
+        ("code_challenge_method", "S256"),
+    ];
+    form.extend(asked.iter().map(|(name, value)| (*name, value.as_str())));
+    let reply = http.post_form(endpoint, &form)?;
     if !reply.is_success() {
         return Err(fail(format!(
             "device login could not start: {}",

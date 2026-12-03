@@ -46,6 +46,7 @@ fn access(name: &str, roles: &[&str]) -> DatabaseAccess {
         roles: roles.iter().map(|&role| RoleName::of(role)).collect(),
         temporary: Vec::new(),
         requestable: Vec::new(),
+        step_up: None,
     }
 }
 

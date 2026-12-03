@@ -141,3 +141,30 @@ fn the_archive_of_recordings_is_optional_and_never_kept_for_no_time() {
     let error = refusal("recording: { buckets: audit }\n");
     assert!(error.contains("buckets"), "{error}");
 }
+
+#[test]
+fn what_a_database_asks_of_the_authentication_is_a_level_or_several_and_an_age() {
+    let asked = |yaml: &str| {
+        let settings = read(&format!(
+            "databases:\n  app: {{ host: db.internal, {yaml} }}\n"
+        ));
+        let app = &settings.unwrap().databases["app"];
+        (app.require_acr.clone(), app.max_auth_age_secs)
+    };
+    assert_eq!(asked("port: 5432"), (vec![], None));
+    // Keycloak numbers its levels; a number in the file is that level.
+    assert_eq!(asked("require_acr: 2").0, ["2"]);
+    assert_eq!(asked("require_acr: gold").0, ["gold"]);
+    assert_eq!(asked("require_acr: [gold, '2']").0, ["gold", "2"]);
+    let (levels, age) = asked("max_auth_age_secs: 900");
+    assert!(levels.is_empty());
+    assert_eq!(age.map(|age| age.get()), Some(900));
+
+    let refused = |yaml: &str| refusal(&format!("databases:\n  app: {{ host: h, {yaml} }}\n"));
+    let error = refused("require_acr: []");
+    assert!(error.contains("require_acr"), "{error}");
+    let error = refused("require_acr: ''");
+    assert!(error.contains("empty"), "{error}");
+    let error = refused("max_auth_age_secs: 0");
+    assert!(error.contains("nonzero"), "{error}");
+}

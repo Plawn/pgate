@@ -8,6 +8,7 @@ pub use crate::access::{
     AccessRequest, AccessRequestBody, AccessRequestsResponse, DenyBody, InvalidAccessRequest,
     NewAccessRequest, RequestState, RequestableRole, TemporaryRole,
 };
+use crate::authentication::StepUp;
 pub use crate::lock::{InvalidLockRequest, LockBody, LockRequest, LockTarget};
 use crate::names::{DatabaseName, RoleName, SessionId, Sub, Username};
 
@@ -103,6 +104,10 @@ pub struct DatabaseAccess {
     /// (`pgate request create`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requestable: Vec<RequestableRole>,
+    /// What the database asks of the caller's authentication, when a valid
+    /// certificate is not enough (`pgate login --step-up`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_up: Option<StepUp>,
 }
 
 /// Answer of `GET /api/v1/proxy`: where the PostgreSQL port is and how to

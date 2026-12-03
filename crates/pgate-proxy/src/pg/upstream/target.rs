@@ -6,7 +6,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use pgate_common::{DatabaseName, RoleName};
+use pgate_common::{DatabaseName, RoleName, StepUp};
 use r2e::rt::TcpStream;
 use r2e::rt::io::{AsyncReadExt, AsyncWriteExt};
 use rustls::pki_types::pem::PemObject;
@@ -40,6 +40,7 @@ pub struct Target {
     /// `Some(max)`: statements are written to the audit trail, cut at `max` bytes.
     query_log: Option<usize>,
     recorded: bool,
+    step_up: Option<StepUp>,
 }
 
 impl fmt::Debug for Target {
@@ -147,6 +148,7 @@ impl Target {
                 .log_queries
                 .then_some(settings.log_queries_max_bytes),
             recorded: settings.record_sessions,
+            step_up: StepUp::new(settings.require_acr.clone(), settings.max_auth_age_secs),
         })
     }
 
@@ -168,6 +170,12 @@ impl Target {
     /// Whether the sessions of this database are recorded.
     pub fn recorded(&self) -> bool {
         self.recorded
+    }
+
+    /// What this database asks of the authentication behind a session;
+    /// `None`: a valid certificate is enough.
+    pub fn step_up(&self) -> Option<&StepUp> {
+        self.step_up.as_ref()
     }
 
     /// What a token is signed for: the address `pgated` reaches the target at.

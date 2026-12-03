@@ -28,15 +28,22 @@ fn main() -> ExitCode {
             device,
             no_browser,
             force,
+            step_up,
             timeout,
-        } => commands::login(commands::LoginOptions {
-            server,
-            profile: cli.profile,
-            device,
-            no_browser,
-            force,
-            timeout: Duration::from_secs(timeout),
-        }),
+        } => {
+            let options = commands::LoginOptions {
+                server,
+                profile: cli.profile,
+                device,
+                no_browser,
+                force,
+                timeout: Duration::from_secs(timeout),
+            };
+            match step_up {
+                Some(database) => commands::step_up(options, database),
+                None => commands::login(options),
+            }
+        }
         Command::Status => commands::status(cli.profile),
         Command::Logout => commands::logout(cli.profile),
         Command::Admin(AdminCommand::Lock {
@@ -107,7 +114,12 @@ fn main() -> ExitCode {
             database,
             role,
             psql_args,
-        }) => db::connect(cli.profile, database, role, psql_args),
+        }) => {
+            // A database that asks for more than the login has: better now
+            // than as a refusal psql shows.
+            commands::before_connect(cli.profile.clone(), &database)
+                .and_then(|()| db::connect(cli.profile, database, role, psql_args))
+        }
         Command::Db(DbCommand::Env { database, role }) => db::env(cli.profile, database, role),
         Command::Db(DbCommand::Proxy {
             database,
@@ -180,6 +192,17 @@ mod tests {
             }
             _ => panic!("expected `db connect`"),
         }
+    }
+
+    #[test]
+    fn a_step_up_names_its_database() {
+        let cli = Cli::parse_from(["pgate", "login", "--step-up", "billing", "--device"]);
+        match cli.command {
+            Command::Login { step_up, .. } => assert_eq!(step_up.unwrap(), "billing"),
+            _ => panic!("expected `login`"),
+        }
+        assert!(Cli::try_parse_from(["pgate", "login", "--step-up"]).is_err());
+        assert!(Cli::try_parse_from(["pgate", "login", "--step-up", ""]).is_err());
     }
 
     #[test]

@@ -1,17 +1,19 @@
 //! `pgate login`, `pgate status`, `pgate logout`, `pgate db ls`.
 
 mod login;
+mod step_up;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub use self::login::{LoginOptions, login};
+pub use self::step_up::{before_connect, step_up};
 
 use pgate_common::api::DatabaseAccess;
 
 use crate::callback::Callback;
 use crate::error::{Result, fail};
 use crate::http::Http;
-use crate::oidc::{self, Pkce, Provider, Tokens};
+use crate::oidc::{self, Demand, Pkce, Provider, Tokens};
 use crate::session::{self, Credentials};
 use crate::store::{
     Home, Profile, ProfileDir, TokenStore, TokenStorePreference, is_valid_profile_name,

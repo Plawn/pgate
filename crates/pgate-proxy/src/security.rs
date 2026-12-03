@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use pgate_common::Identity;
+use pgate_common::{Acr, Authentication, Identity};
 use r2e::prelude::*;
 use r2e::r2e_security::openid::extract_string_array;
 use r2e::r2e_security::{
@@ -63,12 +63,30 @@ impl<S: BeanLookup + Send + Sync> FromValidatedJwtClaims<S> for PgateIdentity {
             .clone()
             .unwrap_or_else(|| claims.sub.clone());
 
+        // How and when they logged in, as Keycloak says it; a realm that
+        // does not say leaves the databases that ask closed.
+        let authentication = Authentication {
+            acr: claims.get("acr").and_then(acr),
+            at: claims.get("auth_time").and_then(serde_json::Value::as_u64),
+        };
+
         let identity = Identity::parse(claims.sub, username, groups)
             .map_err(|e| HttpError::unauthorized(format!("unusable token: {e}")))?;
         Ok(Self {
-            identity: identity.with_admin(is_admin),
+            identity: identity
+                .with_admin(is_admin)
+                .with_authentication(authentication),
             roles,
         })
+    }
+}
+
+/// The `acr` claim: a text, or a bare number for a level.
+fn acr(claim: &serde_json::Value) -> Option<Acr> {
+    match claim {
+        serde_json::Value::String(text) => Acr::new(text.as_str()).ok(),
+        serde_json::Value::Number(level) => Acr::new(level.to_string()).ok(),
+        _ => None,
     }
 }
 

@@ -36,6 +36,11 @@ pub(super) fn authorize<'a>(
                 .get(database)
                 .and_then(|target| Some((target, target.role(&grant.role)?)));
             if let Some((target, auth)) = known {
+                // Allowed; whether they proved who they are well enough for
+                // this database is another question, with its own answer.
+                if let Some(refusal) = step_up::refusal(target, session, identity, &grant.role) {
+                    return Err(refusal);
+                }
                 return Ok(Access {
                     target,
                     auth,

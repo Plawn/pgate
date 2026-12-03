@@ -14,8 +14,6 @@ pub struct LoginOptions {
 pub fn login(options: LoginOptions) -> Result<()> {
     let home = Home::locate()?;
     let http = Http::new();
-    let preference = TokenStorePreference::from_env()?;
-
     let (dir, server) = login_target(&home, &options)?;
     let existing = dir.load()?;
 
@@ -31,14 +29,31 @@ pub fn login(options: LoginOptions) -> Result<()> {
         return print_logged_in(&profile);
     }
 
-    let auth = session::auth_config(&http, &server)?;
-    let provider = oidc::discover(&http, &auth.issuer)?;
+    let (profile, _) = fresh_login(&http, &dir, server, existing, &options, &Demand::default())?;
+    home.set_current(&dir.name)?;
+    print_logged_in(&profile)
+}
+
+/// Through the identity provider, asking it for `demand`: a new session, a
+/// new certificate, both stored. Also the access token of that session, good
+/// for a call to the control API right after.
+pub(super) fn fresh_login(
+    http: &Http,
+    dir: &ProfileDir,
+    server: String,
+    existing: Option<Profile>,
+    options: &LoginOptions,
+    demand: &Demand,
+) -> Result<(Profile, String)> {
+    let preference = TokenStorePreference::from_env()?;
+    let auth = session::auth_config(http, &server)?;
+    let provider = oidc::discover(http, &auth.issuer)?;
     let tokens = if options.device {
-        device_flow(&http, &provider, &auth.client_id)?
+        device_flow(http, &provider, &auth.client_id, demand)?
     } else {
-        browser_flow(&http, &provider, &auth.client_id, &options)?
+        browser_flow(http, &provider, &auth.client_id, options, demand)?
     };
-    let credentials = session::request_certificate(&http, &server, &tokens.access_token)?;
+    let credentials = session::request_certificate(http, &server, &tokens.access_token)?;
 
     let token_store = match &tokens.refresh_token {
         Some(token) => dir.save_refresh_token(token, preference)?,
@@ -69,9 +84,8 @@ pub fn login(options: LoginOptions) -> Result<()> {
         token_store,
         pg: None,
     };
-    store_login(&http, &dir, &mut profile, &credentials)?;
-    home.set_current(&dir.name)?;
-    print_logged_in(&profile)
+    store_login(http, dir, &mut profile, &credentials)?;
+    Ok((profile, tokens.access_token))
 }
 
 /// Which profile and which server a login is for.
@@ -129,12 +143,13 @@ pub(super) fn browser_flow(
     provider: &Provider,
     client_id: &str,
     options: &LoginOptions,
+    demand: &Demand,
 ) -> Result<Tokens> {
     let callback = Callback::bind()?;
     let redirect_uri = callback.redirect_uri();
     let pkce = Pkce::generate()?;
     let state = oidc::random_token(24)?;
-    let url = oidc::authorize_url(provider, client_id, &redirect_uri, &state, &pkce)?;
+    let url = oidc::authorize_url(provider, client_id, &redirect_uri, &state, &pkce, demand)?;
 
     if options.no_browser || open::that(&url).is_err() {
         eprintln!("Open this URL in a browser on this machine to log in:\n{url}");
@@ -145,8 +160,13 @@ pub(super) fn browser_flow(
     oidc::exchange_code(http, provider, client_id, &code, &redirect_uri, &pkce)
 }
 
-pub(super) fn device_flow(http: &Http, provider: &Provider, client_id: &str) -> Result<Tokens> {
-    oidc::device_login(http, provider, client_id, |prompt| {
+pub(super) fn device_flow(
+    http: &Http,
+    provider: &Provider,
+    client_id: &str,
+    demand: &Demand,
+) -> Result<Tokens> {
+    oidc::device_login(http, provider, client_id, demand, |prompt| {
         eprintln!(
             "To log in, open {} on any device and enter the code: {}",
             prompt.verification_uri, prompt.user_code

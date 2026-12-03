@@ -162,6 +162,11 @@ name_type!(
     RequestId,
     "the request id"
 );
+name_type!(
+    /// An authentication level, as the `acr` claim of a token names it.
+    Acr,
+    "the authentication level"
+);
 
 #[cfg(test)]
 mod tests {

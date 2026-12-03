@@ -39,6 +39,10 @@ pub enum Command {
         /// Go through the identity provider even if the session is still valid.
         #[arg(long)]
         force: bool,
+        /// Authenticate the way this database asks for: at the level it
+        /// requires, or again when it wants a recent login.
+        #[arg(long, value_name = "DATABASE", conflicts_with = "force")]
+        step_up: Option<DatabaseName>,
         /// Seconds to wait for the browser to come back.
         #[arg(long, default_value_t = 300, value_parser = clap::value_parser!(u64).range(1..))]
         timeout: u64,

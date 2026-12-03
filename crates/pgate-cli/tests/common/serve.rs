@@ -135,6 +135,15 @@ pub fn serve(stream: TcpStream, addr: SocketAddr, state: &Mutex<State>, ca: &Cer
             } else {
                 let request: Value = serde_json::from_slice(&body).unwrap();
                 let identity = Identity::of("sub-alice", "alice", ["db-app-read", "db-app-write"]);
+                // As pgated copies them from the token of the session.
+                let authentication = match &state.authenticated {
+                    Some((acr, at)) => Authentication {
+                        acr: Some(Acr::of(acr)),
+                        at: Some(*at),
+                    },
+                    None => Authentication::unknown(),
+                };
+                let identity = identity.with_authentication(authentication);
                 let issued = ca
                     .sign_csr(
                         request["csr"].as_str().unwrap(),

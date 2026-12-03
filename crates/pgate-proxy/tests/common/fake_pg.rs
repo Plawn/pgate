@@ -121,6 +121,11 @@ impl FakePostgres {
     /// The `pgate.databases` entry pointing at this stand-in, with the roles
     /// `demo_ro` and `demo_rw`.
     pub fn target(&self, name: &str) -> Target {
+        self.target_with(name, |_| {})
+    }
+
+    /// The same, with something more asked in its settings.
+    pub fn target_with(&self, name: &str, change: impl FnOnce(&mut DatabaseSettings)) -> Target {
         let mut settings = DatabaseSettings::plaintext("localhost", self.addr.port());
         settings.dbname = Some("demo_on_target".into());
         settings.connect_timeout_secs = 2;
@@ -133,6 +138,7 @@ impl FakePostgres {
         if self.cert_pem.is_some() {
             settings.tls = UpstreamTls::VerifyFull;
         }
+        change(&mut settings);
         Target::new(
             &pgate_common::DatabaseName::of(name),
             &settings,

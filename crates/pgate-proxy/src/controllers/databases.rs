@@ -5,6 +5,7 @@ use crate::rate_limit::ApiRateLimit;
 
 use crate::controllers::certs::ensure_unlocked;
 use crate::locks::Locks;
+use crate::pg::upstream::Targets;
 use crate::policy::Policy;
 use crate::security::PgateIdentity;
 
@@ -17,6 +18,8 @@ pub struct DatabasesController {
     policy: Policy,
     #[inject]
     locks: Locks,
+    #[inject]
+    targets: Targets,
 }
 
 #[routes]
@@ -33,6 +36,10 @@ impl DatabasesController {
             .accesses(identity)
             .into_iter()
             .map(|access| DatabaseAccess {
+                step_up: self
+                    .targets
+                    .get(&access.database)
+                    .and_then(|target| target.step_up().cloned()),
                 name: access.database,
                 roles: access.roles,
                 temporary: access.temporary,

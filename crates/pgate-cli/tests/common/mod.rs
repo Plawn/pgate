@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use pgate_ca::CertificateAuthority;
-use pgate_common::Identity;
+use pgate_common::{Acr, Authentication, Identity};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -54,6 +54,13 @@ pub struct State {
     pub store: bool,
     /// Whether the signed-in user belongs to an approvers group.
     pub approver: bool,
+    /// Whether the realm has a flow for the levels a login asks for; without
+    /// one it authenticates at the level 1 whatever is asked.
+    pub levels: bool,
+    /// How the user last authenticated: `acr`, and when (Unix seconds).
+    pub authenticated: Option<(String, u64)>,
+    /// The parameters of the authorization requests approved so far.
+    pub authorizations: Vec<HashMap<String, String>>,
 }
 
 impl State {
@@ -119,6 +126,20 @@ impl Stub {
         assert!(params["state"].len() >= 16);
 
         let mut state = self.state();
+        // The session of the browser is kept, unless the request wants a
+        // more recent login or a level the realm can give.
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let now = now.unwrap().as_secs();
+        let max_age = params.get("max_age").map(|age| age.parse::<u64>().unwrap());
+        let (mut acr, mut at) = state.authenticated.clone().unwrap_or(("1".into(), now));
+        if max_age.is_some_and(|max| now - at >= max) {
+            at = now;
+        }
+        if let Some(asked) = params.get("acr_values").filter(|_| state.levels) {
+            acr = asked.split(' ').next().unwrap().to_owned();
+        }
+        state.authenticated = Some((acr, at));
+        state.authorizations.push(params.clone());
         state.counter += 1;
         let code = format!("code-{}", state.counter);
         state
@@ -184,6 +205,12 @@ pub type Stderr = BufReader<std::process::ChildStderr>;
 /// Reads the login URL `pgate login --no-browser` prints.
 pub fn login_url(child: &mut Child) -> (String, Stderr) {
     let mut stderr = BufReader::new(child.stderr.take().unwrap());
+    let url = next_login_url(&mut stderr);
+    (url, stderr)
+}
+
+/// The next login URL of a command that goes to the provider more than once.
+pub fn next_login_url(stderr: &mut Stderr) -> String {
     let mut seen = String::new();
     loop {
         let mut line = String::new();
@@ -191,7 +218,7 @@ pub fn login_url(child: &mut Child) -> (String, Stderr) {
             panic!("pgate ended without a login URL: {seen}");
         }
         if line.starts_with("http") {
-            return (line.trim().to_owned(), stderr);
+            return line.trim().to_owned();
         }
         seen.push_str(&line);
     }

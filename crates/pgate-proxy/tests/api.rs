@@ -103,6 +103,7 @@ async fn databases_lists_only_what_the_groups_grant(app: TestApp, jwt: TestJwt) 
                     max_ttl_secs: NonZeroU64::new(3600).unwrap(),
                 })
                 .collect(),
+            step_up: None,
         }]
     };
 

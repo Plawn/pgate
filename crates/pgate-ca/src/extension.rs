@@ -4,12 +4,16 @@
 //!
 //! - subject `CN` = Keycloak `sub`;
 //! - a **non-critical** extension [`IDENTITY_OID`] whose value is a DER
-//!   `UTF8String` holding a JSON object `{"v":1,"username":…,"groups":[…],"admin":…}`.
+//!   `UTF8String` holding a JSON object
+//!   `{"v":2,"username":…,"groups":[…],"admin":…,"acr":…,"auth_time":…}`.
+//!
+//! Version 1 had neither `acr` nor `auth_time`; it is still read, as an
+//! identity that does not say how it authenticated.
 //!
 //! The extension is non-critical so that generic TLS stacks (rustls, OpenSSL,
 //! libpq) accept the certificate; only pgate reads it.
 
-use pgate_common::Identity;
+use pgate_common::{Acr, Authentication, Identity};
 use serde::{Deserialize, Serialize};
 
 use crate::CaError;
@@ -23,7 +27,11 @@ use crate::CaError;
 pub const IDENTITY_OID: &[u64] = &[1, 3, 6, 1, 4, 1, 32473, 1, 1];
 
 /// Version of the JSON schema written today.
-pub const IDENTITY_VERSION: u8 = 1;
+pub const IDENTITY_VERSION: u8 = 2;
+
+/// The oldest version still read: certificates issued before an upgrade
+/// stay good until they expire.
+pub const OLDEST_IDENTITY_VERSION: u8 = 1;
 
 /// Most groups one certificate can carry.
 pub const MAX_GROUPS: usize = 128;
@@ -45,6 +53,11 @@ struct Payload {
     groups: Vec<String>,
     #[serde(default)]
     admin: bool,
+    /// Since version 2: the `acr` and `auth_time` of the token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    acr: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    auth_time: Option<u64>,
 }
 
 /// `1.3.6.1.4.1.32473.1.1`, the dotted form of [`IDENTITY_OID`].
@@ -78,6 +91,12 @@ pub(crate) fn encode(identity: &Identity) -> Result<Vec<u8>, CaError> {
         username: identity.username.to_string(),
         groups: identity.groups.iter().map(ToString::to_string).collect(),
         admin: identity.is_admin,
+        acr: identity
+            .authentication
+            .acr
+            .as_ref()
+            .map(ToString::to_string),
+        auth_time: identity.authentication.at,
     })
     .map_err(|e| CaError::Signing(e.to_string()))?;
     if json.len() > MAX_PAYLOAD_BYTES {
@@ -121,15 +140,24 @@ pub(crate) fn decode(sub: &str, value: &[u8]) -> Result<Identity, CaError> {
     }
 
     let payload: Payload = serde_json::from_slice(body).map_err(|_| bad("malformed JSON"))?;
-    if payload.v != IDENTITY_VERSION {
+    if !(OLDEST_IDENTITY_VERSION..=IDENTITY_VERSION).contains(&payload.v) {
         return Err(bad(&format!("unsupported version {}", payload.v)));
     }
     if payload.groups.len() > MAX_GROUPS {
         return Err(bad("too many groups"));
     }
+    let invalid = |e: pgate_common::InvalidName| CaError::InvalidCertificate(e.to_string());
+    let authentication = Authentication {
+        acr: payload.acr.map(Acr::new).transpose().map_err(invalid)?,
+        at: payload.auth_time,
+    };
     Identity::parse(sub, payload.username, payload.groups)
-        .map(|identity| identity.with_admin(payload.admin))
-        .map_err(|e| CaError::InvalidCertificate(e.to_string()))
+        .map(|identity| {
+            identity
+                .with_admin(payload.admin)
+                .with_authentication(authentication)
+        })
+        .map_err(invalid)
 }
 
 #[cfg(test)]
@@ -162,12 +190,37 @@ mod tests {
         assert!(matches!(err, CaError::IdentityTooLarge(_)), "{err}");
     }
 
+    fn der(json: &[u8]) -> Vec<u8> {
+        let mut der = vec![TAG_UTF8_STRING, json.len() as u8];
+        der.extend(json);
+        der
+    }
+
+    #[test]
+    fn the_authentication_travels_and_version_1_reads_without_it() {
+        let authentication = Authentication {
+            acr: Some(Acr::of("2")),
+            at: Some(1_796_316_640),
+        };
+        let id = Identity::of("s", "alice", ["g"]).with_authentication(authentication);
+        assert_eq!(decode("s", &encode(&id).unwrap()).unwrap(), id);
+
+        // What a `pgated` before this version signed.
+        let v1 = br#"{"v":1,"username":"alice","groups":["g"],"admin":false}"#;
+        assert_eq!(
+            decode("s", &der(v1)).unwrap(),
+            Identity::of("s", "alice", ["g"])
+        );
+        let empty = br#"{"v":2,"username":"alice","acr":""}"#;
+        assert!(decode("s", &der(empty)).is_err());
+    }
+
     #[test]
     fn unknown_version_and_garbage_are_refused() {
-        let v2 = br#"{"v":2,"username":"a","groups":[],"admin":true}"#;
-        let mut der = vec![TAG_UTF8_STRING, v2.len() as u8];
-        der.extend(v2);
-        assert!(decode("s", &der).is_err());
+        for unknown in [0, 3] {
+            let json = format!(r#"{{"v":{unknown},"username":"a","groups":[],"admin":true}}"#);
+            assert!(decode("s", &der(json.as_bytes())).is_err(), "{unknown}");
+        }
         assert!(decode("s", &[]).is_err());
         assert!(decode("s", &[0x04, 0x00]).is_err());
         assert!(decode("s", &[TAG_UTF8_STRING, 0x05, b'{']).is_err());

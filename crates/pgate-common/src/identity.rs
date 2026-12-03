@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::authentication::Authentication;
 use crate::names::{GroupName, InvalidName, Sub, Username};
 
 /// The real person behind a session, as asserted by Keycloak.
@@ -20,6 +21,10 @@ pub struct Identity {
     /// Holds the `pgate-admin` client role: may run administration commands.
     #[serde(default)]
     pub is_admin: bool,
+    /// How and when they authenticated, for the databases that ask
+    /// (`require_acr`, `max_auth_age_secs`).
+    #[serde(default = "Authentication::unknown")]
+    pub authentication: Authentication,
 }
 
 impl Identity {
@@ -29,6 +34,7 @@ impl Identity {
             username,
             groups: groups.into_iter().collect(),
             is_admin: false,
+            authentication: Authentication::unknown(),
         }
     }
 
@@ -68,6 +74,11 @@ impl Identity {
         self
     }
 
+    pub fn with_authentication(mut self, authentication: Authentication) -> Self {
+        self.authentication = authentication;
+        self
+    }
+
     pub fn in_group(&self, group: &str) -> bool {
         self.groups.iter().any(|g| g == group)
     }
@@ -88,8 +99,18 @@ mod tests {
 
     #[test]
     fn json_round_trip() {
-        let id = Identity::of("s-1", "alice", ["a", "b"]).with_admin(true);
+        let id = Identity::of("s-1", "alice", ["a", "b"])
+            .with_admin(true)
+            .with_authentication(Authentication {
+                acr: Some(crate::Acr::of("2")),
+                at: Some(1_796_316_640),
+            });
         let json = serde_json::to_string(&id).unwrap();
         assert_eq!(serde_json::from_str::<Identity>(&json).unwrap(), id);
+
+        // A profile written before the certificate said how they logged in.
+        let old = r#"{"sub":"s-1","username":"alice","groups":[]}"#;
+        let old: Identity = serde_json::from_str(old).unwrap();
+        assert_eq!(old.authentication, Authentication::unknown());
     }
 }

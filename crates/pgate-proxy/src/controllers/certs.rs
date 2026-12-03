@@ -101,6 +101,8 @@ impl CertsController {
             serial = %issued.serial,
             not_after,
             client_ip = %client_ip,
+            acr = identity.authentication.acr.as_ref().map(|acr| acr.as_str()),
+            auth_time = identity.authentication.at,
             "certificate issued"
         );
 

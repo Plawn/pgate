@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use pgate_common::RoleName;
+use std::num::NonZeroU64;
+
+use pgate_common::{Acr, RoleName};
 use serde::Deserialize;
 
 use super::{UpstreamAuthMethod, unset};
@@ -48,6 +50,49 @@ pub struct DatabaseSettings {
     /// they ended. Never a result, never the value of a bound parameter.
     #[serde(default)]
     pub record_sessions: bool,
+    /// The authentication levels (`acr` of the token) a session on this
+    /// database needs: one, or the list of those accepted. A level that is a
+    /// number is also met by a higher one. Left out: any.
+    #[serde(default, deserialize_with = "levels")]
+    pub require_acr: Vec<Acr>,
+    /// The person must have authenticated at most this many seconds before
+    /// they connect, whatever the age of their certificate. Left out: any.
+    #[serde(default)]
+    pub max_auth_age_secs: Option<NonZeroU64>,
+}
+
+/// `require_acr: 2`, `require_acr: gold` or `require_acr: [gold, platinum]`.
+fn levels<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Acr>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Level {
+        Number(u64),
+        Name(String),
+    }
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Levels {
+        One(Level),
+        Several(Vec<Level>),
+    }
+    let levels = match Levels::deserialize(deserializer)? {
+        Levels::One(level) => vec![level],
+        Levels::Several(levels) if levels.is_empty() => {
+            return Err(serde::de::Error::custom(
+                "require_acr is an empty list: name a level, or leave it out",
+            ));
+        }
+        Levels::Several(levels) => levels,
+    };
+    // Read as text first: an untagged enum would hide why a name is refused.
+    let acr = |level| {
+        let text = match level {
+            Level::Name(name) => name,
+            Level::Number(level) => level.to_string(),
+        };
+        Acr::new(text).map_err(serde::de::Error::custom)
+    };
+    levels.into_iter().map(acr).collect()
 }
 
 impl DatabaseSettings {
@@ -67,6 +112,8 @@ impl DatabaseSettings {
             log_queries: false,
             log_queries_max_bytes: default_log_queries_max_bytes(),
             record_sessions: false,
+            require_acr: Vec::new(),
+            max_auth_age_secs: None,
         }
     }
 }

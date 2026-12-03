@@ -1,6 +1,7 @@
 //! The OAuth 2.0 / OpenID Connect calls of a public native client:
 //! Authorization Code + PKCE, device flow, refresh and revocation.
 
+mod demand;
 mod device;
 
 use base64::Engine;
@@ -11,6 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::error::{Result, fail};
 use crate::http::{Http, Reply};
 
+pub use self::demand::Demand;
 pub use self::device::device_login;
 
 const SCOPE: &str = "openid";
@@ -122,8 +124,9 @@ pub fn authorize_url(
     redirect_uri: &str,
     state: &str,
     pkce: &Pkce,
+    demand: &Demand,
 ) -> Result<String> {
-    let url = url::Url::parse_with_params(
+    let mut url = url::Url::parse_with_params(
         &provider.authorization_endpoint,
         [
             ("client_id", client_id),
@@ -136,6 +139,9 @@ pub fn authorize_url(
         ],
     )
     .map_err(|e| fail(format!("invalid authorization endpoint: {e}")))?;
+    for (name, value) in demand.params() {
+        url.query_pairs_mut().append_pair(name, &value);
+    }
     Ok(url.into())
 }
 
@@ -244,5 +250,34 @@ mod tests {
             URL_SAFE_NO_PAD.encode(Sha256::digest(pkce.verifier.as_bytes()))
         );
         assert_ne!(pkce.verifier, Pkce::generate().unwrap().verifier);
+    }
+
+    #[test]
+    fn the_authorization_url_carries_what_the_login_asks() {
+        let provider: Provider = serde_json::from_value(serde_json::json!({
+            "issuer": "https://sso.example.com",
+            "authorization_endpoint": "https://sso.example.com/auth",
+            "token_endpoint": "https://sso.example.com/token",
+        }))
+        .unwrap();
+        let pkce = Pkce::generate().unwrap();
+        let url = |demand: &Demand| {
+            authorize_url(
+                &provider,
+                "pgate-cli",
+                "http://127.0.0.1:1/cb",
+                "st",
+                &pkce,
+                demand,
+            )
+            .unwrap()
+        };
+        let plain = url(&Demand::default());
+        assert!(!plain.contains("acr_values") && !plain.contains("max_age"));
+        let demand = Demand {
+            acr_values: Some("2 gold".into()),
+            max_age: Some(0),
+        };
+        assert!(url(&demand).ends_with("&acr_values=2+gold&max_age=0"));
     }
 }

@@ -119,6 +119,8 @@ la politique cite. Lu au démarrage seulement.
 | `connect_timeout_secs` | 10 | Budget pour joindre la cible et s'y authentifier. |
 | `log_queries` | `false` | `true` : chaque requête va dans la piste d'audit ([`audit.md`](audit.md#journal-des-requêtes)). |
 | `log_queries_max_bytes` | 4096 | Au-delà, le texte journalisé est coupé. |
+| `require_acr` | — | Niveau d'authentification demandé pour ouvrir la base : un nombre, un nom, ou la liste des niveaux acceptés ([`step-up.md`](step-up.md)). Un niveau numérique accepte les niveaux supérieurs. |
+| `max_auth_age_secs` | — | Âge maximal du login chez Keycloak à l'ouverture d'une session. `0` est refusé. |
 | `record_sessions` | `false` | `true` : ce que chaque session exécute et la réponse de la base vont dans l'archive de `pgate.recording` ([`session-recording.md`](session-recording.md)). Refusé au démarrage sans `recording.bucket`. |
 
 La connexion à la cible est décrite dans

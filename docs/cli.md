@@ -29,6 +29,7 @@ sur disque.
 | `--no-browser` | Affiche l'URL au lieu d'ouvrir le navigateur (même machine). |
 | `--device` | Poste sans navigateur : affiche un code à saisir depuis un autre appareil (Device Authorization Grant). |
 | `--force` | Repasse par le SSO même si la session est encore valide. |
+| `--step-up <base>` | S'authentifie comme cette base le demande : niveau (`acr`) ou login récent ([`step-up.md`](step-up.md)). Sans effet si le login a déjà ce qu'il faut ; incompatible avec `--force`. |
 | `--timeout <s>` | Attente maximale du login navigateur (300 s par défaut). |
 
 Tant que la session SSO est valide, `pgate login` renouvelle le certificat
@@ -131,6 +132,11 @@ Lance `psql` (qui doit être dans le `PATH`) vers `pgated` en
 Ce qui suit `--` est passé tel quel à `psql`. `pgate` laisse sa place à `psql` :
 Ctrl-C et le code de sortie sont les siens.
 
+Si la base demande un niveau d'authentification ou un login plus récent que
+celui du profil, `db connect` repasse d'abord par Keycloak, comme
+`pgate login --step-up <base>` ; seulement dans un terminal interactif
+([`step-up.md`](step-up.md#côté-utilisateur)).
+
 ### `pgate db env` — tout client libpq
 
 ```console
@@ -227,6 +233,7 @@ exécuté, dans l'ordre, avec la durée et le résultat de chaque requête ;
 | `… refused to issue a certificate: this identity is locked` | Compte verrouillé par un admin. |
 | `your session has expired or was revoked: run \`pgate login\`` | Session Keycloak terminée : `db ls` ne peut plus obtenir de token. |
 | `your certificate has expired: run \`pgate login\`` | Certificat expiré (8 h par défaut). `db connect`, `db env` et `db proxy` le vérifient avant toute connexion. |
+| `you are logged in, but database … asks for …: the identity provider did not authenticate you as asked` | `--step-up` : Keycloak a connecté sans le niveau demandé ; le realm n'a pas de flux pour lui ([`keycloak.md`](keycloak.md#authentification-renforcée-step-up)). |
 | `psql was not found in your PATH` | `db connect` a besoin du client PostgreSQL ; sinon `db proxy` et un autre client. |
 | `127.0.0.1:5433 is already in use` | Un autre tunnel ou un PostgreSQL local occupe le port : `--port`. |
 | `FATAL: cannot reach pgated: …` (dans le client) | Le tunnel n'atteint pas le port PostgreSQL de `pgated`, ou ne peut pas vérifier son certificat ; le détail est aussi dans le terminal du tunnel. Si le certificat du serveur a changé, `pgate login` récupère la nouvelle CA. |

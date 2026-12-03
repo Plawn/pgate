@@ -48,15 +48,17 @@ L'extension d'identité contient une `UTF8String` DER dont le texte est un
 objet JSON :
 
 ```json
-{"v":1,"username":"bob","groups":["db-app-read","db-app-write"],"admin":false}
+{"v":2,"username":"bob","groups":["db-app-read","db-app-write"],"admin":false,"acr":"1","auth_time":1796289242}
 ```
 
 | Champ      | Sens                                                           |
 |------------|----------------------------------------------------------------|
-| `v`        | Version du schéma. Une version inconnue est refusée.           |
+| `v`        | Version du schéma : 2. La version 1 (sans `acr` ni `auth_time`) est encore lue ; une version inconnue est refusée. |
 | `username` | `preferred_username` Keycloak, pour l'affichage et les logs.   |
 | `groups`   | Groupes Keycloak (noms courts), entrée de la politique d'accès.|
 | `admin`    | Détient le rôle client `pgate-admin`.                          |
+| `acr`      | Niveau d'authentification du login (claim `acr`), omis si le token n'en dit rien. |
+| `auth_time`| Heure du login chez Keycloak (claim `auth_time`, secondes Unix), omise de même. Les deux servent à [`require_acr` et `max_auth_age_secs`](step-up.md). |
 
 Bornes, vérifiées à l'émission avec une erreur explicite : 128 groupes et
 8 Kio de JSON au plus.
@@ -64,6 +66,8 @@ Bornes, vérifiées à l'émission avec une erreur explicite : 128 groupes et
 Faire évoluer le schéma : ajouter un champ optionnel ne change pas `v` (les
 champs inconnus sont ignorés à la lecture) ; tout changement de sens incrémente
 `v`, et la version précédente reste lue pendant une durée de certificat.
+Une CLI ou un `pgated` antérieurs à la version 2 refusent ses certificats :
+l'ordre de mise à jour est dans [`step-up.md`](step-up.md#mise-à-jour).
 
 ### À propos de l'OID
 

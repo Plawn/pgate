@@ -69,6 +69,12 @@ groupe de l'utilisateur, la base demandée et le rôle demandé. Sinon le client
 reçoit `28000 … is not allowed to connect to database …`, la base cible n'est
 pas contactée et l'audit reçoit `pg_access_denied`.
 
+Une base peut demander en plus un niveau d'authentification ou un login
+récent (`require_acr`, `max_auth_age_secs`) : la politique passée, un
+certificat qui ne les a pas reçoit `28000 … asks for a stronger
+authentication than yours` avec la commande à lancer, et l'audit
+`pg_step_up_required` ([`step-up.md`](step-up.md)).
+
 Il n'y a qu'un port, quel que soit le nombre de bases : c'est le paramètre
 `database` du message de démarrage qui choisit la cible, parmi les clés de
 `pgate.databases`.

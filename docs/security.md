@@ -105,6 +105,10 @@ Une session ne survit pas à son certificat : elle est fermée à l'échéance.
   et le nombre de lignes dans un bucket S3 sous Object Lock ; il ne retient
   pas le relais, une perte est comptée et auditée, pas empêchée
   ([`session-recording.md`](session-recording.md#ce-qui-peut-manquer)).
+- **Il ne vérifie pas lui-même un second facteur.** `require_acr` compare
+  le niveau que Keycloak a écrit dans le token ; ce que ce niveau exige se
+  règle dans le realm, et il vaut pour tout le certificat, pas pour chaque
+  connexion ([`step-up.md`](step-up.md#limites)).
 - **Il ne vérifie pas l'adresse annoncée par un répartiteur.** L'en-tête
   PROXY protocol et `X-Forwarded-For` sont crus tels quels quand ils sont
   activés.
@@ -116,4 +120,5 @@ Les limites de chaque fonction sont listées dans sa page :
 [`revocation.md`](revocation.md#limites-connues),
 [`keycloak-sync.md`](keycloak-sync.md#limites-connues),
 [`upstream-cert-auth.md`](upstream-cert-auth.md#limites),
-[`session-recording.md`](session-recording.md#limites).
+[`session-recording.md`](session-recording.md#limites),
+[`step-up.md`](step-up.md#limites).

@@ -15,7 +15,8 @@
 #   4. plays the refusals: no certificate, unknown CA, database or role not
 #      granted, lock and expiry during a session, expired certificate, a
 #      role asked for, approved by somebody else, and the end of that access,
-#      a recorded session replayed by an administrator;
+#      a recorded session replayed by an administrator, a database that
+#      asks for a stronger login than the realm gives;
 #   5. compares pgbench through pgated with pgbench straight to PostgreSQL,
 #      then holds several hundred sessions at once.
 #
@@ -56,7 +57,7 @@ skipped() { [[ "$skip" == *" $1 "* ]]; }
 compose() { docker compose -f "$root/docker-compose.yml" "$@"; }
 
 # config, start_pgated, login, the client runners, refused, psql_as, bench,
-# recorded.
+# recorded, stepped_up.
 # shellcheck source=tests/e2e/lib.sh
 . "$root/tests/e2e/lib.sh"
 
@@ -191,6 +192,7 @@ if ! skipped security; then
     record security direct granted_access fail "$out"
   fi
   recorded
+  stepped_up
   refused database_not_granted 'not allowed|denied|permission|access' -- \
     psql_as "$work/creds/alice" e2e e2e_rw -c 'select 1'
   refused role_not_granted 'not allowed|denied|permission|access' -- \

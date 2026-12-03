@@ -162,6 +162,7 @@ passer par le certificat de quelqu'un : elle a son propre compte sur la base.
 |---|---|---|
 | `your certificate has expired: run pgate login` | le certificat a plus de quelques heures | `pgate login` |
 | `FATAL: … is not allowed to connect to database …` | vos groupes n'ouvrent pas cette base ou ce rôle ; l'indice liste ce que vous avez | `--role` avec un rôle de la liste, ou demander le groupe |
+| `FATAL: database "…" asks for a stronger authentication than yours` (ou `a more recent authentication`) | cette base demande un second facteur ou un login récent | `pgate login --step-up <base>`, puis se reconnecter ; `pgate db connect` le propose de lui-même |
 | `FATAL: this pgate instance is shutting down` | pgate est en cours de mise à jour | se reconnecter : cela fonctionne tout de suite, sans nouveau login |
 | `FATAL: your access was revoked by an administrator` / `this identity is locked` | un administrateur a suspendu vos accès ; la raison suit | le contacter |
 | `FATAL: your access to this database was withdrawn` | vous avez été sorti du groupe qui ouvrait cette base | demander le groupe, puis `pgate login` |

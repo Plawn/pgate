@@ -166,7 +166,8 @@ Ce que la politique ouvre aux groupes du token, trié par nom de base :
     "name": "demo",
     "roles": ["demo_ro", "demo_rw"],
     "temporary": [ { "role": "demo_rw", "expires_at": 1796301920 } ],
-    "requestable": [ { "role": "demo_admin", "max_ttl_secs": 3600 } ]
+    "requestable": [ { "role": "demo_admin", "max_ttl_secs": 3600 } ],
+    "step_up": { "acr": ["2"], "max_auth_age_secs": 3600 }
 } ] }
 ```
 
@@ -174,7 +175,10 @@ Ce que la politique ouvre aux groupes du token, trié par nom de base :
 lesquels de ces rôles sont tenus pour un temps et jusqu'à quand,
 `requestable` ceux qui peuvent être demandés
 ([`access-requests.md`](access-requests.md)). Les deux sont omis quand ils
-sont vides.
+sont vides. `step_up` n'est là que si la base demande un niveau
+d'authentification (`acr`, les niveaux acceptés) ou un login récent
+(`max_auth_age_secs`) : c'est ce que lit `pgate login --step-up`
+([`step-up.md`](step-up.md)).
 
 Une base sans rôle utilisable ni rôle à demander n'apparaît pas, et rien n'est dit des hôtes ou
 des ports des cibles. La liste vide est une réponse normale (`200`). `401` sans

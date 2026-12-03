@@ -15,12 +15,13 @@ Chaque événement de sécurité est émis une fois et va à deux endroits :
 
 | Événement | Quand | Champs propres |
 |---|---|---|
-| `cert_issued` | un certificat est émis | `serial`, `not_after`, `client_ip` |
+| `cert_issued` | un certificat est émis | `serial`, `not_after`, `client_ip`, `acr`, `auth_time` |
 | `cert_refused`, `cert_rate_limited` | une demande est refusée | `reason`, `client_ip` |
 | `api_rate_limited`, `auth_rate_limited` | une identité dépasse son budget de requêtes ; une adresse présente trop de jetons refusés | `sub` ou `client_ip`, `retry_after_secs` |
 | `pg_authenticated` | un certificat est accepté sur le port PostgreSQL | `peer`, `serial` |
 | `pg_auth_failed` | une connexion est refusée avant la session | `reason`, `peer`, `role` |
 | `pg_access_denied` | la politique refuse la base ou le rôle | `peer`, `role`, `withdrawn` |
+| `pg_step_up_required` | la base demande un niveau d'authentification ou un login plus récent ([`step-up.md`](step-up.md)) | `reason` (`acr`, `auth_age`), `peer`, `serial`, `role`, `required_acr`, `acr`, `max_auth_age_secs`, `auth_age_secs` |
 | `pg_upstream_failed` | la base cible ne répond pas ou refuse | `role`, `error` |
 | `pg_session_start` | une session est ouverte | `peer`, `serial`, `role`, `group`, `recorded` |
 | `pg_session_end` | elle se termine | `reason`, `started_at`, `duration_ms`, `bytes_from_client`, `bytes_to_client`, `peer`, `serial`, `role`, `group` |
@@ -147,7 +148,7 @@ le réseau interne.
 `reason` de `pgate_pg_connections_refused_total` : les raisons de
 `pg_auth_failed` (`no_certificate`, `certificate_expired`,
 `certificate_untrusted`, `locked`, `too_many_sessions`…), plus
-`handshake_timeout`, `access_denied` et `upstream_failed`. Aucune étiquette
+`handshake_timeout`, `access_denied`, `step_up_required` et `upstream_failed`. Aucune étiquette
 ne porte ce qu'un client a tapé : une base inconnue ne crée pas de série.
 
 S'y ajoutent les métriques HTTP de l'API de contrôle.

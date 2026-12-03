@@ -48,9 +48,22 @@ pgate:
       tls: verify-full
       tls_ca: $root/dev/certs/target-ca.crt
       record_sessions: true
+      # What the realm gives to every login: asked, and met.
+      require_acr: 1
+      max_auth_age_secs: 7200
       roles:
         demo_ro: { password: demo_ro }
         demo_rw: { password: demo_rw }
+    vault:
+      host: localhost
+      port: 5441
+      dbname: demo
+      tls: verify-full
+      tls_ca: $root/dev/certs/target-ca.crt
+      # A level the realm has no flow for.
+      require_acr: 2
+      roles:
+        demo_ro: { password: demo_ro }
     e2e:
       host: localhost
       port: 5441
@@ -66,6 +79,7 @@ pgate:
       - { group: db-app-read, database: demo, roles: [demo_ro] }
       - { group: db-app-write, database: demo, roles: [demo_ro, demo_rw] }
       - { group: db-app-write, database: e2e, roles: [e2e_rw] }
+      - { group: db-app-read, database: vault, roles: [demo_ro] }
     requestable:
       - { group: db-app-read, database: demo, roles: [demo_rw], approvers: [db-app-write], max_ttl_secs: 3600 }
   keycloak_sync:
@@ -264,4 +278,22 @@ recorded() {
   fi
   refused recording_not_for_users 'admin|forbidden|not allowed|role' -- \
     "$pgate" --profile alice admin replay --session "${session:-none}"
+}
+
+# A database that asks for a stronger login (docs/step-up.md): refused with
+# the command to run, traced, and said to who asks before connecting.
+stepped_up() {
+  local out=""
+  refused step_up_required 'pgate login --step-up vault' -- \
+    psql_as "$work/creds/alice" vault demo_ro -c 'select 1'
+  for _ in $(seq 1 25); do
+    out="$("$pgate" --profile carol admin audit --event pg_step_up_required --user alice \
+      --limit 1 --json 2>&1)" || true
+    [[ "$out" == *vault* ]] && break
+    sleep 0.2
+  done
+  record security direct step_up_audited "$([[ "$out" == *vault* ]] && echo ok || echo fail)" \
+    "$(echo "$out" | cut -c1-200)"
+  refused step_up_not_given 'did not authenticate you as asked' -- \
+    "$here/login.sh" "$pgate" "http://localhost:$api_port" alice alice alice --step-up vault
 }

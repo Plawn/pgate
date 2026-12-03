@@ -19,6 +19,7 @@
   - [Webhook de l'annuaire](sync-webhook.md)
 - [Politique d'accès](policy.md)
   - [Accès temporaire sur demande](access-requests.md)
+  - [Authentification renforcée par base](step-up.md)
 - [Authentification vers la base par certificat](upstream-cert-auth.md)
   - [Jeton IAM vers Amazon RDS et Aurora](upstream-rds-iam.md)
 - [Audit et observabilité](audit.md)

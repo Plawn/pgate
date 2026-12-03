@@ -59,7 +59,9 @@ Exemple (utilisatrice `carol` du realm de dev, claims utiles seulement) :
   "sub": "460def71-2f7b-4f00-8885-b6b484de7064",
   "preferred_username": "carol",
   "groups": ["db-app-write"],
-  "resource_access": { "pgate-api": { "roles": ["pgate-admin"] } }
+  "resource_access": { "pgate-api": { "roles": ["pgate-admin"] } },
+  "acr": "1",
+  "auth_time": 1796289242
 }
 ```
 
@@ -72,6 +74,7 @@ Lecture côté `pgated` (`r2e-security`, `StandardClaims`) :
 | Audience à exiger | `aud` = `pgate-api` | `SecurityConfig::new(jwks, issuer, "pgate-api")` |
 | Rôle d'administration | `resource_access["pgate-api"].roles` | `claims.client_roles("pgate-api")` |
 | Groupes | `groups` (claim non standard) | `claims.extra` → `extract_string_array` |
+| Niveau et heure du login | `acr`, `auth_time` | `claims.extra` ; recopiés dans le certificat pour [`require_acr` et `max_auth_age_secs`](step-up.md) |
 
 Conséquences pour l'implémentation :
 
@@ -85,6 +88,54 @@ Conséquences pour l'implémentation :
   (`/db-app-read`). Ils sont recopiés dans le certificat : garder des noms
   courts et éviter les sous-groupes homonymes, qui deviendraient
   indiscernables. Token mesuré en dev : ~1,1 à 1,2 ko pour un à deux groupes.
+
+## Authentification renforcée (step-up)
+
+Pour les bases qui posent `require_acr` ou `max_auth_age_secs`
+([`step-up.md`](step-up.md)), `pgated` lit deux claims de l'access token et
+la CLI envoie deux paramètres à l'endpoint d'autorisation :
+
+| Sens | Nom | Ce que le realm doit faire |
+|---|---|---|
+| token → `pgated` | `acr` | dire à quel niveau l'utilisateur s'est authentifié |
+| token → `pgated` | `auth_time` | dire quand (secondes Unix) |
+| CLI → Keycloak | `acr_values=<niveaux acceptés>` | faire monter l'utilisateur à ce niveau, même si sa session SSO est ouverte |
+| CLI → Keycloak | `max_age=0` | redemander l'authentification maintenant |
+
+Le flux attendu, pour deux niveaux (mot de passe, puis second facteur) :
+
+1. *Authentication → Flows* : dupliquer `browser`. Dans le sous-flux des
+   formulaires, deux sous-flux **conditionnels** :
+   - le premier commence par *Condition - Level of Authentication* avec
+     *Level of Authentication (LoA)* = `1`, suivi de *Username Password
+     Form* ;
+   - le second commence par la même condition avec LoA = `2`, suivi du second
+     facteur (*OTP Form*, *WebAuthn Authenticator*…).
+
+   *Max Age* de chaque condition dit combien de temps le niveau reste acquis
+   dans la session SSO : passé ce délai, Keycloak le redemande. Le régler au
+   plus à la durée voulue pour `max_auth_age_secs`.
+2. Lier ce flux comme *Browser flow* du realm, ou du seul client `pgate-cli`
+   (*Advanced → Authentication flow overrides*) si le realm est partagé.
+3. Garder sur `pgate-cli` les scopes par défaut `acr` (mapper *acr loa
+   level*) et `basic` (mapper `auth_time`, Keycloak 25 et suivants) : ce sont
+   eux qui mettent les deux claims dans l'access token.
+4. Pour des noms plutôt que des nombres (`gold`), *Realm settings → General
+   → ACR to LoA Mapping* (ou *pgate-cli → Advanced*) : `gold = 2`. Le token
+   porte alors le nom, et `require_acr` doit le nommer à l'identique.
+5. Vérifier : `pgate login --step-up <base>` demande le second facteur, puis
+   `pgate admin audit --event cert_issued --limit 1 --json` montre
+   `"acr":"2"`.
+
+Sans ce flux, Keycloak ne tient pas compte de `acr_values` : il connecte
+l'utilisateur et annonce `acr: 1` pour un login avec mot de passe (`0` quand
+la session SSO du navigateur a suffi). `pgate login --step-up` le voit et
+échoue en le disant ; la base reste fermée. C'est l'état du realm de
+développement, qui n'a pas de second facteur.
+
+Le *Device Authorization Grant* reçoit les mêmes paramètres, sans garantie
+que Keycloak les applique sur ce flux : pour une base à `require_acr`,
+utiliser le login par navigateur.
 
 ## Durées de vie
 

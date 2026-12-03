@@ -92,6 +92,7 @@ type SessionRow = (
     String,
     i64,
     i64,
+    Option<String>,
 );
 
 fn secs(value: i64) -> u64 {

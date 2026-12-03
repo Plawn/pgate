@@ -186,6 +186,12 @@ pub struct SessionInfo {
     pub expires_at: u64,
     /// The pgated instance that holds the session.
     pub instance: String,
+    /// What the client said it is in its startup message (`psql`,
+    /// `pgate-mcp/claude-code`…), cut to 63 bytes, control characters
+    /// replaced. Chosen by the client: a declaration, not a proof. Absent
+    /// when it stated none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application_name: Option<String>,
 }
 
 /// Answer of `GET /api/v1/admin/sessions`.

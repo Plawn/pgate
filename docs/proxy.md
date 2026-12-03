@@ -162,8 +162,8 @@ logs de `pgated` (`pg_upstream_failed`), jamais au client.
 ### Audit
 
 `pg_authenticated`, puis `pg_access_denied`, `pg_upstream_failed`, ou
-`pg_session_start` (avec le rôle accordé et `group`, le groupe dont la règle
-l'a ouvert) suivi de `pg_session_end` (`reason` : `closed`,
+`pg_session_start` (avec le rôle accordé, `group`, le groupe dont la règle
+l'a ouvert, et `application_name`, ce que le client dit être, sans preuve) suivi de `pg_session_end` (`reason` : `closed`,
 `connection_lost`, `shutdown`, `revoked`, `killed` ou `certificate_expired` ;
 octets dans chaque sens ; durée).
 

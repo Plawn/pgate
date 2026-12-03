@@ -50,12 +50,20 @@ pub async fn open<S>(stream: &mut S, role: &str, database: &str) -> Session
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let startup = startup_message(&[
+    let params = [
         ("user", role),
         ("database", database),
         ("application_name", "relay-test"),
-    ]);
-    stream.write_all(&startup).await.unwrap();
+    ];
+    open_with(stream, &params).await
+}
+
+/// The same, with the startup parameters given as they are.
+pub async fn open_with<S>(stream: &mut S, params: &[(&str, &str)]) -> Session
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    stream.write_all(&startup_message(params)).await.unwrap();
 
     let (tag, body) = read_message(stream).await;
     assert_eq!((tag, &body[..]), (b'R', &[0u8, 0, 0, 0][..]), "not let in");

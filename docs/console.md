@@ -22,6 +22,11 @@ refuse à un jeton de la console quoi que fasse la page.
 | Access requests | `GET /api/v1/admin/requests` (`?all=true` pour celles déjà traitées) | `pgate admin requests` |
 | Audit trail | `GET /api/v1/admin/audit` | `pgate admin audit` |
 
+La page des sessions a une colonne *Application*, l'`application_name` que
+le client a déclaré (`psql`, `pgate-mcp/claude-code`…), et un filtre sur
+cette colonne, appliqué dans la page aux sessions déjà lues. C'est ce que le
+client dit être, pas une preuve ([`audit.md`](audit.md#la-piste-daudit)).
+
 La piste d'audit a les filtres de `pgate admin audit` : utilisateur (nom ou
 identifiant Keycloak), événement, base, session, `since` (une durée comme
 `30m`, `24h`, `7d`) et le nombre de lignes. Sans base d'état (`pgate.store.url`), la page des demandes

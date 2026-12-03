@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { auditQuery, detailText, duration, NO_FILTERS, parseDuration, relative } from "../src/format";
+import {
+  auditQuery,
+  byApplication,
+  detailText,
+  duration,
+  NO_FILTERS,
+  parseDuration,
+  relative,
+} from "../src/format";
 import { returnPath, stripBase } from "../src/routes";
 
 test("a duration reads in its two largest units", () => {
@@ -52,4 +60,11 @@ test("the login comes back to a page of the console and nowhere else", () => {
   expect(returnPath("/console/auth/callback?code=1")).toBe("/console/");
   expect(stripBase("/console/locks")).toBe("/locks");
   expect(stripBase("/console")).toBe("/");
+});
+
+test("sessions are filtered on the application they name", () => {
+  const rows = [{ application_name: "pgate-mcp/claude-code" }, { application_name: "psql" }, {}];
+  expect(byApplication(rows, "  ")).toEqual(rows);
+  expect(byApplication(rows, "MCP")).toEqual([rows[0]]);
+  expect(byApplication(rows, "nothing")).toEqual([]);
 });

@@ -49,6 +49,13 @@ export function relative(unixSeconds: number, now: number): string {
   return delta >= 0 ? `in ${duration(delta)}` : `${duration(-delta)} ago`;
 }
 
+/** The sessions whose `application_name` holds `text`, case aside; all for a blank one. */
+export function byApplication<T extends { application_name?: string }>(rows: T[], text: string): T[] {
+  const wanted = text.trim().toLowerCase();
+  if (!wanted) return rows;
+  return rows.filter((row) => row.application_name?.toLowerCase().includes(wanted) ?? false);
+}
+
 /** The fields of an audit event that have no column, as `key=value`. */
 export function detailText(detail: Record<string, unknown>): string {
   return Object.entries(detail)

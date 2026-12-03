@@ -123,7 +123,7 @@ administrateur.
 | `GET /locks` | `{ "locks": [ { "sub", "username", "reason", "author", "created_at", "expires_at" } ] }` |
 | `POST /locks` | `{ "user" \| "sub", "reason", "ttl_secs"? }` → `{ "lock": {…}, "sessions_closed": n }` (sessions fermées sur l'instance qui répond). `404` si le nom n'a jamais été vu. |
 | `DELETE /locks/{user}` | nom d'utilisateur ou `sub` → le verrou retiré ; `404` s'il n'y en a pas. |
-| `GET /sessions` | `{ "sessions": [ { "id", "sub", "username", "database", "role", "client_addr", "started_at", "expires_at", "instance" } ] }`, toutes instances confondues |
+| `GET /sessions` | `{ "sessions": [ { "id", "sub", "username", "database", "role", "client_addr", "started_at", "expires_at", "instance", "application_name"? } ] }`, toutes instances confondues ; `application_name` est ce que le client dit être, absent s'il ne dit rien ([`audit.md`](audit.md#la-piste-daudit)) |
 | `DELETE /sessions/{id}` | la session fermée ; `404` si aucune instance ne la tient. |
 
 Les dates sont des secondes Unix. Verrouiller une identité déjà verrouillée

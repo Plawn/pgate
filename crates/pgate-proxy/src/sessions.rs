@@ -78,6 +78,9 @@ pub struct NewSession {
     pub granted_by: Vec<GroupName>,
     /// When the certificate that opened it was issued.
     pub cert_issued_at: u64,
+    /// What the client said it is, already sanitized
+    /// (`pg::application_name`): a declaration, not a proof.
+    pub application_name: Option<String>,
 }
 
 impl NewSession {
@@ -93,6 +96,7 @@ impl NewSession {
             expires_at: 0,
             granted_by: Vec::new(),
             cert_issued_at: 0,
+            application_name: None,
         }
     }
 }
@@ -173,6 +177,7 @@ impl Sessions {
             started_at: new.started_at,
             expires_at: new.expires_at,
             instance: self.inner.instance.clone(),
+            application_name: new.application_name,
         };
         let (close, closed) = watch::channel(None);
         let id = info.id.clone();

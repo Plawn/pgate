@@ -10,4 +10,5 @@ exec docker-entrypoint.sh postgres \
   -c ssl_cert_file=/tls/server.crt \
   -c ssl_key_file=/tls/server.key \
   -c hba_file=/etc/pgate/pg_hba.conf \
-  -c password_encryption=scram-sha-256
+  -c password_encryption=scram-sha-256 \
+  -c max_connections=500

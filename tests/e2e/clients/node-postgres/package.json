@@ -1,0 +1,9 @@
+{
+  "name": "pgate-e2e-node-postgres",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "pg": "8.13.1",
+    "pg-copy-streams": "6.0.6"
+  }
+}

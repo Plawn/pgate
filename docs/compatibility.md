@@ -1,0 +1,130 @@
+# Compatibilité des clients PostgreSQL
+
+`pgated` ne réécrit rien : une fois la session ouverte, il relaie les octets
+entre le client et la base. Ce qui peut différer d'un client à l'autre, c'est
+l'ouverture (TLS, certificat client, paquet de démarrage) et l'annulation de
+requête. Cette page dit ce qui est vérifié, comment, et ce qui ne marche pas.
+
+## Ce qui est vérifié
+
+La suite `tests/e2e/run.sh` tourne en CI à chaque push (job *end to end*) :
+vrais binaires `pgated` et `pgate`, Keycloak et PostgreSQL 17 de
+`docker-compose.yml`, connexion des utilisateurs par `pgate login` (curl joue
+le navigateur). Chaque client passe deux fois : en direct sur le port de
+`pgated` avec le certificat de `pgate login` (mTLS, `verify-full`), puis à
+travers le tunnel `pgate db proxy` (sans TLS ni mot de passe côté client).
+
+| client | version testée | direct (mTLS) | tunnel | remarques |
+|---|---|---|---|---|
+| psql, `pg_dump`, `pg_restore` (libpq) | 17 | oui | oui | `PGOPTIONS` transmis |
+| pgjdbc — DBeaver, DataGrip, applications JVM | 42.7.4 | en CI seulement | en CI seulement | pas encore passé sur un poste, voir les limitations |
+| tokio-postgres (Rust) | 0.7 | oui | oui | TLS par rustls |
+| sqlx (Rust) | 0.8 | oui | oui | pas d'annulation dans sqlx |
+| node-postgres (`pg`) | 8.13 | oui | oui | COPY par `pg-copy-streams` |
+| psycopg 3 (Python, libpq) | 3.2 | oui | oui | |
+| pgx (Go) | 5.7 | oui | oui | lit les variables `PG*` |
+
+Pour chaque client et chaque mode, les mêmes scénarios :
+
+| scénario | ce qui est fait |
+|---|---|
+| requête simple | protocole simple (`Query`) |
+| requêtes préparées | protocole étendu, instruction nommée réutilisée plusieurs fois |
+| transactions | `ROLLBACK` puis `COMMIT`, et ce qu'il en reste |
+| `COPY` | 200 000 lignes envoyées (`COPY … FROM STDIN`), puis relues (`COPY … TO STDOUT`) |
+| `LISTEN` / `NOTIFY` | notification reçue sur une session au repos, émise par une autre |
+| annulation | `pg_sleep(30)` annulé au bout d'une seconde, erreur `57014` |
+| `pg_dump` / `pg_restore` | psql seulement : table sauvegardée, supprimée, restaurée |
+
+Les clients graphiques ne sont pas pilotés : DBeaver et DataGrip sont couverts
+par leur pilote, pgjdbc. pgAdmin (psycopg) et les autres clients à libpq le
+sont par psql et psycopg.
+
+## Refus vérifiés
+
+Joués avec psql contre le même `pgated` ; à chaque fois la connexion doit
+échouer, et le message dire pourquoi.
+
+| situation | ce que voit le client |
+|---|---|
+| pas de certificat | `a client certificate is required`, avec la marche à suivre |
+| certificat signé par une autre CA | `the client certificate is not a valid pgate certificate` |
+| base non accordée à ses groupes, ou inconnue | `… is not allowed to connect to database …` |
+| rôle non accordé | `… is not allowed to connect to database … as role …` |
+| verrou posé pendant une session | la session est fermée en quelques secondes, avec le motif du verrou ; les suivantes sont refusées (`this identity is locked`) jusqu'à `pgate admin unlock` |
+| certificat qui expire pendant une session | la session est fermée à l'échéance : `your pgate certificate has expired` |
+| certificat expiré | `your pgate certificate has expired` |
+
+Une base inconnue et une base non accordée donnent le même message : on
+n'apprend pas quelles bases existent.
+
+## Charge
+
+`pgbench -S` (lectures par clé primaire, facteur 5), depuis un conteneur, vers
+PostgreSQL directement (TLS, mot de passe) puis à travers `pgated` (mTLS).
+Chiffres indicatifs, relevés sur un poste de développement (macOS, Docker
+Desktop, tout sur la même machine) — c'est l'écart qui compte, pas la valeur.
+
+| cible | sessions | latence moyenne | transactions/s | ouverture de toutes les sessions |
+|---|---|---|---|---|
+| PostgreSQL direct | 8 | 1,01 ms | 7 920 | 40 ms |
+| à travers `pgated` | 8 | 1,17 ms | 6 830 | 38 ms |
+| PostgreSQL direct | 300 | 13,7 ms | 21 960 | 1,45 s |
+| à travers `pgated` | 300 | 15,0 ms | 19 970 | 0,77 s |
+
+Ce que ça dit :
+
+- le relais coûte de l'ordre de 0,15 ms par requête à 8 sessions, et 10 % de
+  débit à 300 sessions : un saut réseau et un chiffrement de plus, rien qui
+  dépende du nombre de sessions ;
+- 300 sessions simultanées tiennent sans refus ni erreur, et s'ouvrent aussi
+  vite qu'en direct (la vérification du certificat et de la politique ne se
+  voit pas à côté de l'authentification de PostgreSQL) ;
+- `pgated` ne met pas les connexions en commun : 300 sessions clientes font
+  300 connexions à la base, à prévoir dans son `max_connections`.
+
+La suite refait la mesure à chaque passage (`E2E_SESSIONS` pour le nombre de
+sessions) et l'écrit dans son rapport ; elle échoue si une session est refusée
+ou si une transaction échoue, pas sur un seuil de latence.
+
+## Limitations connues
+
+- **pgjdbc n'a pas encore été passé.** Le client est dans la suite, mais son
+  premier passage sera celui de la CI ; tant qu'il n'est pas vert, DBeaver et
+  DataGrip ne sont vérifiés qu'à travers le tunnel d'un autre client. En
+  direct, pgjdbc veut la clé en PKCS#8 DER :
+  `openssl pkcs8 -topk8 -nocrypt -outform DER -in key.pem -out key.pk8`.
+- **À travers le tunnel, le client ne chiffre pas** (`sslmode=disable`) et ne
+  donne pas de mot de passe : c'est `pgate db proxy` qui porte le certificat.
+  Un client qui impose TLS ne passe pas par le tunnel.
+- **sqlx n'annule pas de requête** : la bibliothèque n'a pas d'appel pour ça.
+- **Une session ne survit pas à son certificat** (8 h par défaut) : un
+  `pg_dump` ou un traitement plus long est coupé à l'échéance. Se reconnecter
+  (`pgate login`) avant de le lancer.
+- **Pas de mise en commun ni de répartition** : une session cliente, une
+  connexion à la base.
+- **Non testés** : le protocole de réplication (`replication=database`),
+  GSSAPI, SCRAM avec `channel_binding=require` (le client ne s'authentifie
+  pas par mot de passe auprès de `pgated`), la négociation TLS directe de
+  PostgreSQL 17 (`sslnegotiation=direct`).
+
+## Lancer la suite
+
+```sh
+dev/gen-certs.sh            # une fois
+tests/e2e/run.sh            # ~10 min la première fois (images, pilotes)
+E2E_CLIENTS="psql pgx" E2E_SKIP="load" tests/e2e/run.sh
+```
+
+Il faut docker (compose v2), cargo, curl, openssl et python3. Les clients non
+Rust tournent dans des conteneurs et y téléchargent leur pilote ; ils
+joignent `pgated`, lancé sur l'hôte, par `host.docker.internal`. La suite crée
+sur la base cible une base `e2e` et un rôle `e2e_rw`, et sa propre base
+d'état `pgate_e2e` : elle ne touche ni à `demo` ni à l'état de développement.
+Le rapport est dans `target/e2e/report.md`, les sorties de chaque client dans
+`target/e2e/out/`.
+
+Ajouter un client : un répertoire dans `tests/e2e/clients/`, qui lit les
+variables `PG*` (et `E2E_PREFIX`, préfixe de ses tables) et écrit une ligne
+`RESULT <scénario> ok|fail|skip <détail>` par scénario ; puis son image et sa
+commande dans `client_image` et `client_command` de `run.sh`.

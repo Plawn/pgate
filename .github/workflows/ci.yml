@@ -57,6 +57,50 @@ jobs:
       - name: Build release binaries
         run: cargo build --release --locked -p pgate-proxy -p pgate-cli
 
+  # The real binaries against the docker-compose stack, with the clients
+  # people use: see tests/e2e/run.sh and docs/compatibility.md.
+  e2e:
+    name: end to end (docker-compose)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-e2e-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'tests/e2e/clients/rust/Cargo.lock') }}
+          restore-keys: cargo-e2e-
+
+      - name: Development certificates
+        run: dev/gen-certs.sh
+
+      - name: End-to-end suite
+        run: tests/e2e/run.sh
+
+      - name: Report
+        if: always()
+        run: |
+          [ -f target/e2e/report.md ] && cat target/e2e/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      # Not target/e2e/home: it holds the tokens and keys of the test users.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e
+          path: |
+            target/e2e/report.md
+            target/e2e/results.tsv
+            target/e2e/logs
+            target/e2e/out
+          if-no-files-found: ignore
+
   cli-windows:
     name: pgate CLI (windows-latest)
     runs-on: windows-latest

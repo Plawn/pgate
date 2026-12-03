@@ -13,7 +13,7 @@ bytes = "1"
 futures-util = { version = "0.3", features = ["sink"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustls-pemfile = "2"
-sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring"] }
+sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
 tokio-postgres = "0.7"
 tokio-postgres-rustls = "0.13"

@@ -26,11 +26,15 @@ const KEPT_DAYS: i32 = 90;
 
 /// An approved request past its end reads as expired even before an
 /// instance has marked it.
-const COLUMNS: &str = "id, sub, username, database, role, groups, reason, ttl_secs, \
-     CASE WHEN status = 'approved' AND expires_at <= now() THEN 'expired' ELSE status END, \
-     extract(epoch FROM requested_at)::bigint, decided_by, \
-     extract(epoch FROM decided_at)::bigint, decision_note, \
-     extract(epoch FROM expires_at)::bigint";
+macro_rules! columns {
+    () => {
+        "id, sub, username, database, role, groups, reason, ttl_secs, \
+         CASE WHEN status = 'approved' AND expires_at <= now() THEN 'expired' ELSE status END, \
+         extract(epoch FROM requested_at)::bigint, decided_by, \
+         extract(epoch FROM decided_at)::bigint, decision_note, \
+         extract(epoch FROM expires_at)::bigint"
+    };
+}
 
 type RequestRow = (
     String,
@@ -118,12 +122,12 @@ impl Store {
         new: &NewAccessRequest,
         groups: &[GroupName],
     ) -> Result<Option<AccessRequest>, StoreError> {
-        let row: Option<RequestRow> = sqlx::query_as(&format!(
+        let row: Option<RequestRow> = sqlx::query_as(concat!(
             "INSERT INTO pgate_access_requests \
                  (id, sub, username, database, role, groups, reason, ttl_secs) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
              ON CONFLICT (sub, database, role) WHERE status = 'pending' DO NOTHING \
-             RETURNING {COLUMNS}"
+             RETURNING ", columns!()
         ))
         .bind(id.as_str())
         .bind(requester.sub.as_str())
@@ -139,8 +143,8 @@ impl Store {
     }
 
     pub async fn request(&self, id: &str) -> Result<Option<AccessRequest>, StoreError> {
-        let row: Option<RequestRow> = sqlx::query_as(&format!(
-            "SELECT {COLUMNS} FROM pgate_access_requests WHERE id = $1"
+        let row: Option<RequestRow> = sqlx::query_as(concat!(
+            "SELECT ", columns!(), " FROM pgate_access_requests WHERE id = $1"
         ))
         .bind(id)
         .fetch_optional(self.pool()?)
@@ -150,8 +154,8 @@ impl Store {
 
     /// The requests of one identity, newest first.
     pub async fn requests_of(&self, sub: &str) -> Result<Vec<AccessRequest>, StoreError> {
-        let rows = sqlx::query_as(&format!(
-            "SELECT {COLUMNS} FROM pgate_access_requests WHERE sub = $1 \
+        let rows = sqlx::query_as(concat!(
+            "SELECT ", columns!(), " FROM pgate_access_requests WHERE sub = $1 \
              ORDER BY requested_at DESC, id LIMIT $2"
         ))
         .bind(sub)
@@ -164,8 +168,8 @@ impl Store {
     /// Everybody's requests, newest first; `pending`: only the ones waiting
     /// for an answer.
     pub async fn requests(&self, pending: bool) -> Result<Vec<AccessRequest>, StoreError> {
-        let rows = sqlx::query_as(&format!(
-            "SELECT {COLUMNS} FROM pgate_access_requests WHERE status = 'pending' OR NOT $1 \
+        let rows = sqlx::query_as(concat!(
+            "SELECT ", columns!(), " FROM pgate_access_requests WHERE status = 'pending' OR NOT $1 \
              ORDER BY requested_at DESC, id LIMIT $2"
         ))
         .bind(pending)
@@ -184,11 +188,11 @@ impl Store {
         approver: &Identity,
     ) -> Result<Option<AccessRequest>, StoreError> {
         let mut tx = self.pool()?.begin().await?;
-        let row: Option<RequestRow> = sqlx::query_as(&format!(
+        let row: Option<RequestRow> = sqlx::query_as(concat!(
             "UPDATE pgate_access_requests SET status = 'approved', decided_by = $2, \
                  decided_by_sub = $3, decided_at = now(), \
                  expires_at = now() + ttl_secs * interval '1 second' \
-             WHERE id = $1 AND status = 'pending' AND sub <> $3 RETURNING {COLUMNS}"
+             WHERE id = $1 AND status = 'pending' AND sub <> $3 RETURNING ", columns!()
         ))
         .bind(id)
         .bind(approver.username.as_str())
@@ -212,10 +216,10 @@ impl Store {
         approver: &Identity,
         note: Option<&str>,
     ) -> Result<Option<AccessRequest>, StoreError> {
-        let row: Option<RequestRow> = sqlx::query_as(&format!(
+        let row: Option<RequestRow> = sqlx::query_as(concat!(
             "UPDATE pgate_access_requests SET status = 'denied', decided_by = $2, \
                  decided_by_sub = $3, decided_at = now(), decision_note = $4 \
-             WHERE id = $1 AND status = 'pending' AND sub <> $3 RETURNING {COLUMNS}"
+             WHERE id = $1 AND status = 'pending' AND sub <> $3 RETURNING ", columns!()
         ))
         .bind(id)
         .bind(approver.username.as_str())
@@ -229,9 +233,9 @@ impl Store {
     /// Marks the approved requests past their end and returns them: each is
     /// returned once, to one instance. Forgets the very old ones.
     pub async fn expire_requests(&self) -> Result<Vec<AccessRequest>, StoreError> {
-        let rows = sqlx::query_as(&format!(
+        let rows = sqlx::query_as(concat!(
             "UPDATE pgate_access_requests SET status = 'expired' \
-             WHERE status = 'approved' AND expires_at <= now() RETURNING {COLUMNS}"
+             WHERE status = 'approved' AND expires_at <= now() RETURNING ", columns!()
         ))
         .fetch_all(self.pool()?)
         .await?;

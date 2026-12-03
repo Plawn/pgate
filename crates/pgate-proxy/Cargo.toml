@@ -32,8 +32,8 @@ tracing = { workspace = true }
 postgres-protocol = "0.6"
 tokio = { version = "1", default-features = false, features = ["io-util", "net", "signal", "sync", "time"] }
 # The state store. No query macros: nothing to check against a live database at build time.
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "migrate", "macros"] }
-getrandom = "0.3"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "migrate", "macros"] }
+getrandom = "0.4"
 # The Keycloak admin API. Already in the tree through r2e, same TLS stack.
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "form"] }
 # `auth: rds-iam`: the standard AWS credential chain and the SigV4 signature of
@@ -46,9 +46,9 @@ http = "1"
 # Session recordings: gzip segments, and the digest and dates S3 Object Lock
 # asks for. All four already in the tree through the crates above.
 aws-smithy-types = "1"
-base64 = "0.22"
+base64 = "0.23"
 flate2 = "1"
-md-5 = "0.10"
+md-5 = "0.11"
 # The web console: the files build.rs gathers in OUT_DIR, served by r2e. Same
 # crate as the one r2e brings, with the feature that reads the path there.
 rust-embed = { version = "8", features = ["interpolate-folder-path"] }

@@ -69,7 +69,9 @@ mod with_tokio_postgres {
         let mut roots = rustls::RootCertStore::empty();
         let builder = rustls::ClientConfig::builder();
         if tls_disabled() {
-            return MakeRustlsConnect::new(builder.with_root_certificates(roots).with_no_client_auth());
+            return MakeRustlsConnect::new(
+                builder.with_root_certificates(roots).with_no_client_auth(),
+            );
         }
         let pem = |name: &str| std::io::BufReader::new(std::fs::File::open(var(name)).unwrap());
         for cert in rustls_pemfile::certs(&mut pem("PGSSLROOTCERT")) {
@@ -78,7 +80,9 @@ mod with_tokio_postgres {
         let chain = rustls_pemfile::certs(&mut pem("PGSSLCERT"))
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
-        let key = rustls_pemfile::private_key(&mut pem("PGSSLKEY")).unwrap().unwrap();
+        let key = rustls_pemfile::private_key(&mut pem("PGSSLKEY"))
+            .unwrap()
+            .unwrap();
         MakeRustlsConnect::new(
             builder
                 .with_root_certificates(roots)
@@ -94,7 +98,11 @@ mod with_tokio_postgres {
             .port(var("PGPORT").parse().unwrap())
             .user(var("PGUSER"))
             .dbname(var("PGDATABASE"))
-            .ssl_mode(if tls_disabled() { SslMode::Disable } else { SslMode::Require });
+            .ssl_mode(if tls_disabled() {
+                SslMode::Disable
+            } else {
+                SslMode::Require
+            });
         let (client, mut connection) = config.connect(tls()).await?;
         let (notifications, received) = unbounded_channel();
         tokio::spawn(async move {
@@ -142,11 +150,15 @@ mod with_tokio_postgres {
             ))
             .await?;
         let lost = client.transaction().await?;
-        lost.execute(&format!("insert into {table} values (1, 'lost')"), &[]).await?;
+        lost.execute(&format!("insert into {table} values (1, 'lost')"), &[])
+            .await?;
         lost.rollback().await?;
         let kept = client.transaction().await?;
-        kept.execute(&format!("insert into {table} values ($1, $2)"), &[&2i32, &"kept"])
-            .await?;
+        kept.execute(
+            &format!("insert into {table} values ($1, $2)"),
+            &[&2i32, &"kept"],
+        )
+        .await?;
         kept.commit().await?;
         let rows = client.query(&format!("select v from {table}"), &[]).await?;
         if rows.len() != 1 || rows[0].get::<_, &str>(0) != "kept" {
@@ -163,7 +175,9 @@ mod with_tokio_postgres {
                 "drop table if exists {table}; create table {table} (id int, payload text)"
             ))
             .await?;
-        let sink = client.copy_in::<_, Bytes>(&format!("copy {table} from stdin")).await?;
+        let sink = client
+            .copy_in::<_, Bytes>(&format!("copy {table} from stdin"))
+            .await?;
         pin_mut!(sink);
         for chunk in copy_chunks() {
             sink.send(chunk).await?;
@@ -186,7 +200,9 @@ mod with_tokio_postgres {
         let (sender, _) = connect().await?;
         let channel = format!("{}_ch", prefix());
         listener.batch_execute(&format!("listen {channel}")).await?;
-        sender.batch_execute(&format!("notify {channel}, 'hello'")).await?;
+        sender
+            .batch_execute(&format!("notify {channel}, 'hello'"))
+            .await?;
         match tokio::time::timeout(Duration::from_secs(10), received.recv()).await {
             Ok(Some(payload)) if payload == "hello" => Ok(String::new()),
             other => Err(format!("got {other:?}").into()),
@@ -264,26 +280,31 @@ mod with_sqlx {
 
     async fn transaction(pool: &PgPool) -> Outcome {
         let table = format!("{}_tx", prefix());
-        sqlx::raw_sql(&format!(
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "drop table if exists {table}; create table {table} (id int primary key, v text)"
-        ))
+        )))
         .execute(pool)
         .await?;
         let mut lost = pool.begin().await?;
-        sqlx::query(&format!("insert into {table} values (1, 'lost')"))
-            .execute(&mut *lost)
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "insert into {table} values (1, 'lost')"
+        )))
+        .execute(&mut *lost)
+        .await?;
         lost.rollback().await?;
         let mut kept = pool.begin().await?;
-        sqlx::query(&format!("insert into {table} values ($1, $2)"))
-            .bind(2i32)
-            .bind("kept")
-            .execute(&mut *kept)
-            .await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "insert into {table} values ($1, $2)"
+        )))
+        .bind(2i32)
+        .bind("kept")
+        .execute(&mut *kept)
+        .await?;
         kept.commit().await?;
-        let values: Vec<String> = sqlx::query_scalar(&format!("select v from {table}"))
-            .fetch_all(pool)
-            .await?;
+        let values: Vec<String> =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("select v from {table}")))
+                .fetch_all(pool)
+                .await?;
         if values != ["kept"] {
             return Err(format!("got {values:?}").into());
         }
@@ -292,18 +313,22 @@ mod with_sqlx {
 
     async fn copy(pool: &PgPool) -> Outcome {
         let table = format!("{}_copy", prefix());
-        sqlx::raw_sql(&format!(
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "drop table if exists {table}; create table {table} (id int, payload text)"
-        ))
+        )))
         .execute(pool)
         .await?;
         let mut conn = pool.acquire().await?;
-        let mut sink = conn.copy_in_raw(&format!("copy {table} from stdin")).await?;
+        let mut sink = conn
+            .copy_in_raw(&format!("copy {table} from stdin"))
+            .await?;
         for chunk in copy_chunks() {
             sink.send(chunk).await?;
         }
         let sent = sink.finish().await?;
-        let mut stream = conn.copy_out_raw(&format!("copy {table} to stdout")).await?;
+        let mut stream = conn
+            .copy_out_raw(&format!("copy {table} to stdout"))
+            .await?;
         let mut back = 0;
         while let Some(chunk) = stream.next().await {
             back += newlines(&chunk?);

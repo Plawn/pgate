@@ -17,12 +17,12 @@ travers le tunnel `pgate db proxy` (sans TLS ni mot de passe côté client).
 | client | version testée | direct (mTLS) | tunnel | remarques |
 |---|---|---|---|---|
 | psql, `pg_dump`, `pg_restore` (libpq) | 17 | oui | oui | `PGOPTIONS` transmis |
-| pgjdbc — DBeaver, DataGrip, applications JVM | 42.7.4 | oui | oui | clé en PKCS#8 DER, voir les limitations |
+| pgjdbc — DBeaver, DataGrip, applications JVM | 42.7.15 | oui | oui | clé en PKCS#8 DER, voir les limitations |
 | tokio-postgres (Rust) | 0.7 | oui | oui | TLS par rustls |
-| sqlx (Rust) | 0.8 | oui | oui | pas d'annulation dans sqlx |
-| node-postgres (`pg`) | 8.13 | oui | oui | COPY par `pg-copy-streams` |
-| psycopg 3 (Python, libpq) | 3.2 | oui | oui | |
-| pgx (Go) | 5.7 | oui | oui | lit les variables `PG*` |
+| sqlx (Rust) | 0.9 | oui | oui | pas d'annulation dans sqlx |
+| node-postgres (`pg`) | 8.23 | oui | oui | COPY par `pg-copy-streams` |
+| psycopg 3 (Python, libpq) | 3.3 | oui | oui | |
+| pgx (Go) | 5.13 | oui | oui | lit les variables `PG*` |
 
 Pour chaque client et chaque mode, les mêmes scénarios :
 

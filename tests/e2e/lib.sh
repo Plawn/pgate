@@ -160,7 +160,7 @@ client_image() {
     psql) echo "$pg_image" ;;
     psycopg) echo python:3.13-slim ;;
     node-postgres) echo node:22-alpine ;;
-    pgx) echo golang:1.24-alpine ;;
+    pgx) echo golang:1.27-alpine ;;
     pgjdbc) echo eclipse-temurin:21-jdk ;;
   esac
 }

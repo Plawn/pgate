@@ -16,7 +16,10 @@ fn answering(status_line: &'static str) -> (u16, std::thread::JoinHandle<Vec<u8>
             stream.read_exact(&mut byte).unwrap();
             request.push(byte[0]);
         }
-        write!(stream, "{status_line}\r\ncontent-length: 2\r\n\r\nOK").unwrap();
+        // In one write: `pgated health` leaves once it has the status line,
+        // and a second write would then be reset.
+        let answer = format!("{status_line}\r\ncontent-length: 2\r\n\r\nOK");
+        stream.write_all(answer.as_bytes()).unwrap();
         request
     });
     (port, served)

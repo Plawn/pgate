@@ -92,3 +92,17 @@ pub async fn create_jwt_validator(
         .map_err(|e| format!("cannot load the JWKS from {}: {e}", auth.jwks_url()))?;
     Ok(Arc::new(JwtClaimsValidator::new(Arc::new(jwks), config)))
 }
+
+/// The address of the client. `X-Forwarded-For` is believed only when the
+/// operator says a reverse proxy overwrites it.
+pub fn client_ip(
+    trust_forwarded_for: bool,
+    headers: &HeaderMap,
+    peer: Option<std::net::SocketAddr>,
+) -> Option<std::net::IpAddr> {
+    let forwarded = trust_forwarded_for
+        .then(|| headers.get("x-forwarded-for")?.to_str().ok())
+        .flatten()
+        .and_then(|value| r2e::parse_forwarded_ip(value.split(',').next()?));
+    forwarded.or(peer.map(|addr| addr.ip()))
+}

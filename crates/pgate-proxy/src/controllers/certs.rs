@@ -152,9 +152,5 @@ pub fn ensure_unlocked(locks: &Locks, sub: &str) -> Result<(), (&'static str, Ht
 /// The address to log. `X-Forwarded-For` is believed only when the operator
 /// says a reverse proxy overwrites it.
 fn client_ip(trust_forwarded_for: bool, headers: &HeaderMap, peer: PeerAddr) -> Option<IpAddr> {
-    let forwarded = trust_forwarded_for
-        .then(|| headers.get("x-forwarded-for")?.to_str().ok())
-        .flatten()
-        .and_then(|value| r2e::parse_forwarded_ip(value.split(',').next()?));
-    forwarded.or(peer.0.map(|addr| addr.ip()))
+    crate::security::client_ip(trust_forwarded_for, headers, peer.0)
 }

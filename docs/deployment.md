@@ -157,7 +157,7 @@ Rien à configurer de plus que la base d'état commune. Ce qui est partagé :
 | Sessions ouvertes | chaque instance déclare les siennes : `pgate admin sessions` les liste toutes, `sessions kill` atteint la bonne |
 | Annulation (`Ctrl+C`) | la demande arrive sur une connexion à part, donc peut-être sur une autre instance : elle est relayée à celle qui tient la session ([`proxy.md`](proxy.md#annulation-ctrlc)) |
 | Suivi de Keycloak | une seule instance interroge Keycloak à la fois (bail) ; une autre prend le relais si elle disparaît |
-| Limite de certificats par identité | **par instance** : avec *n* instances, la limite effective est *n* fois `cert_rate_limit.max` |
+| Limites de débit de l'API | comptées dans la base d'état, donc communes aux instances ; activer `api.trust_forwarded_for` pour que la limite par adresse voie le client et non le répartiteur ([`api.md`](api.md#limite-de-débit)) |
 
 Ce qui ne l'est pas, et doit donc être **identique** sur toutes : la
 configuration, la CA, la politique. Une politique dans un fichier

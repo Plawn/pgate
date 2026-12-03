@@ -4,6 +4,8 @@ use pgate_common::api::{
 };
 use r2e::prelude::*;
 
+use crate::rate_limit::ApiRateLimit;
+
 use crate::audit::Audit;
 use crate::controllers::certs::ensure_unlocked;
 use crate::locks::{Locks, unix_now};
@@ -32,6 +34,7 @@ pub struct AdminController {
 impl AdminController {
     /// The audit trail, newest first. Every filter is an exact match.
     #[get("/audit")]
+    #[guard(ApiRateLimit::spec())]
     async fn audit(&self, Query(query): Query<AuditQuery>) -> Result<Json<AuditResponse>, HttpError> {
         admin(&self.user, &self.locks)?;
         let events = self.audit.search(&query).await.map_err(store_error)?;
@@ -42,6 +45,7 @@ impl AdminController {
     }
 
     #[get("/locks")]
+    #[guard(ApiRateLimit::spec())]
     async fn locks(&self) -> Result<Json<LocksResponse>, HttpError> {
         admin(&self.user, &self.locks)?;
         Ok(Json(LocksResponse {
@@ -52,6 +56,7 @@ impl AdminController {
     /// Locks an identity: no certificate, no new session, and the sessions it
     /// has open are closed.
     #[post("/locks")]
+    #[guard(ApiRateLimit::spec())]
     async fn lock(&self, Json(request): Json<LockRequest>) -> Result<Json<LockResponse>, HttpError> {
         let author = admin(&self.user, &self.locks)?;
         let reason = request.reason.trim();
@@ -125,6 +130,7 @@ impl AdminController {
 
     /// Removes a lock, named by the `sub` or the user name it holds.
     #[delete("/locks/{user}")]
+    #[guard(ApiRateLimit::spec())]
     async fn unlock(&self, Path(user): Path<String>) -> Result<Json<LockInfo>, HttpError> {
         let author = admin(&self.user, &self.locks)?;
         let lock = self
@@ -147,6 +153,7 @@ impl AdminController {
 
     /// The sessions open on every instance.
     #[get("/sessions")]
+    #[guard(ApiRateLimit::spec())]
     async fn sessions(&self) -> Result<Json<SessionsResponse>, HttpError> {
         admin(&self.user, &self.locks)?;
         let sessions = self.sessions.all().await.map_err(store_error)?;
@@ -155,6 +162,7 @@ impl AdminController {
 
     /// Closes one session, whichever instance holds it.
     #[delete("/sessions/{id}")]
+    #[guard(ApiRateLimit::spec())]
     async fn kill(&self, Path(id): Path<String>) -> Result<Json<SessionInfo>, HttpError> {
         let author = admin(&self.user, &self.locks)?;
         let all = self.sessions.all().await.map_err(store_error)?;

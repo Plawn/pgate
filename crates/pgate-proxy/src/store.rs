@@ -25,6 +25,8 @@ pub const CANCEL_CHANNEL: &str = "pgate_cancel";
 /// A session row not refreshed for this long belongs to a dead instance.
 const SESSION_STALE_SECS: i64 = 60;
 
+mod rate;
+
 pub type StoreError = sqlx::Error;
 
 #[derive(Clone, Default)]
@@ -203,6 +205,7 @@ impl Store {
         sqlx::query("DELETE FROM pgate_withdrawals WHERE expires_at <= now()")
             .execute(pool)
             .await?;
+        self.rate_purge().await?;
         sqlx::query("DELETE FROM pgate_sessions WHERE seen_at < now() - make_interval(secs => $1)")
             .bind(SESSION_STALE_SECS as f64)
             .execute(pool)

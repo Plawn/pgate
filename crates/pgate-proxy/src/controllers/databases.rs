@@ -1,6 +1,8 @@
 use pgate_common::api::{DatabaseAccess, DatabasesResponse};
 use r2e::prelude::*;
 
+use crate::rate_limit::ApiRateLimit;
+
 use crate::controllers::certs::ensure_unlocked;
 use crate::locks::Locks;
 use crate::policy::Policy;
@@ -22,6 +24,7 @@ impl DatabasesController {
     /// The databases and roles the policy grants to the caller's groups, and
     /// nothing about the others: not even that they exist.
     #[get("/")]
+    #[guard(ApiRateLimit::spec())]
     async fn list(&self) -> Result<Json<DatabasesResponse>, HttpError> {
         let identity = self.user.identity();
         ensure_unlocked(&self.locks, &identity.sub).map_err(|(_, refusal)| refusal)?;

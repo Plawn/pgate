@@ -149,16 +149,39 @@ impl AuthSettings {
 }
 
 /// The HTTP control API.
-#[derive(Deserialize, Clone, Debug, Default)]
+#[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct ApiSettings {
     /// Log the leftmost `X-Forwarded-For` address as the client address.
     /// Enable only behind a reverse proxy that overwrites the header.
     pub trust_forwarded_for: bool,
+    /// Certificates one identity may request.
     pub cert_rate_limit: RateLimitSettings,
+    /// Requests one identity may send to the admin routes and to the list of
+    /// databases.
+    pub rate_limit: RateLimitSettings,
+    /// Refused tokens one client address may present.
+    pub auth_failure_rate_limit: RateLimitSettings,
 }
 
-/// Certificates one identity may request: `max` per `window_secs`.
+impl Default for ApiSettings {
+    fn default() -> Self {
+        Self {
+            trust_forwarded_for: false,
+            cert_rate_limit: RateLimitSettings::default(),
+            rate_limit: RateLimitSettings {
+                max: 300,
+                window_secs: 60,
+            },
+            auth_failure_rate_limit: RateLimitSettings {
+                max: 30,
+                window_secs: 60,
+            },
+        }
+    }
+}
+
+/// A budget: `max` per `window_secs`. The default is the one of certificates.
 #[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct RateLimitSettings {

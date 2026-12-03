@@ -17,6 +17,7 @@ Chaque événement de sécurité est émis une fois et va à deux endroits :
 |---|---|---|
 | `cert_issued` | un certificat est émis | `serial`, `not_after`, `client_ip` |
 | `cert_refused`, `cert_rate_limited` | une demande est refusée | `reason`, `client_ip` |
+| `api_rate_limited`, `auth_rate_limited` | une identité dépasse son budget de requêtes ; une adresse présente trop de jetons refusés | `sub` ou `client_ip`, `retry_after_secs` |
 | `pg_authenticated` | un certificat est accepté sur le port PostgreSQL | `peer`, `serial` |
 | `pg_auth_failed` | une connexion est refusée avant la session | `reason`, `peer`, `role` |
 | `pg_access_denied` | la politique refuse la base ou le rôle | `peer`, `role`, `withdrawn` |

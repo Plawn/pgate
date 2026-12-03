@@ -43,6 +43,7 @@ impl App for PgatedApp {
     }
 
     async fn build(b: AppBuilder, _env: Self::Env) -> Result<impl BootableApp, BootError> {
+        let auth_failures = rate_limit::AuthFailures::default();
         Ok(b
             .load_config::<RootConfig>()
             // Audit events go to the logs like the rest and, through this
@@ -51,6 +52,8 @@ impl App for PgatedApp {
             // Picked up by r2e at `prepare()`: lets the PG listener trigger a
             // graceful shutdown when its port cannot be bound.
             .provide(StopHandle::new())
+            // Configured by `CreateRateLimiters`, read by the layer below.
+            .provide(auth_failures.clone())
             .register::<security::CreateJwtValidator>()
             .register::<store::LoadStore>()
             .register::<locks::CreateLocks>()
@@ -59,7 +62,7 @@ impl App for PgatedApp {
             .register::<pg::tls::LoadPgTls>()
             .register::<pg::upstream::LoadTargets>()
             .register::<policy::LoadPolicy>()
-            .register::<rate_limit::CreateCertRateLimiter>()
+            .register::<rate_limit::CreateRateLimiters>()
             .register::<audit::CreateAudit>()
             .register::<controllers::health::CreateReadiness>()
             .register::<pg::listener::PairCertificates>()
@@ -82,6 +85,9 @@ impl App for PgatedApp {
             .plugin(keycloak_sync::KeycloakSyncPlugin)
             .try_build_state()
             .await?
+            .with_layer_fn(move |routes| {
+                routes.middleware_fn_with_state(auth_failures, rate_limit::limit_auth_failures)
+            })
             .register_controller::<InfoController>()
             .register_controller::<CertsController>()
             .register_controller::<DatabasesController>()

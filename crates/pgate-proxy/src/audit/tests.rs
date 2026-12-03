@@ -1,0 +1,127 @@
+use r2e::r2e_tracing::tracing_subscriber::Registry;
+use r2e::r2e_tracing::tracing_subscriber::layer::SubscriberExt;
+
+use super::*;
+
+fn trail() -> (Audit, impl tracing::Subscriber) {
+    let audit = Audit::new(Store::memory(), true, None, "i-1");
+    let subscriber = Registry::default().with(AuditLayer::into(audit.clone()));
+    (audit, subscriber)
+}
+
+#[tokio::test]
+async fn audit_events_are_kept_with_their_fields() {
+    let (audit, subscriber) = trail();
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::info!(
+            target: TARGET,
+            event = "pg_session_end",
+            sub = "s-1",
+            username = %"alice",
+            session = "abcd",
+            database = "app",
+            role = "app_ro",
+            bytes_from_client = 12u64,
+            truncated = false,
+            missing = None::<&str>,
+            "pg session closed"
+        );
+        // Not an audit event: another target.
+        tracing::info!(event = "noise", "something else");
+        // Not one either: it does not say what happened.
+        tracing::info!(target: TARGET, sub = "s-1", "no event name");
+    });
+
+    let events = audit.search(&AuditQuery::default()).await.unwrap();
+    assert_eq!(events.len(), 1);
+    let event = &events[0];
+    assert_eq!(event.event, "pg_session_end");
+    assert_eq!(event.instance, "i-1");
+    assert_eq!(event.sub.as_deref(), Some("s-1"));
+    assert_eq!(event.username.as_deref(), Some("alice"));
+    assert_eq!(event.session.as_deref(), Some("abcd"));
+    assert_eq!(event.database.as_deref(), Some("app"));
+    assert!(event.at_ms > 0);
+    assert_eq!(event.detail["role"], "app_ro");
+    assert_eq!(event.detail["bytes_from_client"], 12);
+    assert_eq!(event.detail["truncated"], false);
+    assert_eq!(event.detail["message"], "pg session closed");
+    assert!(!event.detail.contains_key("missing"));
+    assert!(!event.detail.contains_key("sub"));
+}
+
+#[tokio::test]
+async fn a_search_narrows_and_returns_the_most_recent_first() {
+    let (audit, subscriber) = trail();
+    tracing::subscriber::with_default(subscriber, || {
+        for (event, user, database) in [
+            ("cert_issued", "alice", None),
+            ("pg_session_start", "alice", Some("app")),
+            ("pg_session_start", "bob", Some("app")),
+            ("pg_session_end", "alice", Some("app")),
+        ] {
+            tracing::info!(target: TARGET, event, username = user, database, "x");
+        }
+    });
+    let search = |query: AuditQuery| {
+        let audit = audit.clone();
+        async move {
+            let events = audit.search(&query).await.unwrap();
+            events
+                .into_iter()
+                .map(|e| format!("{} {}", e.event, e.username.unwrap()))
+                .collect::<Vec<_>>()
+        }
+    };
+
+    let user = Some("alice".to_owned());
+    let alice = search(AuditQuery {
+        user: user.clone(),
+        ..AuditQuery::default()
+    })
+    .await;
+    assert_eq!(
+        alice,
+        ["pg_session_end alice", "pg_session_start alice", "cert_issued alice"]
+    );
+    let started = search(AuditQuery {
+        event: Some("pg_session_start".to_owned()),
+        database: Some("app".to_owned()),
+        ..AuditQuery::default()
+    })
+    .await;
+    assert_eq!(started, ["pg_session_start bob", "pg_session_start alice"]);
+    let last = search(AuditQuery {
+        user,
+        limit: Some(1),
+        ..AuditQuery::default()
+    })
+    .await;
+    assert_eq!(last, ["pg_session_end alice"]);
+    let later = search(AuditQuery {
+        since: Some(u64::MAX / 1000),
+        ..AuditQuery::default()
+    })
+    .await;
+    assert!(later.is_empty());
+}
+
+#[tokio::test]
+async fn memory_keeps_the_last_events_only() {
+    let (audit, subscriber) = trail();
+    tracing::subscriber::with_default(subscriber, || {
+        for n in 0..RECENT_MAX + 5 {
+            tracing::info!(target: TARGET, event = "cert_issued", n, "x");
+        }
+    });
+    let events = audit
+        .search(&AuditQuery {
+            limit: Some(MAX_LIMIT),
+            ..AuditQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(events.len(), RECENT_MAX);
+    assert_eq!(events[0].detail["n"], RECENT_MAX + 4);
+    assert_eq!(events.last().unwrap().detail["n"], 5);
+}

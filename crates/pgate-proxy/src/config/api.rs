@@ -1,0 +1,102 @@
+//! `pgate.auth` and `pgate.api`: the HTTP port.
+
+
+use serde::Deserialize;
+
+/// Validation of the Keycloak access tokens presented to the control API.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct AuthSettings {
+    /// Expected `iss`: the realm URL, exactly as Keycloak advertises it.
+    pub issuer: String,
+    /// JWKS endpoint; defaults to `<issuer>/protocol/openid-connect/certs`.
+    pub jwks_url: Option<String>,
+    /// Expected `aud`. Also the client whose roles carry [`Self::admin_role`].
+    pub audience: String,
+    /// Client role (on the `audience` client) that makes a user a pgate admin.
+    pub admin_role: String,
+    /// Public OIDC client the CLI logs in with; advertised by `GET /api/v1/auth`.
+    pub cli_client_id: String,
+    /// Clock skew tolerated on `exp` / `nbf`.
+    pub leeway_secs: u64,
+    /// Accept an `http://` JWKS URL. Local development only: on plain HTTP a
+    /// network attacker can substitute the signing keys.
+    pub allow_insecure_jwks_url: bool,
+}
+
+impl Default for AuthSettings {
+    fn default() -> Self {
+        Self {
+            issuer: String::new(),
+            jwks_url: None,
+            audience: "pgate-api".into(),
+            admin_role: "pgate-admin".into(),
+            cli_client_id: "pgate-cli".into(),
+            leeway_secs: 30,
+            allow_insecure_jwks_url: false,
+        }
+    }
+}
+
+impl AuthSettings {
+    pub fn jwks_url(&self) -> String {
+        match self.jwks_url.as_deref() {
+            Some(url) if !url.is_empty() => url.to_owned(),
+            _ => format!(
+                "{}/protocol/openid-connect/certs",
+                self.issuer.trim_end_matches('/')
+            ),
+        }
+    }
+}
+
+/// The HTTP control API.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct ApiSettings {
+    /// Log the leftmost `X-Forwarded-For` address as the client address.
+    /// Enable only behind a reverse proxy that overwrites the header.
+    pub trust_forwarded_for: bool,
+    /// Certificates one identity may request.
+    pub cert_rate_limit: RateLimitSettings,
+    /// Requests one identity may send to the admin routes and to the list of
+    /// databases.
+    pub rate_limit: RateLimitSettings,
+    /// Refused tokens one client address may present.
+    pub auth_failure_rate_limit: RateLimitSettings,
+}
+
+impl Default for ApiSettings {
+    fn default() -> Self {
+        Self {
+            trust_forwarded_for: false,
+            cert_rate_limit: RateLimitSettings::default(),
+            rate_limit: RateLimitSettings {
+                max: 300,
+                window_secs: 60,
+            },
+            auth_failure_rate_limit: RateLimitSettings {
+                max: 30,
+                window_secs: 60,
+            },
+        }
+    }
+}
+
+/// A budget: `max` per `window_secs`. The default is the one of certificates.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct RateLimitSettings {
+    /// 0 disables the limit.
+    pub max: u64,
+    pub window_secs: u64,
+}
+
+impl Default for RateLimitSettings {
+    fn default() -> Self {
+        Self {
+            max: 10,
+            window_secs: 60,
+        }
+    }
+}

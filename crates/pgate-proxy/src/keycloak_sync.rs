@@ -22,20 +22,20 @@
 //! in the store); the others hear of the outcome like of any lock.
 
 mod directory;
+mod metrics;
+mod plugin;
 
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::sync::LazyLock;
 use std::time::Duration;
 
 use pgate_common::api::LockInfo;
 use r2e::prelude::*;
-use r2e::r2e_prometheus::prometheus::core::Collector;
-use r2e::r2e_prometheus::prometheus::{Error as PrometheusError, IntCounter, IntGauge, Opts};
 use r2e::rt::CancelToken;
 
 pub use self::directory::KeycloakDirectory;
-use crate::config::PgateSettings;
+use self::metrics::METRICS;
+pub use self::plugin::KeycloakSyncPlugin;
 use crate::locks::{LockState, Locks, unix_now};
 use crate::sessions::Sessions;
 use crate::store::StoreError;
@@ -323,93 +323,6 @@ impl<D: Directory> KeycloakSync<D> {
                 }
             }
         }
-    }
-}
-
-struct Metrics {
-    up: IntGauge,
-    failures: IntCounter,
-    last_success: IntGauge,
-}
-
-static METRICS: LazyLock<Metrics> = LazyLock::new(|| {
-    // The plugin's namespace only covers its own HTTP metrics.
-    let opts = |name: &str, help: &str| Opts::new(name, help).namespace("pgate");
-    let metrics = Metrics {
-        up: IntGauge::with_opts(opts(
-            "keycloak_sync_up",
-            "0 when the last Keycloak synchronization cycle of this instance failed, 1 otherwise.",
-        ))
-        .expect("valid metric"),
-        failures: IntCounter::with_opts(opts(
-            "keycloak_sync_failures_total",
-            "Keycloak synchronization cycles that could not be completed.",
-        ))
-        .expect("valid metric"),
-        last_success: IntGauge::with_opts(opts(
-            "keycloak_sync_last_success_timestamp_seconds",
-            "End of the last complete Keycloak synchronization cycle of this instance; 0: none yet.",
-        ))
-        .expect("valid metric"),
-    };
-    metrics.up.set(1);
-    metrics
-});
-
-/// Puts the `pgate_keycloak_sync_*` metrics on the `/metrics` endpoint. Only
-/// done when Keycloak is followed: a gauge saying "up" would lie otherwise.
-fn expose_metrics() {
-    let collectors: [Box<dyn Collector>; 3] = [
-        Box::new(METRICS.up.clone()),
-        Box::new(METRICS.failures.clone()),
-        Box::new(METRICS.last_success.clone()),
-    ];
-    for collector in collectors {
-        match r2e::r2e_prometheus::registry().register(collector) {
-            // The registry belongs to the process: a second serve cycle
-            // finds them there.
-            Ok(()) | Err(PrometheusError::AlreadyReg) => {}
-            Err(error) => tracing::warn!(%error, "cannot expose a Keycloak synchronization metric"),
-        }
-    }
-}
-
-/// Runs the synchronization next to the two ports, when it is configured.
-pub struct KeycloakSyncPlugin;
-
-impl Plugin for KeycloakSyncPlugin {
-    type Provided = ();
-    type Deps = (PgateSettings, Locks, Sessions);
-    type Config = ();
-    type Controllers = ();
-
-    async fn build(
-        self,
-        (settings, locks, sessions): Self::Deps,
-        _config: Option<()>,
-        ctx: &mut PluginBuildContext,
-    ) -> Result<Self::Provided, PluginBuildError> {
-        let Some(directory) = KeycloakDirectory::from_settings(&settings)? else {
-            tracing::warn!(
-                "pgate.keycloak_sync.client_secret is not set: Keycloak is not followed, a user \
-                 disabled or taken out of a group there keeps their access until their \
-                 certificate expires"
-            );
-            return Ok(());
-        };
-        let interval = settings.keycloak_sync.interval();
-        let cert_ttl = Duration::from_secs(settings.ca.cert_ttl_secs);
-        tracing::info!(
-            client_id = %settings.keycloak_sync.client_id,
-            ?interval,
-            "following Keycloak"
-        );
-        ctx.on_serve_each_cycle(move |serve| {
-            expose_metrics();
-            let sync = KeycloakSync::new(directory, locks, sessions, cert_ttl);
-            serve.track_named("keycloak sync", sync.run(interval, serve.shutdown_token()));
-        });
-        Ok(())
     }
 }
 

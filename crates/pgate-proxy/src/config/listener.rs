@@ -1,0 +1,73 @@
+//! `pgate.listener`: the PostgreSQL port.
+
+use std::time::Duration;
+
+use serde::Deserialize;
+
+/// The PostgreSQL port.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct ListenerSettings {
+    /// `host:port` the PostgreSQL port binds to.
+    pub listen: String,
+    /// Path of the server certificate presented to clients (PEM chain, leaf
+    /// first). Required: the port only speaks TLS.
+    pub tls_cert: Option<String>,
+    /// Path of its private key (PEM).
+    pub tls_key: Option<String>,
+    /// Path of the CA bundle (PEM) `tls_cert` chains to, handed to clients by
+    /// `GET /api/v1/proxy` so they can verify the port. Leave unset when the
+    /// certificate comes from a CA client machines already trust.
+    pub tls_ca: Option<String>,
+    /// Host clients reach the PostgreSQL port at, when it is not the host of
+    /// the control API (another DNS name, a TCP load balancer).
+    pub public_host: Option<String>,
+    /// Port clients reach it at, when it is not the one of `listen`.
+    pub public_port: Option<u16>,
+    /// Every connection starts with a PROXY protocol header (v1 or v2), whose
+    /// source address is the client's in the audit. For a port that only a
+    /// load balancer reaches: the header is believed as it comes.
+    pub proxy_protocol: bool,
+    /// Authenticated sessions open at once; further ones are refused.
+    pub max_sessions: u64,
+    /// Budget from accept to the end of authentication.
+    pub handshake_timeout_secs: u64,
+    /// How long open sessions may go on once `pgated` was asked to stop.
+    /// No connection is accepted in the meantime; a session still open at
+    /// the end is told to reconnect and closed. `0`: closed at once.
+    pub drain_timeout_secs: u64,
+    /// How long the sessions then get to close, before they are dropped.
+    pub shutdown_timeout_secs: u64,
+}
+
+impl Default for ListenerSettings {
+    fn default() -> Self {
+        Self {
+            listen: "0.0.0.0:6432".into(),
+            tls_cert: None,
+            tls_key: None,
+            tls_ca: None,
+            public_host: None,
+            public_port: None,
+            proxy_protocol: false,
+            max_sessions: 512,
+            handshake_timeout_secs: 10,
+            drain_timeout_secs: 30,
+            shutdown_timeout_secs: 5,
+        }
+    }
+}
+
+impl ListenerSettings {
+    pub fn handshake_timeout(&self) -> Duration {
+        Duration::from_secs(self.handshake_timeout_secs)
+    }
+
+    pub fn drain_timeout(&self) -> Duration {
+        Duration::from_secs(self.drain_timeout_secs)
+    }
+
+    pub fn shutdown_timeout(&self) -> Duration {
+        Duration::from_secs(self.shutdown_timeout_secs)
+    }
+}

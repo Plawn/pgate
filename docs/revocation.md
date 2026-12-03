@@ -135,7 +135,7 @@ Sur la cible de log `pgate::audit` : `identity_locked` (`sub`, `username`,
 `reason`, `author`, `expires_at`, `sessions_closed`), `identity_unlocked`,
 `session_killed`, et `pg_session_end` avec `reason` = `revoked`, `killed`,
 `membership_changed` ou `certificate_expired`. Les verrous posés par la
-synchronisation Keycloak ont `author = keycloak-sync`.
+synchronisation Keycloak ont `author = directory-sync`.
 
 ## Configuration (`pgate.store`)
 

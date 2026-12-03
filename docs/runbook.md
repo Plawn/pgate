@@ -128,7 +128,7 @@ connecter et leurs sessions tiennent, jusqu'à l'expiration du certificat
 (8 h au plus après leur dernier login).
 
 **Confirmer.** Logs : `cannot follow Keycloak: …` ; métrique
-`pgate_keycloak_sync_up` à `0` ; `/readyz` en `503` avec
+`pgate_directory_sync_up` à `0` ; `/readyz` en `503` avec
 `"keycloak": "failed"` ; `curl https://<keycloak>/realms/<realm>`.
 
 **Ce qui est dégradé sans bruit.** La révocation automatique est suspendue :

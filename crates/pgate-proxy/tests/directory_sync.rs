@@ -11,7 +11,7 @@
 use std::time::Duration;
 
 use pgate_common::{DatabaseName, GroupName, Identity, RoleName, Sub, Username};
-use pgate_proxy::directory_sync::{AUTHOR, Directory, KeycloakDirectory, KeycloakSync, UserState};
+use pgate_proxy::directory_sync::{AUTHOR, Directory, DirectorySync, KeycloakDirectory, UserState};
 use pgate_proxy::locks::{LockState, Locks, unix_now};
 use pgate_proxy::sessions::{CloseReason, NewSession, Sessions};
 use reqwest::{Client, Method, StatusCode};
@@ -112,12 +112,14 @@ async fn what_changes_in_keycloak_is_followed() {
 
     // What Keycloak says, read with the service account.
     let keycloak = directory("pgate", SECRET);
-    let state = keycloak.user(&sub).await.unwrap().unwrap();
+    let state = keycloak.user(&Sub::of(&sub)).await.unwrap();
     assert_eq!(
         state,
-        UserState {
-            enabled: true,
-            groups: vec!["db-app-read".into(), "/db-app-read".into()]
+        UserState::Enabled {
+            groups: Some(vec![
+                GroupName::of("db-app-read"),
+                GroupName::of("/db-app-read")
+            ])
         }
     );
 
@@ -146,7 +148,7 @@ async fn what_changes_in_keycloak_is_followed() {
     };
     let mut through_the_group = sessions.open(session(&["db-app-read"])).await;
     let mut other = sessions.open(session(&[])).await;
-    let sync = KeycloakSync::new(
+    let sync = DirectorySync::new(
         keycloak,
         locks.clone(),
         sessions.clone(),
@@ -206,9 +208,12 @@ async fn what_changes_in_keycloak_is_followed() {
 #[tokio::test]
 #[ignore = "needs the docker-compose Keycloak"]
 async fn a_keycloak_that_cannot_be_read_is_an_error_not_an_answer() {
-    let sub = "00000000-0000-0000-0000-000000000000";
+    let sub = &Sub::of("00000000-0000-0000-0000-000000000000");
     // The realm answers, and has no such user.
-    assert_eq!(directory("pgate", SECRET).user(sub).await.unwrap(), None);
+    assert_eq!(
+        directory("pgate", SECRET).user(sub).await.unwrap(),
+        UserState::Deleted
+    );
 
     // A wrong admin URL says 404 to everything: nobody is deleted for that.
     let wrong_realm = directory("no-such-realm", SECRET).user(sub).await;

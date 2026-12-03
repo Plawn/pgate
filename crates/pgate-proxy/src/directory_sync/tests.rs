@@ -1,9 +1,14 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use pgate_common::{DatabaseName, Identity, RoleName};
+use std::time::Duration;
+
+use pgate_common::api::LockInfo;
+use pgate_common::{DatabaseName, Identity, RoleName, Username};
 
 use super::*;
+use crate::locks::{LockState, Locks, unix_now};
+use crate::sessions::Sessions;
 use crate::sessions::{CloseReason, NewSession};
 
 const HOUR: u64 = 3600;
@@ -23,9 +28,11 @@ impl FakeDirectory {
     }
 
     fn set(&self, sub: &str, enabled: bool, groups: &[&str]) {
-        let state = UserState {
-            enabled,
-            groups: groups.iter().map(|group| (*group).to_owned()).collect(),
+        let state = match enabled {
+            true => UserState::Enabled {
+                groups: Some(groups.iter().map(|group| GroupName::of(group)).collect()),
+            },
+            false => UserState::Disabled,
         };
         if let Some(users) = self.users.lock().unwrap().as_mut() {
             users.insert(sub.to_owned(), state);
@@ -48,10 +55,17 @@ impl FakeDirectory {
 }
 
 impl Directory for FakeDirectory {
-    async fn user(&self, sub: &str) -> Result<Option<UserState>, DirectoryError> {
-        self.asked.lock().unwrap().push(sub.to_owned());
+    fn name(&self) -> &str {
+        "Keycloak"
+    }
+
+    async fn user(&self, sub: &Sub) -> Result<UserState, DirectoryError> {
+        self.asked.lock().unwrap().push(sub.to_string());
         match self.users.lock().unwrap().as_ref() {
-            Some(users) => Ok(users.get(sub).cloned()),
+            Some(users) => Ok(users
+                .get(sub.as_str())
+                .cloned()
+                .unwrap_or(UserState::Deleted)),
             None => Err(DirectoryError("connection refused".into())),
         }
     }
@@ -61,13 +75,13 @@ struct Fixture {
     directory: FakeDirectory,
     locks: Locks,
     sessions: Sessions,
-    sync: KeycloakSync<FakeDirectory>,
+    sync: DirectorySync<FakeDirectory>,
 }
 
 fn fixture() -> Fixture {
     let directory = FakeDirectory::new();
     let (locks, sessions) = (Locks::default(), Sessions::default());
-    let sync = KeycloakSync::new(
+    let sync = DirectorySync::new(
         directory.clone(),
         locks.clone(),
         sessions.clone(),

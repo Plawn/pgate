@@ -82,7 +82,7 @@ impl App for PgatedApp {
             // run on their own pool, owned by `PgListener`.
             .plugin(Executor)
             .plugin(PgListener)
-            .plugin(directory_sync::KeycloakSyncPlugin)
+            .plugin(directory_sync::DirectorySyncPlugin)
             .try_build_state()
             .await?
             .with_layer_fn(move |routes| {

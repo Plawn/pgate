@@ -81,14 +81,14 @@ Exposées sur `/metrics` quand la synchronisation est configurée :
 
 | Métrique | Sens |
 |---|---|
-| `pgate_keycloak_sync_up` | `0` si le dernier cycle de cette instance a échoué, `1` sinon (y compris quand une autre instance tient le bail) |
-| `pgate_keycloak_sync_failures_total` | cycles interrompus |
-| `pgate_keycloak_sync_last_success_timestamp_seconds` | fin du dernier cycle complet de cette instance ; `0` : aucun |
+| `pgate_directory_sync_up` | `0` si le dernier cycle de cette instance a échoué, `1` sinon (y compris quand une autre instance tient le bail) |
+| `pgate_directory_sync_failures_total` | cycles interrompus |
+| `pgate_directory_sync_last_success_timestamp_seconds` | fin du dernier cycle complet de cette instance ; `0` : aucun |
 
 Alerte conseillée, sur l'ensemble des instances (une seule tient le bail) :
 
 ```promql
-time() - max(pgate_keycloak_sync_last_success_timestamp_seconds) > 120
+time() - max(pgate_directory_sync_last_success_timestamp_seconds) > 120
 ```
 
 Dans les logs : une erreur `cannot follow Keycloak: …` au premier échec (pas à
@@ -122,7 +122,7 @@ n'est pas suivi), `interval_secs`, `timeout_secs` et `admin_url` : voir
 
 Sur `pgate::audit` :
 
-- `identity_locked` / `identity_unlocked` avec `author = keycloak-sync` et
+- `identity_locked` / `identity_unlocked` avec `author = directory-sync` et
   `reason` = `disabled in Keycloak` ou `deleted from Keycloak` ;
 - `groups_withdrawn` (`sub`, `username`, `groups`) ;
 - `session_withdrawn` pour chaque session fermée, puis `pg_session_end` avec
@@ -130,7 +130,7 @@ Sur `pgate::audit` :
 - `pg_access_denied` porte `withdrawn` quand le refus vient d'un groupe retiré.
 
 Ces verrous apparaissent dans `pgate admin locks` (colonne `BY` :
-`keycloak-sync`) et expirent seuls au bout de la durée d'un certificat : passé
+`directory-sync`) et expirent seuls au bout de la durée d'un certificat : passé
 ce délai plus aucun certificat antérieur n'existe, et Keycloak refuse lui-même
 la connexion d'un compte désactivé.
 

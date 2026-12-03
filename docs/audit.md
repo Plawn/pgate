@@ -130,7 +130,7 @@ le réseau interne.
 | `pgate_certs_refused_total{reason}` | compteur | demandes refusées (identité verrouillée…) |
 | `pgate_locks_active` | jauge | verrous en vigueur |
 | `pgate_audit_dropped_total` | compteur | événements d'audit qui n'ont pas atteint la base d'état |
-| `pgate_keycloak_sync_*` | — | [suivi de Keycloak](keycloak-sync.md#métriques-et-alerte) |
+| `pgate_directory_sync_*` | — | [suivi de Keycloak](keycloak-sync.md#métriques-et-alerte) |
 
 `reason` de `pgate_pg_connections_refused_total` : les raisons de
 `pg_auth_failed` (`no_certificate`, `certificate_expired`,

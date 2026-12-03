@@ -13,6 +13,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::Mutex;
 
+use pgate_common::{GroupName, Sub};
+
 use super::{Directory, DirectoryError, UserState};
 use crate::config::PgateSettings;
 
@@ -222,7 +224,11 @@ impl KeycloakDirectory {
 }
 
 impl Directory for KeycloakDirectory {
-    async fn user(&self, sub: &str) -> Result<Option<UserState>, DirectoryError> {
+    fn name(&self) -> &str {
+        "Keycloak"
+    }
+
+    async fn user(&self, sub: &Sub) -> Result<UserState, DirectoryError> {
         let user: Option<UserRepresentation> = self.get(join(&self.admin, &["users", sub])).await?;
         let Some(user) = user else {
             // "No such user" is only believed from a realm that answers: a
@@ -234,8 +240,13 @@ impl Directory for KeycloakDirectory {
                     self.admin
                 )));
             }
-            return Ok(None);
+            return Ok(UserState::Deleted);
         };
+        // Keycloak always says; if it ever does not, nobody is locked over
+        // a missing field.
+        if user.enabled == Some(false) {
+            return Ok(UserState::Disabled);
+        }
 
         let mut url = join(&self.admin, &["users", sub, "groups"]);
         url.query_pairs_mut()
@@ -244,22 +255,24 @@ impl Directory for KeycloakDirectory {
         let groups: Option<Vec<GroupRepresentation>> = self.get(url).await?;
         // Deleted between the two requests.
         let Some(groups) = groups else {
-            return Ok(None);
+            return Ok(UserState::Deleted);
         };
         if groups.len() >= MAX_GROUPS {
             return Err(error(format!(
                 "user {sub} is in {MAX_GROUPS} groups or more"
             )));
         }
-        Ok(Some(UserState {
-            // Keycloak always says; if it ever does not, nobody is locked
-            // over a missing field.
-            enabled: user.enabled.unwrap_or(true),
-            groups: groups
-                .into_iter()
-                .flat_map(|group| [group.name, group.path])
-                .flatten()
-                .collect(),
-        }))
+        Ok(UserState::Enabled {
+            // By name and by path: a certificate may carry either, depending
+            // on the realm's group mapper.
+            groups: Some(
+                groups
+                    .into_iter()
+                    .flat_map(|group| [group.name, group.path])
+                    .flatten()
+                    .filter_map(|group| GroupName::new(group).ok())
+                    .collect(),
+            ),
+        })
     }
 }

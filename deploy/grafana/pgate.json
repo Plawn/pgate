@@ -407,7 +407,7 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Keycloak sync",
+      "title": "Directory sync",
       "description": "0 when the last synchronization cycle of an instance failed. No data when Keycloak is not followed.",
       "datasource": {
         "type": "prometheus",
@@ -426,7 +426,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "min(pgate_keycloak_sync_up{instance=~\"$instance\"})",
+          "expr": "min(pgate_directory_sync_up{instance=~\"$instance\"})",
           "legendFormat": ""
         }
       ],
@@ -1385,7 +1385,7 @@
     {
       "id": 26,
       "type": "row",
-      "title": "Keycloak follow-up",
+      "title": "Directory follow-up",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -1417,7 +1417,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "pgate_keycloak_sync_up{instance=~\"$instance\"}",
+          "expr": "pgate_directory_sync_up{instance=~\"$instance\"}",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -1471,7 +1471,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "time() - (pgate_keycloak_sync_last_success_timestamp_seconds{instance=~\"$instance\"} > 0)",
+          "expr": "time() - (pgate_directory_sync_last_success_timestamp_seconds{instance=~\"$instance\"} > 0)",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -1525,7 +1525,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum by (instance) (increase(pgate_keycloak_sync_failures_total{instance=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (instance) (increase(pgate_directory_sync_failures_total{instance=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "{{instance}}"
         }
       ],

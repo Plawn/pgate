@@ -1,13 +1,19 @@
-//! Starts the follow-up of Keycloak with `pgated`.
+//! Starts the follow-up of the directory with `pgated`.
 
 use super::metrics::expose_metrics;
-use super::*;
+use std::time::Duration;
+
+use r2e::prelude::*;
+
+use super::{DirectorySync, KeycloakDirectory};
+use crate::locks::Locks;
+use crate::sessions::Sessions;
 use crate::config::PgateSettings;
 
 /// Runs the synchronization next to the two ports, when it is configured.
-pub struct KeycloakSyncPlugin;
+pub struct DirectorySyncPlugin;
 
-impl Plugin for KeycloakSyncPlugin {
+impl Plugin for DirectorySyncPlugin {
     type Provided = ();
     type Deps = (PgateSettings, Locks, Sessions);
     type Config = ();
@@ -36,8 +42,8 @@ impl Plugin for KeycloakSyncPlugin {
         );
         ctx.on_serve_each_cycle(move |serve| {
             expose_metrics();
-            let sync = KeycloakSync::new(directory, locks, sessions, cert_ttl);
-            serve.track_named("keycloak sync", sync.run(interval, serve.shutdown_token()));
+            let sync = DirectorySync::new(directory, locks, sessions, cert_ttl);
+            serve.track_named("directory sync", sync.run(interval, serve.shutdown_token()));
         });
         Ok(())
     }

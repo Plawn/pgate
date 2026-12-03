@@ -68,7 +68,7 @@ le démarrage.
 | `Readiness` | l'état de la base d'état et de Keycloak pour `/readyz` | [`audit.md`](audit.md#sondes) |
 
 Autour d'eux, deux plugins : `PgListener`, qui sert le port PostgreSQL, et
-`KeycloakSyncPlugin`, qui interroge Keycloak à intervalle régulier
+`DirectorySyncPlugin`, qui interroge l'annuaire (Keycloak) à intervalle régulier
 ([`keycloak-sync.md`](keycloak-sync.md)). L'API est faite de contrôleurs :
 certificats, bases, adresse du port, administration, santé, information.
 

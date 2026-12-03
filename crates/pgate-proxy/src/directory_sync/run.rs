@@ -1,12 +1,19 @@
 //! The loop: a cycle every interval, on the instance that holds the lease.
 
-use super::metrics::METRICS;
-use super::*;
+use std::time::Duration;
 
-impl<D: Directory> KeycloakSync<D> {
+use r2e::rt::CancelToken;
+
+use super::metrics::METRICS;
+use super::{Directory, DirectorySync, LEASE};
+use crate::locks::unix_now;
+
+impl<D: Directory> DirectorySync<D> {
     /// Runs a cycle every `interval`, until `shutdown`.
     pub async fn run(self, interval: Duration, shutdown: CancelToken) {
-        let store = self.locks.store().clone();
+        let store = self.enforcer.locks().store().clone();
+        let instance = self.enforcer.sessions().instance();
+        let name = self.directory.name();
         let metrics = &*METRICS;
         let mut ticker = tokio::time::interval(interval);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -21,7 +28,7 @@ impl<D: Directory> KeycloakSync<D> {
                 // Kept for two cycles: the instance that asks goes on
                 // asking, and is replaced within three intervals of its
                 // last cycle when it stops.
-                let lease = store.hold_lease(LEASE, self.sessions.instance(), interval * 2);
+                let lease = store.hold_lease(LEASE, instance, interval * 2);
                 match lease.await {
                     Ok(true) => {}
                     Ok(false) => {
@@ -31,7 +38,7 @@ impl<D: Directory> KeycloakSync<D> {
                         continue;
                     }
                     Err(error) => {
-                        tracing::warn!(%error, "cannot take the Keycloak synchronization lease");
+                        tracing::warn!(%error, "cannot take the directory synchronization lease");
                         continue;
                     }
                 }
@@ -41,13 +48,13 @@ impl<D: Directory> KeycloakSync<D> {
                     metrics.up.set(1);
                     metrics.last_success.set(unix_now() as i64);
                     if !healthy {
-                        tracing::info!("Keycloak is followed again");
+                        tracing::info!("{name} is followed again");
                     }
                     healthy = true;
                     if report.changed() {
-                        tracing::info!(?report, "Keycloak synchronization applied changes");
+                        tracing::info!(?report, "directory synchronization applied changes");
                     } else {
-                        tracing::debug!(?report, "Keycloak synchronization: nothing to do");
+                        tracing::debug!(?report, "directory synchronization: nothing to do");
                     }
                 }
                 Err(error) => {
@@ -56,12 +63,12 @@ impl<D: Directory> KeycloakSync<D> {
                     if healthy {
                         tracing::error!(
                             %error,
-                            "cannot follow Keycloak: users disabled or taken out of a group \
+                            "cannot follow {name}: users disabled or taken out of a group \
                              there keep their access until it answers again, or until their \
                              certificate expires"
                         );
                     } else {
-                        tracing::debug!(%error, "Keycloak synchronization still failing");
+                        tracing::debug!(%error, "directory synchronization still failing");
                     }
                     healthy = false;
                 }

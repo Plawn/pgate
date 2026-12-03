@@ -1,4 +1,4 @@
-//! What the follow-up of Keycloak exposes on `/metrics`.
+//! What the follow-up of a directory exposes on `/metrics`.
 
 use std::sync::LazyLock;
 
@@ -17,18 +17,18 @@ pub(super) static METRICS: LazyLock<Metrics> = LazyLock::new(|| {
     let opts = |name: &str, help: &str| Opts::new(name, help).namespace("pgate");
     let metrics = Metrics {
         up: IntGauge::with_opts(opts(
-            "keycloak_sync_up",
-            "0 when the last Keycloak synchronization cycle of this instance failed, 1 otherwise.",
+            "directory_sync_up",
+            "0 when the last directory synchronization cycle of this instance failed, 1 otherwise.",
         ))
         .expect("valid metric"),
         failures: IntCounter::with_opts(opts(
-            "keycloak_sync_failures_total",
-            "Keycloak synchronization cycles that could not be completed.",
+            "directory_sync_failures_total",
+            "Directory synchronization cycles that could not be completed.",
         ))
         .expect("valid metric"),
         last_success: IntGauge::with_opts(opts(
-            "keycloak_sync_last_success_timestamp_seconds",
-            "End of the last complete Keycloak synchronization cycle of this instance; 0: none yet.",
+            "directory_sync_last_success_timestamp_seconds",
+            "End of the last complete directory synchronization cycle of this instance; 0: none yet.",
         ))
         .expect("valid metric"),
     };
@@ -36,8 +36,8 @@ pub(super) static METRICS: LazyLock<Metrics> = LazyLock::new(|| {
     metrics
 });
 
-/// Puts the `pgate_keycloak_sync_*` metrics on the `/metrics` endpoint. Only
-/// done when Keycloak is followed: a gauge saying "up" would lie otherwise.
+/// Puts the `pgate_directory_sync_*` metrics on the `/metrics` endpoint. Only
+/// done when a directory is asked: a gauge saying "up" would lie otherwise.
 pub(super) fn expose_metrics() {
     let collectors: [Box<dyn Collector>; 3] = [
         Box::new(METRICS.up.clone()),
@@ -49,7 +49,7 @@ pub(super) fn expose_metrics() {
             // The registry belongs to the process: a second serve cycle
             // finds them there.
             Ok(()) | Err(PrometheusError::AlreadyReg) => {}
-            Err(error) => tracing::warn!(%error, "cannot expose a Keycloak synchronization metric"),
+            Err(error) => tracing::warn!(%error, "cannot expose a directory synchronization metric"),
         }
     }
 }

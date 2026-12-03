@@ -22,6 +22,7 @@ Chaque événement de sécurité est émis une fois et va à deux endroits :
 | `pg_auth_failed` | une connexion est refusée avant la session | `reason`, `peer`, `role` |
 | `pg_access_denied` | la politique refuse la base ou le rôle | `peer`, `role`, `withdrawn` |
 | `pg_step_up_required` | la base demande un niveau d'authentification ou un login plus récent ([`step-up.md`](step-up.md)) | `reason` (`acr`, `auth_age`), `peer`, `serial`, `role`, `required_acr`, `acr`, `max_auth_age_secs`, `auth_age_secs` |
+| `console_opened`, `console_refused`, `console_write_refused` | un administrateur ouvre la [console web](console.md) ; quelqu'un d'autre s'y connecte ; un jeton de la console demande autre chose qu'une lecture | `method`, `path`, `peer` pour le dernier |
 | `pg_upstream_failed` | la base cible ne répond pas ou refuse | `role`, `error` |
 | `pg_session_start` | une session est ouverte | `peer`, `serial`, `role`, `group`, `recorded` |
 | `pg_session_end` | elle se termine | `reason`, `started_at`, `duration_ms`, `bytes_from_client`, `bytes_to_client`, `peer`, `serial`, `role`, `group` |

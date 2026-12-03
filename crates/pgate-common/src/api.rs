@@ -83,6 +83,24 @@ pub struct AuthConfigResponse {
     pub client_id: String,
 }
 
+/// Answer of `GET /api/v1/console`: where and how the web console logs in.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ConsoleConfigResponse {
+    /// OIDC issuer (the Keycloak realm URL).
+    pub issuer: String,
+    /// Public OIDC client of the console.
+    pub client_id: String,
+}
+
+/// Answer of `GET /api/v1/admin/console`: the administrator the console is
+/// open for.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ConsoleSessionResponse {
+    pub username: Username,
+    /// Version of the `pgated` that answers.
+    pub version: String,
+}
+
 /// Answer of `GET /api/v1/databases`: what the caller may connect to.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct DatabasesResponse {

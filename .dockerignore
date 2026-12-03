@@ -4,3 +4,7 @@
 !Cargo.lock
 !crates
 !deploy/application.yaml
+# The web console pgated embeds; built in the image, from its sources.
+!console
+console/node_modules
+console/dist

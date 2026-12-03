@@ -19,7 +19,7 @@ pgate-common = { path = "crates/pgate-common" }
 pgate-ca = { path = "crates/pgate-ca" }
 
 # pgated only: the CLI must stay free of r2e.
-r2e = { version = "0.15", default-features = false, features = ["security", "executor", "scheduler", "prometheus"] }
+r2e = { version = "0.15", default-features = false, features = ["security", "executor", "scheduler", "prometheus", "static"] }
 r2e-test = "0.13"
 
 clap = { version = "4", features = ["derive"] }

@@ -5,12 +5,16 @@
 #
 #   dev/keycloak/token.sh alice            # password defaults to the username
 #   dev/keycloak/token.sh carol | jq -r .access_token
+#
+# PGATE_CLIENT_ID and PGATE_REDIRECT_URI: another public client of the realm,
+# as the web console (pgate-console, http://localhost:8080/console/auth/callback).
 set -euo pipefail
 
 user="${1:?usage: token.sh <user> [password]}"
 pass="${2:-$user}"
 base="${KEYCLOAK_URL:-http://localhost:8081}/realms/pgate/protocol/openid-connect"
-redirect="http://127.0.0.1:${PGATE_LOOPBACK_PORT:-53682}/callback"
+client="${PGATE_CLIENT_ID:-pgate-cli}"
+redirect="${PGATE_REDIRECT_URI:-http://127.0.0.1:${PGATE_LOOPBACK_PORT:-53682}/callback}"
 
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 verifier="$(openssl rand 48 | b64url)"
@@ -21,7 +25,7 @@ jar="$(mktemp)"
 trap 'rm -f "$jar"' EXIT
 
 page="$(curl -sS -c "$jar" -G "$base/auth" \
-  --data-urlencode "client_id=pgate-cli" \
+  --data-urlencode "client_id=$client" \
   --data-urlencode "response_type=code" \
   --data-urlencode "scope=openid" \
   --data-urlencode "redirect_uri=$redirect" \
@@ -39,7 +43,7 @@ code="$(printf '%s' "$location" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')"
 
 curl -sS "$base/token" \
   --data-urlencode "grant_type=authorization_code" \
-  --data-urlencode "client_id=pgate-cli" \
+  --data-urlencode "client_id=$client" \
   --data-urlencode "code=$code" \
   --data-urlencode "redirect_uri=$redirect" \
   --data-urlencode "code_verifier=$verifier"

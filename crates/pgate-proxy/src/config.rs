@@ -11,6 +11,7 @@ use std::num::NonZeroU64;
 use std::time::Duration;
 
 mod api;
+mod console;
 mod databases;
 mod listener;
 mod recording;
@@ -18,6 +19,7 @@ mod state;
 mod unset;
 mod upstream_auth;
 pub use api::*;
+pub use console::ConsoleSettings;
 pub use databases::*;
 pub use listener::*;
 pub use recording::{ObjectLock, RecordingSettings};
@@ -53,6 +55,7 @@ pub struct PgateSettings {
     pub access_requests: AccessRequestsSettings,
     pub audit: AuditSettings,
     pub recording: RecordingSettings,
+    pub console: ConsoleSettings,
 }
 
 /// The internal CA that signs user certificates.

@@ -45,6 +45,16 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
 
+      # Before cargo: pgated embeds console/dist (docs/console.md).
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Web console
+        working-directory: console
+        run: |
+          bun install --frozen-lockfile
+          bun test
+          bun run build
+
       - name: Format
         run: cargo fmt --all -- --check
 
@@ -77,6 +87,12 @@ jobs:
             target
           key: cargo-e2e-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'tests/e2e/clients/rust/Cargo.lock') }}
           restore-keys: cargo-e2e-
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Web console
+        working-directory: console
+        run: bun install --frozen-lockfile && bun run build
 
       - name: Development certificates
         run: dev/gen-certs.sh

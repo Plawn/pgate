@@ -66,6 +66,13 @@ dans [`deployment.md`](deployment.md#arrêt-et-mise-à-jour).
 
 Ce que Keycloak doit contenir : [`keycloak.md`](keycloak.md).
 
+## `pgate.console` — console web
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `enabled` | `true` | La vue en lecture seule des administrateurs, sous `/console` ([`console.md`](console.md)). `false` : rien n'y est servi. |
+| `client_id` | `pgate-console` | Client public Keycloak de la page. `pgated` refuse ses jetons sur toute route qui écrit. |
+
 ## `pgate.api` — API de contrôle
 
 | Clé | Défaut | Rôle |
@@ -231,6 +238,7 @@ colonne « Image » donne le défaut de `deploy/application.yaml`, la colonne
 |---|---|---|---|
 | `PGATE_AUTH_ISSUER` | `auth.issuer` | — (obligatoire) | `http://localhost:8081/realms/pgate` |
 | `PGATE_AUTH_JWKS_URL` | `auth.jwks_url` | vide | vide |
+| `PGATE_CONSOLE_ENABLED` | `console.enabled` | `true` | `true` |
 | `PGATE_STORE_URL` | `store.url` | — (obligatoire) | `postgres://pgate:pgate@localhost:5442/pgate` |
 | `PGATE_PG_LISTEN` | `listener.listen` | `0.0.0.0:6432` | `0.0.0.0:6432` |
 | `PGATE_PG_TLS_CERT` | `listener.tls_cert` | `/run/secrets/pgate_pg_tls_cert` | `../../dev/certs/pgated.crt` |

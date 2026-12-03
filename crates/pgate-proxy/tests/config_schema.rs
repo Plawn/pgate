@@ -168,3 +168,18 @@ fn what_a_database_asks_of_the_authentication_is_a_level_or_several_and_an_age()
     let error = refused("max_auth_age_secs: 0");
     assert!(error.contains("nonzero"), "{error}");
 }
+
+#[test]
+fn the_console_is_on_unless_said_and_its_client_has_a_name() {
+    let settings = read("listener: {}\n").unwrap();
+    assert!(settings.console.enabled);
+    assert_eq!(settings.console.client_id, "pgate-console");
+    let settings = read("console: { enabled: false, client_id: pgate-web }\n").unwrap();
+    assert!(!settings.console.enabled);
+    assert_eq!(settings.console.client_id, "pgate-web");
+
+    let error = refusal("console: { client_id: '' }\n");
+    assert!(error.contains("client_id is empty"), "{error}");
+    let error = refusal("console: { path: /ui }\n");
+    assert!(error.contains("path"), "{error}");
+}

@@ -187,6 +187,21 @@ port PostgreSQL (voir [`proxy.md`](policy.md#autorisation)), à ceci près que l
 groupes viennent ici du token, donc de Keycloak à l'instant, et là-bas du
 certificat.
 
+## `GET /api/v1/console`, `GET /api/v1/admin/console`
+
+Les deux routes par lesquelles la [console web](console.md) démarre ; 404
+quand elle est éteinte (`pgate.console.enabled: false`).
+
+- `GET /api/v1/console`, sans jeton : `{"issuer": "…", "client_id":
+  "pgate-console"}`, où la page se connecte.
+- `GET /api/v1/admin/console`, administrateur : `{"username": "carol",
+  "version": "…"}`. Trace `console_opened`, ou `console_refused` avec un 403
+  pour qui n'a pas le rôle.
+
+Un jeton émis pour le client de la console (`azp`) reçoit **403** sur toute
+requête autre que `GET`, `HEAD`, `OPTIONS` sous `/api/` : `the web console is
+read-only: use the pgate CLI`.
+
 ## `GET /api/v1/admin/audit`
 
 Réservé au rôle `pgate-admin`. La piste d'audit, les événements les plus

@@ -24,6 +24,7 @@
   - [Jeton IAM vers Amazon RDS et Aurora](upstream-rds-iam.md)
 - [Audit et observabilité](audit.md)
   - [Enregistrement des sessions](session-recording.md)
+  - [Console web](console.md)
 - [Révocation](revocation.md)
 - [Limites de débit](rate-limits.md)
 - [Runbook](runbook.md)

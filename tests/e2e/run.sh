@@ -16,7 +16,8 @@
 #      granted, lock and expiry during a session, expired certificate, a
 #      role asked for, approved by somebody else, and the end of that access,
 #      a recorded session replayed by an administrator, a database that
-#      asks for a stronger login than the realm gives;
+#      asks for a stronger login than the realm gives, the web console and
+#      what its token may read;
 #   5. compares pgbench through pgated with pgbench straight to PostgreSQL,
 #      then holds several hundred sessions at once.
 #
@@ -60,6 +61,9 @@ compose() { docker compose -f "$root/docker-compose.yml" "$@"; }
 # recorded, stepped_up.
 # shellcheck source=tests/e2e/lib.sh
 . "$root/tests/e2e/lib.sh"
+# console: the web console.
+# shellcheck source=tests/e2e/console.sh
+. "$root/tests/e2e/console.sh"
 
 pids=()
 cleanup() {
@@ -193,6 +197,7 @@ if ! skipped security; then
   fi
   recorded
   stepped_up
+  console
   refused database_not_granted 'not allowed|denied|permission|access' -- \
     psql_as "$work/creds/alice" e2e e2e_rw -c 'select 1'
   refused role_not_granted 'not allowed|denied|permission|access' -- \

@@ -49,6 +49,14 @@ pgate:
     leeway_secs: 30
     allow_insecure_jwks_url: false
 
+
+  # The read-only web console for administrators, under /console; see
+  # docs/console.md. false: nothing is served there.
+  console:
+    enabled: ${PGATE_CONSOLE_ENABLED:true}
+    # Public Keycloak client the page logs in with. Its tokens only read.
+    client_id: pgate-console
+
   api:
     # true only when the API is reached through a reverse proxy that
     # overwrites X-Forwarded-For, and through nothing else.

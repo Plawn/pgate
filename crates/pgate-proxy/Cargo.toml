@@ -49,6 +49,9 @@ aws-smithy-types = "1"
 base64 = "0.22"
 flate2 = "1"
 md-5 = "0.10"
+# The web console: the files build.rs gathers in OUT_DIR, served by r2e. Same
+# crate as the one r2e brings, with the feature that reads the path there.
+rust-embed = { version = "8", features = ["interpolate-folder-path"] }
 
 [dev-dependencies]
 rcgen = "0.14"

@@ -75,6 +75,16 @@ même réponse : on n'apprend pas quelles bases existent.
 
 Une session ne survit pas à son certificat : elle est fermée à l'échéance.
 
+## La console web
+
+Un jeton d'administrateur dans un navigateur est plus exposé que dans le
+trousseau de la CLI. La [console](console.md) ne reçoit donc que des jetons
+d'un client à elle, que `pgated` refuse sur toute route qui écrit : volé, un
+tel jeton lit ce que lit `pgate admin` jusqu'à son expiration, et ne
+verrouille, ne ferme ni n'approuve rien. La page vient du binaire, sans
+ressource tierce, sous une *Content-Security-Policy* qui interdit le script en
+ligne et l'encadrement. `pgate.console.enabled: false` la retire.
+
 ## Ce que pgate ne fait pas
 
 - **Il ne limite pas ce qu'un rôle fait dans la base.** Les droits se règlent

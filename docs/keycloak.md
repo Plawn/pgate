@@ -42,6 +42,23 @@ automatiquement par `docker compose up` (Keycloak 26.4).
   - *Group Membership* : claim `groups`, **Full group path désactivé**, access
     token seulement.
 
+## Client `pgate-console`
+
+Pour la [console web](console.md). Comme `pgate-cli`, à ces différences près :
+
+- **Redirect URI** : `https://<pgated>/console/*` (en dev :
+  `http://localhost:8080/console/*`), la même valeur en *Valid post logout
+  redirect URIs* ; **Web origins** : `+` (les origines des redirect URIs), le
+  navigateur appelant le token endpoint ;
+- pas de *Device Authorization Grant* ;
+- mêmes PKCE `S256`, *Full scope allowed* désactivé avec le seul rôle
+  `pgate-api/pgate-admin`, mêmes deux mappers (*Audience*, *Group
+  Membership*) sur `pgate-console-dedicated`.
+
+C'est un client à part, et non `pgate-cli`, pour que `pgated` reconnaisse ses
+jetons (claim `azp`) et ne leur accorde que des lectures. Sans console
+(`pgate.console.enabled: false`), ne pas le créer.
+
 ## Client `pgate-api`
 
 Bearer-only : aucun flow, aucun secret utile. Il n'existe que pour servir
@@ -233,7 +250,11 @@ importer le fichier de dev : il crée un realm et des comptes de test.
 8. **Client `pgate-sync`** — voir
    [`keycloak-sync.md`](keycloak-sync.md#configuration) : client confidentiel,
    *Service accounts roles* seul, rôle `realm-management view-users`.
-9. **Vérifier** un token réel (*Clients → pgate-cli → Client scopes → Evaluate*,
+9. **Client `pgate-console`**, si la console web est servie — comme les
+   étapes 2 à 5, avec *Valid redirect URIs* et *Valid post logout redirect
+   URIs* = `https://<pgated>/console/*`, *Web origins* = `+`, sans *Device
+   Authorization Grant*.
+10. **Vérifier** un token réel (*Clients → pgate-cli → Client scopes → Evaluate*,
    choisir un utilisateur, *Generated access token*) : `aud` contient
    `pgate-api`, `groups` contient des noms courts, `resource_access.pgate-api.roles`
    n'apparaît que pour un administrateur, et aucun autre rôle n'est présent.

@@ -12,6 +12,7 @@ pub mod audit;
 pub mod aws;
 pub mod ca;
 pub mod config;
+pub mod console;
 pub mod controllers;
 pub mod env;
 pub mod directory_sync;
@@ -31,6 +32,7 @@ use config::RootConfig;
 use controllers::admin::AdminController;
 use controllers::sync::SyncController;
 use controllers::certs::CertsController;
+use controllers::console::ConsoleController;
 use controllers::databases::DatabasesController;
 use controllers::health::HealthController;
 use controllers::info::{InfoController, ProxyController};
@@ -50,6 +52,8 @@ impl App for PgatedApp {
 
     async fn build(b: AppBuilder, _env: Self::Env) -> Result<impl BootableApp, BootError> {
         let auth_failures = rate_limit::AuthFailures::default();
+        let console = console::Console::default();
+        let pages = console.clone();
         Ok(b
             .load_config::<RootConfig>()
             // Audit events go to the logs like the rest and, through this
@@ -60,6 +64,8 @@ impl App for PgatedApp {
             .provide(StopHandle::new())
             // Configured by `CreateRateLimiters`, read by the layer below.
             .provide(auth_failures.clone())
+            // Configured by `OpenConsole`, read by the layers below.
+            .provide(console.clone())
             .register::<security::CreateJwtValidator>()
             .register::<store::LoadStore>()
             .register::<locks::CreateLocks>()
@@ -73,6 +79,7 @@ impl App for PgatedApp {
             .register::<rate_limit::CreateRateLimiters>()
             .register::<audit::CreateAudit>()
             .register::<recording::LoadRecordings>()
+            .register::<console::OpenConsole>()
             .register::<controllers::health::CreateReadiness>()
             .register::<pg::listener::PairCertificates>()
             .register::<pg::listener::PairTrails>()
@@ -96,10 +103,15 @@ impl App for PgatedApp {
             .try_build_state()
             .await?
             .with_layer_fn(move |routes| {
-                routes.middleware_fn_with_state(auth_failures, rate_limit::limit_auth_failures)
+                routes
+                    .route("/console/", console::index(pages.clone()))
+                    .nest("/console", console::routes(pages))
+                    .middleware_fn_with_state(console, console::refuse_writes)
+                    .middleware_fn_with_state(auth_failures, rate_limit::limit_auth_failures)
             })
             .register_controller::<InfoController>()
             .register_controller::<CertsController>()
+            .register_controller::<ConsoleController>()
             .register_controller::<DatabasesController>()
             .register_controller::<ProxyController>()
             .register_controller::<AdminController>()

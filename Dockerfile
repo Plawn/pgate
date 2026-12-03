@@ -13,6 +13,14 @@
 ARG RUST_VERSION=1.99
 ARG CHEF_VERSION=0.1.73
 
+# The web console (docs/console.md): static files, embedded in the binary.
+FROM oven/bun:1-alpine AS console
+WORKDIR /console
+COPY console/package.json console/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY console .
+RUN bun run build
+
 FROM rust:${RUST_VERSION}-bookworm AS chef
 ARG CHEF_VERSION
 # cmake: aws-lc, the crypto provider of the HTTP client.
@@ -30,6 +38,8 @@ FROM chef AS builder
 COPY --from=planner /src/recipe.json recipe.json
 RUN cargo chef cook --release --locked -p pgate-proxy --recipe-path recipe.json
 COPY . .
+# Read by the build script of pgate-proxy.
+COPY --from=console /console/dist console/dist
 RUN cargo build --release --locked -p pgate-proxy
 
 # glibc, libgcc, CA certificates, tzdata; no shell, no package manager.

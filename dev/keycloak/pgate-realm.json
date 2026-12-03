@@ -72,6 +72,50 @@
       ]
     },
     {
+      "clientId": "pgate-console",
+      "name": "pgate web console",
+      "description": "Public client of the read-only console pgated serves under /console: Authorization Code + PKCE from the browser. pgated refuses its tokens on every route that writes.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://localhost:8080/console/*"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8080/console/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "pgate-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "pgate-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
       "clientId": "pgate-sync",
       "name": "pgate Keycloak synchronization",
       "description": "Confidential client pgated follows the realm with: its service account reads users and their groups, nothing else. Never logs anyone in.",
@@ -98,7 +142,8 @@
   },
   "clientScopeMappings": {
     "pgate-api": [
-      { "client": "pgate-cli", "roles": ["pgate-admin"] }
+      { "client": "pgate-cli", "roles": ["pgate-admin"] },
+      { "client": "pgate-console", "roles": ["pgate-admin"] }
     ],
     "realm-management": [
       { "client": "pgate-sync", "roles": ["view-users"] }

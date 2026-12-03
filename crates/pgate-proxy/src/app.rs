@@ -21,6 +21,7 @@ pub mod metrics;
 pub mod pg;
 pub mod policy;
 pub mod rate_limit;
+pub mod recording;
 pub mod revocation;
 pub mod security;
 pub mod sessions;
@@ -33,6 +34,7 @@ use controllers::certs::CertsController;
 use controllers::databases::DatabasesController;
 use controllers::health::HealthController;
 use controllers::info::{InfoController, ProxyController};
+use controllers::recordings::RecordingsController;
 use controllers::requests::RequestsController;
 use env::{AppEnv, setup_env};
 use pg::listener::PgListener;
@@ -70,8 +72,10 @@ impl App for PgatedApp {
             .register::<access_requests::CreateAccessRequests>()
             .register::<rate_limit::CreateRateLimiters>()
             .register::<audit::CreateAudit>()
+            .register::<recording::LoadRecordings>()
             .register::<controllers::health::CreateReadiness>()
             .register::<pg::listener::PairCertificates>()
+            .register::<pg::listener::PairTrails>()
             .plugin(Health)
             .plugin(HttpTrace::new())
             .plugin(
@@ -99,6 +103,7 @@ impl App for PgatedApp {
             .register_controller::<DatabasesController>()
             .register_controller::<ProxyController>()
             .register_controller::<AdminController>()
+            .register_controller::<RecordingsController>()
             .register_controller::<RequestsController>()
             .register_controller::<SyncController>()
             .register_controller::<HealthController>())

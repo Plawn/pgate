@@ -1,0 +1,82 @@
+use pgate_common::SessionId;
+use pgate_common::recording::RecordingPage;
+use r2e::prelude::*;
+use serde::Deserialize;
+
+use crate::controllers::admin::admin;
+use crate::locks::Locks;
+use crate::rate_limit::ApiRateLimit;
+use crate::recording::{ReadError, Recordings};
+use crate::security::PgateIdentity;
+
+#[derive(Deserialize)]
+pub struct SegmentQuery {
+    /// Which segment of the recording, from 0.
+    #[serde(default)]
+    segment: u32,
+}
+
+/// What recorded sessions ran. Needs the administrator role, and every
+/// reading is in the audit trail.
+#[controller(path = "/api/v1/admin")]
+pub struct RecordingsController {
+    #[inject(identity)]
+    user: PgateIdentity,
+    #[inject]
+    locks: Locks,
+    #[inject]
+    recordings: Recordings,
+}
+
+#[routes]
+impl RecordingsController {
+    /// One segment of the recording of a session, open or closed.
+    #[get("/sessions/{id}/recording")]
+    #[guard(ApiRateLimit::spec())]
+    async fn recording(
+        &self,
+        Path(id): Path<String>,
+        Query(query): Query<SegmentQuery>,
+    ) -> Result<Json<RecordingPage>, HttpError> {
+        let author = admin(&self.user, &self.locks)?;
+        let segment = query.segment;
+        let missing = || HttpError::not_found(format!("no recording of session \"{id}\""));
+        let session = SessionId::new(id.clone()).map_err(|_| missing())?;
+        let page = match self.recordings.read(&session, segment).await {
+            Ok(Some(page)) => page,
+            Ok(None) if segment == 0 => return Err(missing()),
+            Ok(None) => {
+                return Err(HttpError::not_found(format!(
+                    "the recording of session \"{id}\" has no segment {segment}"
+                )));
+            }
+            Err(error @ ReadError::NoArchive) => {
+                return Err(HttpError::from_status(
+                    StatusCode::NOT_IMPLEMENTED,
+                    format!("{error}: set pgate.recording.bucket"),
+                ));
+            }
+            Err(ReadError::Archive(error)) => {
+                tracing::error!(%session, %error, "recording archive request failed");
+                return Err(HttpError::from_status(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "the recording archive is unreachable, try again later",
+                ));
+            }
+            Err(error @ ReadError::Damaged { .. }) => {
+                tracing::error!(%session, %error, "recording segment unreadable");
+                return Err(HttpError::internal(error.to_string()));
+            }
+        };
+        tracing::info!(
+            target: "pgate::audit",
+            event = "recording_read",
+            %session,
+            segment,
+            segments = page.segments,
+            %author,
+            "session recording read by an administrator"
+        );
+        Ok(Json(page))
+    }
+}

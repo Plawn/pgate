@@ -93,6 +93,15 @@ pgate:
   access_requests:
     webhook_url: ${PGATE_ACCESS_WEBHOOK_URL:}
 
+  # Session recordings (docs/session-recording.md): the databases above that
+  # set `record_sessions: true` need the bucket.
+  recording:
+    bucket: ${PGATE_RECORDING_BUCKET:}
+    prefix: ${PGATE_RECORDING_PREFIX:}
+    region: ${PGATE_RECORDING_REGION:}
+    endpoint: ${PGATE_RECORDING_ENDPOINT:}
+    retention_days: 365
+
   audit:
     # Also write the audit events to the state store (`pgate admin audit`).
     store: true

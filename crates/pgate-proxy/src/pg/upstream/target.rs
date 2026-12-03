@@ -39,6 +39,7 @@ pub struct Target {
     connect_timeout: Duration,
     /// `Some(max)`: statements are written to the audit trail, cut at `max` bytes.
     query_log: Option<usize>,
+    recorded: bool,
 }
 
 impl fmt::Debug for Target {
@@ -145,6 +146,7 @@ impl Target {
             query_log: settings
                 .log_queries
                 .then_some(settings.log_queries_max_bytes),
+            recorded: settings.record_sessions,
         })
     }
 
@@ -161,6 +163,11 @@ impl Target {
     /// database's statements are not logged.
     pub fn query_log(&self) -> Option<usize> {
         self.query_log
+    }
+
+    /// Whether the sessions of this database are recorded.
+    pub fn recorded(&self) -> bool {
+        self.recorded
     }
 
     /// What a token is signed for: the address `pgated` reaches the target at.

@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 
 use clap::{Parser, Subcommand};
 
-use pgate_common::{DatabaseName, RequestId, RoleName};
+use pgate_common::{DatabaseName, RequestId, RoleName, SessionId};
 
 use crate::admin;
 
@@ -117,6 +117,18 @@ pub enum AdminCommand {
         /// Why; shown to the requester.
         #[arg(long)]
         reason: Option<String>,
+    },
+    /// Read what a recorded session ran, in order, and how each statement
+    /// ended.
+    Replay {
+        /// The session, by the id `pgate admin sessions` and the audit trail
+        /// show.
+        #[arg(long)]
+        session: SessionId,
+        /// The lines of the recording as they are kept, one JSON object per
+        /// line, instead of a table.
+        #[arg(long)]
+        json: bool,
     },
     /// Read the audit trail: certificates, sessions, refusals, locks.
     Audit {

@@ -1,7 +1,7 @@
 //! What the configuration cannot say: the values `pgated` used to refuse by
 //! hand at startup are refused when the settings are read, by their types.
 
-use pgate_proxy::config::PgateSettings;
+use pgate_proxy::config::{ObjectLock, PgateSettings};
 
 fn read(yaml: &str) -> Result<PgateSettings, String> {
     serde_yaml::from_str(yaml).map_err(|error| error.to_string())
@@ -107,4 +107,37 @@ fn the_webhook_of_access_requests_is_optional() {
     assert!(!format!("{:?}", settings.access_requests).contains("secret"));
     let error = refusal("access_requests: { webhook_timeout_secs: 0 }\n");
     assert!(error.contains("nonzero"), "{error}");
+}
+
+#[test]
+fn the_archive_of_recordings_is_optional_and_never_kept_for_no_time() {
+    let settings = read("recording: { bucket: '', region: '', endpoint: '' }\n").unwrap();
+    let recording = &settings.recording;
+    assert_eq!(recording.bucket, None);
+    assert_eq!((&recording.region, &recording.endpoint), (&None, &None));
+    assert_eq!(recording.object_lock, ObjectLock::Compliance);
+    assert_eq!(recording.retention_days.get(), 365);
+
+    let settings = read(concat!(
+        "recording: { bucket: audit, object_lock: bucket-default }\n",
+        "databases:\n  app: { host: db.internal, record_sessions: true }\n",
+    ))
+    .unwrap();
+    assert_eq!(settings.recording.bucket.as_deref(), Some("audit"));
+    assert_eq!(settings.recording.object_lock, ObjectLock::BucketDefault);
+    assert!(settings.databases["app"].record_sessions);
+
+    for key in [
+        "retention_days",
+        "queue_statements",
+        "segment_bytes",
+        "flush_secs",
+    ] {
+        let error = refusal(&format!("recording: {{ {key}: 0 }}\n"));
+        assert!(error.contains("nonzero"), "{error}");
+    }
+    let error = refusal("recording: { object_lock: none }\n");
+    assert!(error.contains("object_lock"), "{error}");
+    let error = refusal("recording: { buckets: audit }\n");
+    assert!(error.contains("buckets"), "{error}");
 }

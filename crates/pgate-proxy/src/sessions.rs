@@ -105,7 +105,7 @@ pub struct OpenSession {
 }
 
 impl OpenSession {
-    pub fn id(&self) -> &str {
+    pub fn id(&self) -> &SessionId {
         &self.id
     }
 

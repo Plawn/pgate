@@ -3,6 +3,7 @@
 #   keycloak         http://localhost:8081  (admin / admin)   identity provider
 #   postgres-target  localhost:5441  TLS    demo_ro / demo_rw  the database users reach through pgated
 #   postgres-state   localhost:5442         pgate / pgate      pgated's own store (locks, sessions, audit)
+#   minio            http://localhost:9002  minioadmin / minioadmin  S3 for session recordings (dev/minio-bucket.sh)
 #
 # pgated itself runs on the host: `cd crates/pgate-proxy && cargo run`.
 #
@@ -60,6 +61,17 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
+
+  # Session recordings (docs/session-recording.md). The bucket, with Object
+  # Lock, is created by dev/minio-bucket.sh.
+  minio:
+    image: chainguard/minio:latest
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9002:9000"
 
   # ------------------------------------------------------------- the demo
   # `--profile demo`: pgated as it is shipped, on the stack above.

@@ -16,6 +16,7 @@ use crate::locks::Locks;
 use crate::pg::session::{self, SessionContext};
 use crate::pg::tls::PgTls;
 use crate::pg::upstream::Targets;
+use crate::recording::Recordings;
 use crate::sessions::Sessions;
 use crate::policy::Policy;
 
@@ -78,6 +79,19 @@ pub async fn pair_certificates(tls: PgTls, ca: UserCa) -> Certificates {
     Certificates { tls, ca }
 }
 
+/// What is kept of the sessions: the audit trail and the recordings. One
+/// bean, for the same reason.
+#[derive(Clone)]
+pub struct Trails {
+    audit: Audit,
+    recordings: Recordings,
+}
+
+#[producer]
+pub async fn pair_trails(audit: Audit, recordings: Recordings) -> Trails {
+    Trails { audit, recordings }
+}
+
 pub struct PgListener;
 
 impl Plugin for PgListener {
@@ -90,17 +104,18 @@ impl Plugin for PgListener {
         Targets,
         Policy,
         Sessions,
-        Audit,
+        Trails,
     );
     type Config = ();
     type Controllers = ();
 
     async fn build(
         self,
-        (settings, stop, Certificates { tls, ca }, locks, targets, policy, sessions, audit): Self::Deps,
+        (settings, stop, Certificates { tls, ca }, locks, targets, policy, sessions, trails): Self::Deps,
         _config: Option<()>,
         ctx: &mut PluginBuildContext,
     ) -> Result<Self::Provided, PluginBuildError> {
+        let Trails { audit, recordings } = trails;
         let listener = settings.listener;
         let resync = settings.store.resync_interval();
         let revocation = (locks.clone(), sessions.clone(), policy.grants().clone());
@@ -114,15 +129,10 @@ impl Plugin for PgListener {
                 queue_capacity: 0,
                 shutdown_timeout: listener.shutdown_timeout(),
             }),
-            context: Arc::new(SessionContext::new(
-                tls,
-                ca,
-                locks,
-                targets,
-                policy.clone(),
-                sessions,
-                &listener,
-            )),
+            context: Arc::new(
+                SessionContext::new(tls, ca, locks, targets, policy.clone(), sessions, &listener)
+                    .with_recordings(recordings),
+            ),
         };
 
         let serve_handle = handle.clone();

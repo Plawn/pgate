@@ -78,6 +78,9 @@ fn main() -> ExitCode {
             since,
             json,
         }),
+        Command::Admin(AdminCommand::Replay { session, json }) => {
+            admin::replay(cli.profile, &session, json)
+        }
         Command::Admin(AdminCommand::Sessions {
             action: Some(SessionsCommand::Kill { id }),
         }) => admin::kill(cli.profile, id),

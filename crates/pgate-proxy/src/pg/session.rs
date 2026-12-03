@@ -45,6 +45,7 @@ use crate::pg::proxy_protocol;
 use crate::pg::tls::PgTls;
 use crate::pg::upstream::Targets;
 use crate::policy::Policy;
+use crate::recording::Recordings;
 use crate::sessions::Sessions;
 use crate::store::CANCEL_CHANNEL;
 
@@ -67,6 +68,7 @@ pub struct SessionContext {
     proxy_protocol: bool,
     sessions: SessionCounter,
     registry: Sessions,
+    recordings: Recordings,
 }
 
 impl SessionContext {
@@ -92,7 +94,14 @@ impl SessionContext {
             proxy_protocol: settings.proxy_protocol,
             sessions: SessionCounter::new(settings.max_sessions),
             registry,
+            recordings: Recordings::none(),
         }
+    }
+
+    /// Where the sessions of the databases that ask for it are recorded.
+    pub fn with_recordings(mut self, recordings: Recordings) -> Self {
+        self.recordings = recordings;
+        self
     }
 
     /// The cancel keys of the sessions held here, for the cancel requests

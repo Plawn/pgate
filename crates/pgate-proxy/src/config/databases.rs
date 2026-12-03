@@ -43,6 +43,11 @@ pub struct DatabaseSettings {
     /// A statement longer than this many bytes is cut in the audit trail.
     #[serde(default = "default_log_queries_max_bytes")]
     pub log_queries_max_bytes: usize,
+    /// Keeps a recording of every session on this database in the archive
+    /// of `pgate.recording`: the statements, when, for how long and how
+    /// they ended. Never a result, never the value of a bound parameter.
+    #[serde(default)]
+    pub record_sessions: bool,
 }
 
 impl DatabaseSettings {
@@ -61,6 +66,7 @@ impl DatabaseSettings {
             connect_timeout_secs: default_connect_timeout_secs(),
             log_queries: false,
             log_queries_max_bytes: default_log_queries_max_bytes(),
+            record_sessions: false,
         }
     }
 }

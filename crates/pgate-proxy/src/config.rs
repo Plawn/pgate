@@ -13,12 +13,14 @@ use std::time::Duration;
 mod api;
 mod databases;
 mod listener;
+mod recording;
 mod state;
 mod unset;
 mod upstream_auth;
 pub use api::*;
 pub use databases::*;
 pub use listener::*;
+pub use recording::{ObjectLock, RecordingSettings};
 pub use state::*;
 pub use upstream_auth::{DatabaseCaSettings, UpstreamAuthMethod};
 
@@ -50,6 +52,7 @@ pub struct PgateSettings {
     pub sync_webhook: SyncWebhookSettings,
     pub access_requests: AccessRequestsSettings,
     pub audit: AuditSettings,
+    pub recording: RecordingSettings,
 }
 
 /// The internal CA that signs user certificates.

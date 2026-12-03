@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use pgate_common::Identity;
+use pgate_common::recording::RecordingStart;
 use r2e::rt::io::AsyncWriteExt;
 use r2e::rt::{self, CancelToken, TcpStream};
 use tokio_rustls::server::TlsStream;
@@ -26,6 +27,7 @@ use crate::pg::protocol::{ErrorResponse, sqlstate};
 use crate::pg::query_log::QueryTap;
 use crate::pg::upstream::{self, Target, Upstream, UpstreamAuth, UpstreamError};
 use crate::policy::{Decision, Grant, Temporary};
+use crate::recording;
 use crate::sessions::{CloseReason, NewSession};
 
 /// `AuthenticationOk`: the client is in. Sent only once the target is too.
@@ -151,6 +153,7 @@ pub(super) async fn serve(
         %role,
         %group,
         request = grant.request.as_ref().map(|request| request.id.as_str()),
+        recorded = target.recorded(),
         "pg session opened"
     );
     let started = Instant::now();
@@ -160,7 +163,22 @@ pub(super) async fn serve(
     // Statements, for the databases that ask for them.
     let mut tap = target.query_log().map(QueryTap::new);
     let session_id = open.id().to_string();
+    // What the session runs and how the target answers, for the same.
+    let recorder = target.recorded().then(|| RecordingStart {
+        session: open.id().clone(),
+        sub: identity.sub.clone(),
+        username: identity.username.clone(),
+        database: grant.database.clone(),
+        role: role.clone(),
+        client_addr: session.peer.to_string(),
+        started_at_ms: recording::now_ms(),
+        instance: ctx.registry.instance().to_owned(),
+    });
+    let recorder = recorder.and_then(|start| ctx.recordings.start(start));
     let seen = |bytes: &[u8]| {
+        if let Some(recorder) = &recorder {
+            recorder.client(bytes);
+        }
         let Some(tap) = &mut tap else { return };
         tap.feed(bytes, &mut |statement| {
             tracing::info!(
@@ -178,13 +196,18 @@ pub(super) async fn serve(
             );
         });
     };
+    let answered = |bytes: &[u8]| {
+        if let Some(recorder) = &recorder {
+            recorder.server(bytes);
+        }
+    };
     // The session never outlives the certificate that opened it.
     let validity = session
         .cert_not_after
         .duration_since(SystemTime::now())
         .unwrap_or_default();
     let end = rt::select! {
-        relayed = relay(&mut client, &mut server, &traffic, seen) => End::Relayed(relayed),
+        relayed = relay(&mut client, &mut server, &traffic, seen, answered) => End::Relayed(relayed),
         _ = drained(&shutdown, ctx.drain_timeout) => End::Shutdown,
         reason = open.closed() => End::Closed(reason),
         _ = tokio::time::sleep(validity) => End::Expired,
@@ -227,5 +250,9 @@ pub(super) async fn serve(
         duration_ms = started.elapsed().as_millis() as u64,
         "pg session closed"
     );
+    // The client is gone: the last segment holds nobody back.
+    if let Some(recorder) = recorder {
+        recorder.finish(end.reason()).await;
+    }
 }
 

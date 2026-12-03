@@ -75,6 +75,9 @@ pgate:
       tls_ca: ${PGATE_DEMO_TLS_CA:../../dev/certs/target-ca.crt}
       # true: every statement goes to the audit trail (docs/audit.md).
       log_queries: ${PGATE_DEMO_LOG_QUERIES:false}
+      # true: what each session runs and how the target answers is kept in
+      # the archive of `recording` below (docs/session-recording.md).
+      record_sessions: ${PGATE_DEMO_RECORD_SESSIONS:false}
       roles:
         demo_ro:
           password: ${PGATE_DEMO_RO_PASSWORD:demo_ro}
@@ -109,6 +112,21 @@ pgate:
     # {"text": "..."}, what a Slack incoming webhook expects.
     webhook_url: ${PGATE_ACCESS_WEBHOOK_URL:}
     webhook_timeout_secs: 5
+
+  # Where the sessions of the databases with `record_sessions: true` are
+  # kept: an S3 bucket created with Object Lock (docs/session-recording.md).
+  recording:
+    # Empty: no archive, and a database that asks for recordings refuses
+    # pgated its start.
+    bucket: ${PGATE_RECORDING_BUCKET:}
+    prefix: ${PGATE_RECORDING_PREFIX:}
+    # Empty: the region of the environment pgated runs in (AWS_REGION).
+    region: ${PGATE_RECORDING_REGION:}
+    # Empty: Amazon S3. Otherwise an S3-compatible service (MinIO).
+    endpoint: ${PGATE_RECORDING_ENDPOINT:}
+    # compliance, governance, or bucket-default to ask nothing per segment.
+    object_lock: compliance
+    retention_days: 365
 
   # Following Keycloak between two logins: users disabled or deleted there
   # are locked, groups taken away are withdrawn; see docs/revocation.md.

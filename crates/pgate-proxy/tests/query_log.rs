@@ -5,18 +5,13 @@
 
 mod common;
 
-use std::time::Duration;
-
 use common::fake_pg::*;
 use common::pg::*;
-use pgate_common::api::{AuditEvent, AuditQuery};
-use pgate_proxy::audit::{Audit, AuditLayer};
+use common::trail::*;
+use pgate_common::api::AuditQuery;
 use pgate_proxy::config::{DatabaseSettings, ListenerSettings, PolicyRule, RoleSettings};
 use pgate_proxy::pg::upstream::{Target, Targets};
 use pgate_proxy::policy::Policy;
-use pgate_proxy::store::Store;
-use r2e::r2e_tracing::tracing_subscriber::Registry;
-use r2e::r2e_tracing::tracing_subscriber::layer::SubscriberExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const SECRET: &str = "hunter2-bound-value";
@@ -67,26 +62,9 @@ async fn converse(server: &Server, sent: &[u8]) {
     assert_closed(&mut client).await;
 }
 
-async fn events(audit: &Audit, event: &str, count: usize) -> Vec<AuditEvent> {
-    let query = AuditQuery {
-        event: Some(event.into()),
-        ..AuditQuery::default()
-    };
-    for _ in 0..200 {
-        let found = audit.search(&query).await.unwrap();
-        if found.len() >= count {
-            return found;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("{count} {event} events were expected");
-}
-
 #[tokio::test]
 async fn a_session_leaves_its_trail_and_its_statements_when_asked() {
-    let audit = Audit::new(Store::memory(), true, None, "test-instance");
-    let subscriber = Registry::default().with(AuditLayer::into(audit.clone()));
-    tracing::subscriber::set_global_default(subscriber).unwrap();
+    let audit = capture();
 
     let mut bind = b"\0stmt\0\0\0\0\x01".to_vec();
     bind.extend((SECRET.len() as u32).to_be_bytes());

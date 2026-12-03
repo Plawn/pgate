@@ -209,7 +209,7 @@ async fn sessions_are_listed_and_closed_one_by_one(
         .iter()
         .find(|session| session.username == "alice")
         .unwrap();
-    assert_eq!(target.id, alice.id());
+    assert_eq!(target.id, *alice.id());
     assert_eq!(target.database, "demo");
     assert_eq!(target.instance, sessions.instance());
 

@@ -30,12 +30,14 @@ impl Traffic {
 /// one side is gone the session is over, and waiting for the other to notice
 /// would keep its slot for nothing.
 ///
-/// `seen` is shown what the client sent, once it is on its way to the target.
+/// `seen` is shown what the client sent, once it is on its way to the target;
+/// `answered`, what the target sent, once on its way to the client.
 pub(super) async fn relay<C, S>(
     client: &mut C,
     server: &mut S,
     traffic: &Traffic,
     seen: impl FnMut(&[u8]),
+    answered: impl FnMut(&[u8]),
 ) -> std::io::Result<()>
 where
     C: AsyncRead + AsyncWrite + Unpin,
@@ -45,7 +47,7 @@ where
     let (mut from_server, mut to_server) = tokio::io::split(server);
     rt::select! {
         ended = pump(&mut from_client, &mut to_server, &traffic.from_client, seen) => ended,
-        ended = pump(&mut from_server, &mut to_client, &traffic.to_client, |_| {}) => ended,
+        ended = pump(&mut from_server, &mut to_client, &traffic.to_client, answered) => ended,
     }
 }
 

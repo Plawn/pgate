@@ -149,7 +149,7 @@ async fn sessions_are_seen_and_closed_from_any_instance() {
     let seen = a.sessions.all().await.unwrap();
     let row = seen
         .iter()
-        .find(|session| session.id == open.id())
+        .find(|session| session.id == *open.id())
         .expect("the session of the other instance is not listed");
     assert_eq!(row.instance, b.sessions.instance());
     assert_eq!(row.sub, sub.as_str());

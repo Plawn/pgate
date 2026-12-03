@@ -40,6 +40,8 @@ pub enum Script {
     HangUp,
     /// Lets the role in, then closes its side cleanly and reads no more.
     CloseIdle,
+    /// Lets the role in, then answers its statements (`answering.rs`).
+    Answer,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -252,6 +254,11 @@ where
         Script::HangUp => {
             stream.write_all(&greeting).await.unwrap();
             let _ = stream.read_u8().await;
+        }
+        Script::Answer => {
+            stream.write_all(&greeting).await.unwrap();
+            super::answering::answer(&mut stream).await;
+            let _ = events.send(Event::Closed);
         }
         Script::Echo => {
             stream.write_all(&greeting).await.unwrap();

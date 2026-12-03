@@ -13,6 +13,7 @@ use pgate_proxy::pg::session::{self, SessionContext};
 use pgate_proxy::pg::tls::PgTls;
 use pgate_proxy::pg::upstream::Targets;
 use pgate_proxy::policy::Policy;
+use pgate_proxy::recording::Recordings;
 use pgate_proxy::sessions::Sessions;
 use r2e::rt::CancelToken;
 use rustls::pki_types::pem::PemObject;
@@ -60,18 +61,34 @@ impl Server {
         locks: Locks,
         sessions: Sessions,
     ) -> Self {
+        let recordings = Recordings::none();
+        Self::start_recording(settings, targets, policy, locks, sessions, recordings).await
+    }
+
+    /// With an archive for the sessions of the databases that are recorded.
+    pub async fn start_recording(
+        settings: ListenerSettings,
+        targets: Targets,
+        policy: Policy,
+        locks: Locks,
+        sessions: Sessions,
+        recordings: Recordings,
+    ) -> Self {
         let (server_cert, server_key) = super::server_cert();
         let tls = PgTls::from_pem(&server_cert, &server_key).unwrap();
         let ca = super::user_ca();
-        let context = Arc::new(SessionContext::new(
-            tls,
-            ca.clone(),
-            locks.clone(),
-            targets,
-            policy,
-            sessions.clone(),
-            &settings,
-        ));
+        let context = Arc::new(
+            SessionContext::new(
+                tls,
+                ca.clone(),
+                locks.clone(),
+                targets,
+                policy,
+                sessions.clone(),
+                &settings,
+            )
+            .with_recordings(recordings),
+        );
         let shutdown = CancelToken::new();
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

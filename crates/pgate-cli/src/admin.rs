@@ -1,12 +1,15 @@
-//! `pgate admin …`: locks and sessions, for holders of the administrator role;
+//! `pgate admin …`: locks, sessions and recordings, for holders of the
+//! administrator role;
 //! access requests, for who asks and who answers.
 
+mod replay;
 pub mod requests;
 mod tables;
 
 use std::num::NonZeroU64;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub use self::replay::replay;
 use self::tables::*;
 
 use pgate_common::api::{

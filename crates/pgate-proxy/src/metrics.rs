@@ -31,6 +31,13 @@ pub struct Metrics {
     pub certs_refused: IntCounterVec,
     /// Audit events that never reached the state store.
     pub audit_dropped: IntCounter,
+    /// Statements missing from session recordings, by reason.
+    pub recording_dropped: IntCounterVec,
+    /// Recorded sessions that stopped being followed before their end.
+    pub recording_unfollowed: IntCounter,
+    /// Segments of recordings written to the archive, and their size.
+    pub recording_segments: IntCounter,
+    pub recording_bytes: IntCounter,
     locks_active: IntGauge,
 }
 
@@ -104,6 +111,29 @@ pub static METRICS: LazyLock<Metrics> = LazyLock::new(|| Metrics {
         "Audit events dropped before reaching the state store (they are in the logs).",
     ))
     .expect("valid metric"),
+    recording_dropped: IntCounterVec::new(
+        opts(
+            "recording_dropped_total",
+            "Statements missing from session recordings, by reason.",
+        ),
+        &["reason"],
+    )
+    .expect("valid metric"),
+    recording_unfollowed: IntCounter::with_opts(opts(
+        "recording_unfollowed_total",
+        "Recorded sessions that stopped being followed before their end.",
+    ))
+    .expect("valid metric"),
+    recording_segments: IntCounter::with_opts(opts(
+        "recording_segments_total",
+        "Segments of session recordings written to the archive.",
+    ))
+    .expect("valid metric"),
+    recording_bytes: IntCounter::with_opts(opts(
+        "recording_bytes_total",
+        "Bytes of session recordings written to the archive, compressed.",
+    ))
+    .expect("valid metric"),
     locks_active: IntGauge::with_opts(opts("locks_active", "Identity locks in force."))
         .expect("valid metric"),
 });
@@ -133,7 +163,7 @@ impl Collector for LocksActive {
 pub fn expose(locks: &Locks) {
     *WATCHED.write().unwrap_or_else(|e| e.into_inner()) = Some(locks.clone());
     let metrics = &*METRICS;
-    let collectors: [Box<dyn Collector>; 9] = [
+    let collectors: [Box<dyn Collector>; 13] = [
         Box::new(metrics.sessions_active.clone()),
         Box::new(metrics.connections_accepted.clone()),
         Box::new(metrics.connections_refused.clone()),
@@ -142,6 +172,10 @@ pub fn expose(locks: &Locks) {
         Box::new(metrics.certs_issued.clone()),
         Box::new(metrics.certs_refused.clone()),
         Box::new(metrics.audit_dropped.clone()),
+        Box::new(metrics.recording_dropped.clone()),
+        Box::new(metrics.recording_unfollowed.clone()),
+        Box::new(metrics.recording_segments.clone()),
+        Box::new(metrics.recording_bytes.clone()),
         Box::new(LocksActive),
     ];
     for collector in collectors {

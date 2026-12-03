@@ -180,7 +180,7 @@ impl AdminController {
 
 /// The administrator's user name, or the refusal for anybody else: a lock
 /// holds here as on every other route, administrator or not.
-fn admin(user: &PgateIdentity, locks: &Locks) -> Result<Username, HttpError> {
+pub(super) fn admin(user: &PgateIdentity, locks: &Locks) -> Result<Username, HttpError> {
     let identity = user.identity();
     if !identity.is_admin {
         return Err(HttpError::forbidden("this needs the pgate administrator role"));

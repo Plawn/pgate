@@ -1,5 +1,7 @@
-//! `pgate admin …`: locks and sessions, for holders of the administrator role.
+//! `pgate admin …`: locks and sessions, for holders of the administrator role;
+//! access requests, for who asks and who answers.
 
+pub mod requests;
 mod tables;
 
 use std::num::NonZeroU64;
@@ -25,7 +27,7 @@ pub struct LockOptions {
     pub ttl_secs: Option<NonZeroU64>,
 }
 
-/// A signed-in administrator: where pgated is, and the token to show it.
+/// A signed-in user: where pgated is, and the token to show it.
 struct Admin {
     http: Http,
     server: String,
@@ -48,12 +50,17 @@ impl Admin {
 
     /// `segments` under `/api/v1/admin`, each one escaped.
     fn url(&self, segments: &[&str]) -> Result<String> {
+        self.api(&[&["admin"], segments].concat())
+    }
+
+    /// `segments` under `/api/v1`, each one escaped.
+    fn api(&self, segments: &[&str]) -> Result<String> {
         let mut url = url::Url::parse(&self.server)
             .map_err(|e| fail(format!("invalid server URL {}: {e}", self.server)))?;
         url.path_segments_mut()
             .map_err(|()| fail(format!("invalid server URL {}", self.server)))?
             .pop_if_empty()
-            .extend(["api", "v1", "admin"])
+            .extend(["api", "v1"])
             .extend(segments);
         Ok(url.into())
     }

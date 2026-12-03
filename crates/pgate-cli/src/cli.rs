@@ -5,6 +5,8 @@ use std::num::NonZeroU64;
 
 use clap::{Parser, Subcommand};
 
+use pgate_common::{DatabaseName, RequestId, RoleName};
+
 use crate::admin;
 
 #[derive(Parser)]
@@ -48,9 +50,32 @@ pub enum Command {
     /// Database access.
     #[command(subcommand)]
     Db(DbCommand),
-    /// Revocation: locks and open sessions (needs the administrator role).
+    /// Temporary access to a role, on request.
+    #[command(subcommand)]
+    Request(RequestCommand),
+    /// Locks, open sessions, audit trail (administrator role) and access
+    /// requests to answer (approvers).
     #[command(subcommand)]
     Admin(AdminCommand),
+}
+
+#[derive(Subcommand)]
+pub enum RequestCommand {
+    /// Ask for a role `pgate db ls` lists as on request.
+    Create {
+        #[arg(long)]
+        database: DatabaseName,
+        #[arg(long)]
+        role: RoleName,
+        /// Why; shown to the approvers and kept in the audit trail.
+        #[arg(long)]
+        reason: String,
+        /// For how long, from the approval (30m, 8h…).
+        #[arg(long, value_parser = admin::parse_lock_ttl)]
+        ttl: NonZeroU64,
+    },
+    /// List your requests and where they stand.
+    Ls,
 }
 
 #[derive(Subcommand)]
@@ -77,6 +102,21 @@ pub enum AdminCommand {
     Sessions {
         #[command(subcommand)]
         action: Option<SessionsCommand>,
+    },
+    /// List the access requests waiting for an answer.
+    Requests {
+        /// The answered and expired ones too.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Approve an access request, by the id `pgate admin requests` shows.
+    Approve { id: RequestId },
+    /// Refuse an access request.
+    Deny {
+        id: RequestId,
+        /// Why; shown to the requester.
+        #[arg(long)]
+        reason: Option<String>,
     },
     /// Read the audit trail: certificates, sessions, refusals, locks.
     Audit {

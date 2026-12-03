@@ -162,7 +162,7 @@ impl TryFrom<AccessRequestBody> for NewAccessRequest {
     }
 }
 
-/// Body of `POST /api/v1/admin/requests/{id}/deny`; may be left out.
+/// Body of `POST /api/v1/admin/requests/{id}/deny`; `{}` gives no reason.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct DenyBody {
     /// Why, for the requester.

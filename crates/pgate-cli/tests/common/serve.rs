@@ -159,6 +159,15 @@ pub fn serve(stream: TcpStream, addr: SocketAddr, state: &Mutex<State>, ca: &Cer
                 )
             }
         }
+        (method, path)
+            if path.contains("/requests")
+                && bearer
+                    .as_ref()
+                    .is_some_and(|token| state.access_tokens.contains(token)) =>
+        {
+            super::requests::route(method, path, &body, &mut state)
+                .unwrap_or((404, json!({ "error": "not found" })))
+        }
         (method, path) if path.starts_with(ADMIN) => {
             let named = |segment: &str| {
                 url::form_urlencoded::parse(segment.as_bytes())

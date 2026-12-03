@@ -178,28 +178,69 @@ pub fn db_ls(profile: Option<String>) -> Result<()> {
     let http = Http::new();
     let token = session::access_token(&http, &dir, &mut profile)?;
     let databases = session::databases(&http, &profile.server, &token)?;
-    print!("{}", databases_table(&databases));
+    print!(
+        "{}",
+        databases_table(&databases, unix_secs(SystemTime::now()))
+    );
     Ok(())
 }
 
-fn databases_table(databases: &[DatabaseAccess]) -> String {
+/// The roles held, the ones held for a time saying how long is left; and,
+/// when the policy has any, the roles `pgate request create` may ask for.
+fn databases_table(databases: &[DatabaseAccess], now: u64) -> String {
     if databases.is_empty() {
         return "No database is open to you.\n".to_owned();
     }
-    const HEADER: &str = "DATABASE";
-    let width = databases
+    let rows: Vec<[String; 3]> = databases
         .iter()
-        .map(|database| database.name.chars().count())
-        .chain([HEADER.len()])
-        .max()
-        .unwrap_or(HEADER.len());
-    let mut table = format!("{HEADER:width$}  ROLES\n");
-    for database in databases {
-        table.push_str(&format!(
-            "{:width$}  {}\n",
-            database.name,
-            database.roles.join(", ")
-        ));
+        .map(|database| {
+            let held = database.roles.iter().map(|role| {
+                match database.temporary.iter().find(|held| held.role == *role) {
+                    Some(held) => {
+                        let left = human_duration(held.expires_at.saturating_sub(now));
+                        format!("{role} ({left} left)")
+                    }
+                    None => role.to_string(),
+                }
+            });
+            let asked = database.requestable.iter().map(|asked| {
+                let longest = human_duration(asked.max_ttl_secs.get());
+                format!("{} ({longest} at most)", asked.role)
+            });
+            let or_dash = |cells: Vec<String>| match cells.is_empty() {
+                true => "-".to_owned(),
+                false => cells.join(", "),
+            };
+            [
+                database.name.to_string(),
+                or_dash(held.collect()),
+                or_dash(asked.collect()),
+            ]
+        })
+        .collect();
+    // The third column only where the policy lets something be asked for.
+    let columns = match databases.iter().any(|db| !db.requestable.is_empty()) {
+        true => 3,
+        false => 2,
+    };
+    let header = ["DATABASE", "ROLES", "ON REQUEST"].map(str::to_owned);
+    let lines: Vec<&[String; 3]> = std::iter::once(&header).chain(&rows).collect();
+    let width = |column: usize| {
+        let cells = lines.iter().map(|line| line[column].chars().count());
+        cells.max().unwrap_or_default()
+    };
+    let widths = [width(0), width(1)];
+    let mut table = String::new();
+    for line in lines {
+        for (column, cell) in line.iter().take(columns).enumerate() {
+            if column + 1 == columns {
+                table.push_str(cell);
+            } else {
+                let width = widths[column];
+                table.push_str(&format!("{cell:width$}  "));
+            }
+        }
+        table.push('\n');
     }
     table
 }

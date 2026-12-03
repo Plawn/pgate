@@ -2,6 +2,7 @@
 //! and a `~/.pgate` of their own.
 #![allow(dead_code)]
 
+mod requests;
 mod serve;
 pub mod tunnel;
 
@@ -47,6 +48,12 @@ pub struct State {
     pub sessions: Vec<Value>,
     /// Bodies received by `POST /api/v1/admin/locks`.
     pub lock_requests: Vec<Value>,
+    /// The access requests pgated knows; empty when it has no state store.
+    pub requests: Vec<Value>,
+    /// Whether pgated has a state store to keep access requests in.
+    pub store: bool,
+    /// Whether the signed-in user belongs to an approvers group.
+    pub approver: bool,
 }
 
 impl State {

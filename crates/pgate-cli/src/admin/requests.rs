@@ -1,0 +1,189 @@
+//! `pgate request …` for who asks, `pgate admin requests|approve|deny` for
+//! who answers: access for a time, on request (docs/access-requests.md).
+
+use std::num::NonZeroU64;
+
+use pgate_common::api::{
+    AccessRequest, AccessRequestsResponse, DenyBody, NewAccessRequest, RequestState,
+};
+use pgate_common::{DatabaseName, RequestId, RoleName};
+
+use super::tables::{ago, now, table};
+use super::{Admin, human_duration};
+use crate::error::{Result, fail};
+use crate::http::Reply;
+
+pub struct CreateOptions {
+    pub profile: Option<String>,
+    pub database: DatabaseName,
+    pub role: RoleName,
+    pub reason: String,
+    pub ttl_secs: NonZeroU64,
+}
+
+/// Turns anything but a success into the reason pgated gave: every refusal
+/// of these routes is a sentence meant for the user.
+fn answered(reply: Reply, action: &str) -> Result<Reply> {
+    match reply.status {
+        200..300 => Ok(reply),
+        401 => Err(fail(format!(
+            "pgated did not accept your identity token: {}",
+            reply.reason()
+        ))),
+        400 | 403 | 404 | 409 | 501 => Err(fail(format!("cannot {action}: {}", reply.reason()))),
+        status => Err(fail(format!(
+            "cannot {action} (HTTP {status}): {}",
+            reply.reason()
+        ))),
+    }
+}
+
+pub fn create(options: CreateOptions) -> Result<()> {
+    let client = Admin::open(options.profile)?;
+    let new = NewAccessRequest {
+        database: options.database,
+        role: options.role,
+        reason: options.reason,
+        ttl_secs: options.ttl_secs,
+    };
+    let url = client.api(&["requests"])?;
+    let reply = client.http.post_json(&url, &client.token, &new)?;
+    let action = format!("ask for role {} on database {}", new.role, new.database);
+    let asked: AccessRequest = answered(reply, &action)?.json("the request")?;
+    println!(
+        "Request {} sent: role {} on database {} for {}.",
+        asked.id,
+        asked.role,
+        asked.database,
+        human_duration(asked.ttl_secs.get())
+    );
+    println!("It waits for an approver; `pgate request ls` shows where it stands.");
+    Ok(())
+}
+
+pub fn mine(profile: Option<String>) -> Result<()> {
+    let client = Admin::open(profile)?;
+    let reply = client
+        .http
+        .get_auth(&client.api(&["requests"])?, &client.token)?;
+    let listed: AccessRequestsResponse =
+        answered(reply, "list your requests")?.json("list of requests")?;
+    if listed.requests.is_empty() {
+        println!("You have asked for nothing.");
+    } else {
+        print!("{}", requests_table(&listed.requests, false, now()));
+    }
+    Ok(())
+}
+
+pub fn to_answer(profile: Option<String>, all: bool) -> Result<()> {
+    let client = Admin::open(profile)?;
+    let mut url = client.url(&["requests"])?;
+    if all {
+        url.push_str("?all=true");
+    }
+    let reply = client.http.get_auth(&url, &client.token)?;
+    let listed: AccessRequestsResponse =
+        answered(reply, "list the requests")?.json("list of requests")?;
+    match (listed.requests.is_empty(), all) {
+        (true, true) => println!("No request."),
+        (true, false) => println!("No request is waiting for an answer."),
+        (false, _) => print!("{}", requests_table(&listed.requests, true, now())),
+    }
+    Ok(())
+}
+
+pub fn approve(profile: Option<String>, id: RequestId) -> Result<()> {
+    let client = Admin::open(profile)?;
+    let url = client.url(&["requests", &id, "approve"])?;
+    let reply = client
+        .http
+        .post_json(&url, &client.token, &serde_json::json!({}))?;
+    let approved: AccessRequest =
+        answered(reply, &format!("approve request {id}"))?.json("the request")?;
+    let left = approved
+        .state
+        .expires_at()
+        .map(|at| at.saturating_sub(now()))
+        .unwrap_or(approved.ttl_secs.get());
+    println!(
+        "Request {} approved: {} holds role {} on database {} for {}.",
+        approved.id,
+        approved.username,
+        approved.role,
+        approved.database,
+        human_duration(left)
+    );
+    Ok(())
+}
+
+pub fn deny(profile: Option<String>, id: RequestId, reason: Option<String>) -> Result<()> {
+    let client = Admin::open(profile)?;
+    let url = client.url(&["requests", &id, "deny"])?;
+    let reply = client
+        .http
+        .post_json(&url, &client.token, &DenyBody { reason })?;
+    let denied: AccessRequest =
+        answered(reply, &format!("deny request {id}"))?.json("the request")?;
+    println!(
+        "Request {} denied: {} does not get role {} on database {}.",
+        denied.id, denied.username, denied.role, denied.database
+    );
+    Ok(())
+}
+
+/// Newest first, as pgated answers. `with_user`: for who answers them.
+pub(super) fn requests_table(requests: &[AccessRequest], with_user: bool, now: u64) -> String {
+    let mut header = vec![
+        "ID", "DATABASE", "ROLE", "FOR", "STATUS", "ASKED", "ANSWER", "REASON",
+    ];
+    if with_user {
+        header.insert(1, "USER");
+    }
+    let rows = requests
+        .iter()
+        .map(|request| {
+            let (status, answer) = match &request.state {
+                RequestState::Pending => ("pending".to_owned(), "-".to_owned()),
+                RequestState::Approved {
+                    decided_by,
+                    expires_at,
+                    ..
+                } => (
+                    format!(
+                        "approved, {} left",
+                        human_duration(expires_at.saturating_sub(now))
+                    ),
+                    format!("by {decided_by}"),
+                ),
+                RequestState::Denied {
+                    decided_by, note, ..
+                } => (
+                    "denied".to_owned(),
+                    match note {
+                        Some(note) => format!("by {decided_by}: {note}"),
+                        None => format!("by {decided_by}"),
+                    },
+                ),
+                RequestState::Expired { decided_by, .. } => {
+                    ("expired".to_owned(), format!("by {decided_by}"))
+                }
+            };
+            let mut row = vec![
+                request.id.to_string(),
+                request.database.to_string(),
+                request.role.to_string(),
+                human_duration(request.ttl_secs.get()),
+                status,
+                ago(request.requested_at, now),
+                answer,
+                request.reason.clone(),
+            ];
+            if with_user {
+                row.insert(1, request.username.to_string());
+            }
+            row
+        })
+        .collect();
+    table(&header, rows)
+}

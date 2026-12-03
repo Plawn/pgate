@@ -17,7 +17,8 @@ use std::time::Duration;
 
 use clap::Parser;
 
-use self::cli::{AdminCommand, Cli, Command, DbCommand, SessionsCommand};
+use self::admin::requests;
+use self::cli::{AdminCommand, Cli, Command, DbCommand, RequestCommand, SessionsCommand};
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -80,6 +81,24 @@ fn main() -> ExitCode {
         Command::Admin(AdminCommand::Sessions {
             action: Some(SessionsCommand::Kill { id }),
         }) => admin::kill(cli.profile, id),
+        Command::Request(RequestCommand::Create {
+            database,
+            role,
+            reason,
+            ttl,
+        }) => requests::create(requests::CreateOptions {
+            profile: cli.profile,
+            database,
+            role,
+            reason,
+            ttl_secs: ttl,
+        }),
+        Command::Request(RequestCommand::Ls) => requests::mine(cli.profile),
+        Command::Admin(AdminCommand::Requests { all }) => requests::to_answer(cli.profile, all),
+        Command::Admin(AdminCommand::Approve { id }) => requests::approve(cli.profile, id),
+        Command::Admin(AdminCommand::Deny { id, reason }) => {
+            requests::deny(cli.profile, id, reason)
+        }
         Command::Db(DbCommand::Ls) => commands::db_ls(cli.profile),
         Command::Db(DbCommand::Connect {
             database,

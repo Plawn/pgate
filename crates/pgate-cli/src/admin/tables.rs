@@ -1,5 +1,7 @@
 //! How locks, sessions and audit events are printed.
 
+use pgate_common::api::AuditEvent;
+
 use super::*;
 
 pub(super) fn now() -> u64 {

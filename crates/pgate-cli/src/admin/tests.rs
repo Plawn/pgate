@@ -1,4 +1,5 @@
 use super::*;
+use pgate_common::api::AuditEvent;
 use pgate_common::{Sub, Username};
 
 #[test]

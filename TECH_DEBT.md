@@ -36,20 +36,6 @@ par `sh -n`). L'image, elle, a été construite et démarrée en local.
 les deux scripts d'installation sur un poste vierge ; corriger puis retirer
 cette entrée.
 
-## Pas de jeton IAM vers les bases managées
-
-**Constat.** `auth: cert` demande de poser sa CA dans `ssl_ca_file` et
-d'écrire `pg_hba.conf` : impossible sur Amazon RDS, Aurora et la plupart des
-offres managées, qui restent donc en `auth: scram` avec un mot de passe dans
-la configuration de `pgated`
-([`docs/upstream-cert-auth.md`](docs/upstream-cert-auth.md)).
-
-**Pourquoi.** Chaque fournisseur a son mécanisme ; aucun n'était nécessaire
-aux bases visées.
-
-**À faire.** Une troisième valeur de `auth` par fournisseur (jeton IAM RDS
-signé à chaque session, d'abord), sur le modèle de `UpstreamAuth::Certificate`.
-
 ## Un rôle PostgreSQL par utilisateur : évalué, pas fait
 
 **Constat.** Vu de la base, toutes les sessions d'un groupe sont le même

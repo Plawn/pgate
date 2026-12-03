@@ -14,8 +14,8 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
 use tokio_rustls::TlsConnector;
 
-use super::{DatabaseCa, Io, UpstreamAuth, UpstreamError};
-use crate::config::{DatabaseSettings, UpstreamAuthMethod, UpstreamTls};
+use super::{DatabaseCa, Io, Issuers, UpstreamAuth, UpstreamError};
+use crate::config::{DatabaseSettings, UpstreamTls};
 use crate::pg::tls::ALPN_POSTGRESQL;
 
 const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
@@ -71,21 +71,22 @@ impl Target {
         tls_ca_pem: Option<&str>,
         database_ca: Option<Arc<DatabaseCa>>,
     ) -> Result<Self, String> {
-        // `Some`: every role logs in with a certificate of this CA.
-        let by_certificate = match (settings.auth, database_ca) {
-            (UpstreamAuthMethod::Scram, _) => None,
-            (UpstreamAuthMethod::Cert, _) if settings.tls != UpstreamTls::VerifyFull => {
-                return Err(
-                    "`auth: cert` needs `tls: verify-full`: the certificate is presented \
-                     in the TLS handshake"
-                        .into(),
-                );
-            }
-            (UpstreamAuthMethod::Cert, None) => {
-                return Err("`auth: cert` needs pgate.database_ca (cert and key)".into());
-            }
-            (UpstreamAuthMethod::Cert, Some(ca)) => Some(ca),
+        let issuers = Issuers {
+            database_ca,
+            aws: None,
         };
+        Self::with_issuers(name, settings, tls_ca_pem, &issuers)
+    }
+
+    /// [`new`](Self::new) for a target that may log in without a password:
+    /// `issuers` is what `pgated` holds to sign with.
+    pub fn with_issuers(
+        name: &DatabaseName,
+        settings: &DatabaseSettings,
+        tls_ca_pem: Option<&str>,
+        issuers: &Issuers,
+    ) -> Result<Self, String> {
+        let passwordless = issuers.passwordless(settings)?;
         let tls = match settings.tls {
             UpstreamTls::Disable => None,
             UpstreamTls::VerifyFull => {
@@ -112,17 +113,18 @@ impl Target {
                 })
             }
         };
+        let method = settings.auth.as_str();
         let roles = settings
             .roles
             .iter()
             .map(|(role, settings)| {
-                let auth = match (&by_certificate, settings.password.as_deref()) {
+                let auth = match (&passwordless, settings.password.as_deref()) {
                     (Some(_), Some(_)) => {
                         return Err(format!(
-                            "roles.{role}: a password is set, and `auth: cert` uses none"
+                            "roles.{role}: a password is set, and `auth: {method}` uses none"
                         ));
                     }
-                    (Some(ca), None) => UpstreamAuth::Certificate(ca.clone()),
+                    (Some(auth), None) => auth.clone(),
                     (None, Some(password)) => UpstreamAuth::Password(password.into()),
                     (None, None) => UpstreamAuth::None,
                 };
@@ -159,6 +161,11 @@ impl Target {
     /// database's statements are not logged.
     pub fn query_log(&self) -> Option<usize> {
         self.query_log
+    }
+
+    /// What a token is signed for: the address `pgated` reaches the target at.
+    pub(super) fn endpoint(&self) -> (&str, u16) {
+        (&self.host, self.port)
     }
 
     /// Budget for [`connect`], authentication included.

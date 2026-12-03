@@ -24,6 +24,10 @@ pub struct DatabaseSettings {
     /// How `pgated` logs in to the target.
     #[serde(default)]
     pub auth: UpstreamAuthMethod,
+    /// AWS region of the instance, for `auth: rds-iam`. Left out: the region
+    /// of the environment `pgated` runs in (`AWS_REGION`…).
+    #[serde(default, deserialize_with = "unset::when_empty")]
+    pub aws_region: Option<String>,
     /// Postgres roles the proxy may log in as, with their credentials.
     #[serde(default)]
     pub roles: BTreeMap<RoleName, RoleSettings>,
@@ -52,6 +56,7 @@ impl DatabaseSettings {
             tls: UpstreamTls::Disable,
             tls_ca: None,
             auth: UpstreamAuthMethod::Scram,
+            aws_region: None,
             roles: BTreeMap::new(),
             connect_timeout_secs: default_connect_timeout_secs(),
             log_queries: false,

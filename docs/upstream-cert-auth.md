@@ -144,11 +144,13 @@ coupe l'accès tout de suite, y compris celui de `pgated`, jusqu'à la bascule.
 
 - **Services managés.** La méthode demande de poser sa propre CA dans
   `ssl_ca_file` et d'écrire `pg_hba.conf`. Les offres qui ne donnent accès ni
-  à l'un ni à l'autre (Amazon RDS et Aurora, entre autres) restent en
-  `auth: scram`. Leur équivalent sans mot de passe durable est le jeton IAM
-  (15 minutes sur RDS) ; `pgated` ne sait pas encore en produire. Cloud SQL
-  émet ses propres certificats clients, depuis sa CA à lui, et demande quand
-  même un mot de passe. À vérifier pour chaque offre avant de s'engager.
+  à l'un ni à l'autre n'ont pas `auth: cert`. Pour Amazon RDS et Aurora,
+  l'équivalent sans mot de passe est le jeton IAM, signé par `pgated` à
+  chaque session : `auth: rds-iam`
+  ([`upstream-rds-iam.md`](upstream-rds-iam.md)). Les autres restent en
+  `auth: scram` : Cloud SQL émet ses propres certificats clients, depuis sa
+  CA à lui, et demande quand même un mot de passe. À vérifier pour chaque
+  offre avant de s'engager.
 - **Un pooler entre `pgated` et la base** (PgBouncer, RDS Proxy) termine
   TLS : c'est lui qui doit vérifier le certificat, et la base ne le voit pas.
 - **Le certificat n'est vérifié qu'à l'ouverture.** Une session vit plus

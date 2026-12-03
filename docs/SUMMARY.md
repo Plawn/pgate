@@ -20,6 +20,7 @@
 - [Politique d'accès](policy.md)
   - [Accès temporaire sur demande](access-requests.md)
 - [Authentification vers la base par certificat](upstream-cert-auth.md)
+  - [Jeton IAM vers Amazon RDS et Aurora](upstream-rds-iam.md)
 - [Audit et observabilité](audit.md)
 - [Révocation](revocation.md)
 - [Limites de débit](rate-limits.md)

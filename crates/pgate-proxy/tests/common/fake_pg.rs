@@ -31,6 +31,11 @@ pub enum Script {
     RefuseSession,
     /// Asks for the password in clear.
     AskCleartext,
+    /// Asks for the password in clear, reports what it gets, lets the role in
+    /// and echoes: a managed database taking a token.
+    TakeToken,
+    /// Asks for the password in clear, then refuses what it gets.
+    RefuseToken,
     /// Lets the role in, then closes after the first byte it receives.
     HangUp,
     /// Lets the role in, then closes its side cleanly and reads no more.
@@ -41,6 +46,8 @@ pub enum Script {
 pub enum Event {
     Startup(Vec<(String, String)>),
     Cancel(u32, Vec<u8>),
+    /// What the proxy answered when asked for a password in clear.
+    Password(String),
     /// The proxy closed a session that had been let in.
     Closed,
 }
@@ -218,6 +225,23 @@ where
             let _ = stream.read_to_end(&mut rest).await;
             assert!(rest.is_empty(), "the proxy sent something: {rest:?}");
         }
+        Script::TakeToken | Script::RefuseToken => {
+            let _ = stream.write_all(&message(b'R', &3u32.to_be_bytes())).await;
+            assert_eq!(stream.read_u8().await.unwrap(), b'p');
+            let len = stream.read_u32().await.unwrap() as usize;
+            let mut password = vec![0u8; len - 4];
+            stream.read_exact(&mut password).await.unwrap();
+            assert_eq!(password.pop(), Some(0), "the password is not terminated");
+            let _ = events.send(Event::Password(String::from_utf8(password).unwrap()));
+            if matches!(script, Script::RefuseToken) {
+                let refusal = error("28000", "PAM authentication failed for user \"demo_ro\"");
+                let _ = stream.write_all(&refusal).await;
+            } else {
+                stream.write_all(&greeting).await.unwrap();
+                echo(&mut stream).await;
+                let _ = events.send(Event::Closed);
+            }
+        }
         Script::CloseIdle => {
             stream.write_all(&greeting).await.unwrap();
             stream.shutdown().await.unwrap();
@@ -231,19 +255,24 @@ where
         }
         Script::Echo => {
             stream.write_all(&greeting).await.unwrap();
-            let mut buffer = vec![0u8; 16 * 1024];
-            loop {
-                match stream.read(&mut buffer).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        if stream.write_all(&buffer[..n]).await.is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
+            echo(&mut stream).await;
             let _ = events.send(Event::Closed);
         }
     }
     let _ = stream.shutdown().await;
+}
+
+/// Sends back every byte until the peer closes.
+async fn echo<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) {
+    let mut buffer = vec![0u8; 16 * 1024];
+    loop {
+        match stream.read(&mut buffer).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if stream.write_all(&buffer[..n]).await.is_err() {
+                    break;
+                }
+            }
+        }
+    }
 }

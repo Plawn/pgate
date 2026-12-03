@@ -44,8 +44,9 @@ for one of these in a struct or a signature.
   secret left empty by a `${VAR:}` placeholder read as `None`
   (`unset::when_empty`), so no code downstream tests for `""` or `0`. What
   depends on two sections is decided once, where the settings become what
-  the code uses (`Target::with_database_ca`), and the result carries it:
-  `UpstreamAuth::Certificate` holds its CA.
+  the code uses (`Issuers::passwordless`, for `Target::with_issuers`), and
+  the result carries it: `UpstreamAuth::Certificate` holds its CA,
+  `UpstreamAuth::Token` its signer.
 
 ## Checks
 

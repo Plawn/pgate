@@ -17,6 +17,20 @@ pub enum UpstreamAuthMethod {
     /// A certificate signed for the session by `pgate.database_ca`, named
     /// after the role: the `cert` method of `pg_hba.conf`.
     Cert,
+    /// A token signed for the session with the AWS credentials of `pgated`:
+    /// IAM database authentication of Amazon RDS and Aurora.
+    RdsIam,
+}
+
+impl UpstreamAuthMethod {
+    /// The value as written in the configuration.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Scram => "scram",
+            Self::Cert => "cert",
+            Self::RdsIam => "rds-iam",
+        }
+    }
 }
 
 /// The CA `pgated` signs its own client certificates with.

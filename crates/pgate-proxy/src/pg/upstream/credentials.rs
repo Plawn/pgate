@@ -3,12 +3,12 @@
 use std::fmt;
 use std::sync::Arc;
 
-use super::DatabaseCa;
+use super::{DatabaseCa, TokenSource};
 
 /// How `pgated` proves to a target that it may log in as a role.
 ///
 /// One variant per method; the session code only ever sees this type, so a
-/// new method (client certificates) starts here.
+/// new method starts here.
 #[derive(Clone)]
 pub enum UpstreamAuth {
     /// The target must let the role in without asking (`trust`, peer…).
@@ -19,6 +19,10 @@ pub enum UpstreamAuth {
     /// database CA it comes with and presented in the TLS handshake: the
     /// target answers `AuthenticationOk` without asking anything.
     Certificate(Arc<DatabaseCa>),
+    /// A token signed for the session by the source it comes with, sent
+    /// where a password is asked for: IAM authentication of managed
+    /// databases. Only ever built for a target reached over verified TLS.
+    Token(Arc<TokenSource>),
 }
 
 // Hand-written: a derived `Debug` would print the password.
@@ -28,6 +32,7 @@ impl fmt::Debug for UpstreamAuth {
             Self::None => "None",
             Self::Password(_) => "Password(<redacted>)",
             Self::Certificate(_) => "Certificate",
+            Self::Token(_) => "Token",
         })
     }
 }

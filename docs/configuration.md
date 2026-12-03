@@ -113,8 +113,9 @@ la politique cite. Lu au démarrage seulement.
 | `dbname` | le nom de l'entrée | Base sur la cible. |
 | `tls` | `verify-full` | `verify-full` ou `disable`. `disable` n'a de sens que pour une base sur la même machine. |
 | `tls_ca` | — | Bundle PEM des CA de la cible ; obligatoire en `verify-full`. |
-| `auth` | `scram` | `scram` (mot de passe par rôle) ou `cert` (certificat signé par `pgated` à chaque session). |
-| `roles.<rôle>.password` | — | Mot de passe SCRAM du rôle partagé (`auth: scram`). Interdit en `auth: cert`. |
+| `auth` | `scram` | `scram` (mot de passe par rôle), `cert` (certificat signé par `pgated` à chaque session, [`upstream-cert-auth.md`](upstream-cert-auth.md)) ou `rds-iam` (jeton IAM signé à chaque session pour Amazon RDS et Aurora, [`upstream-rds-iam.md`](upstream-rds-iam.md)). Vaut pour tous les rôles de la base. `cert` et `rds-iam` demandent `tls: verify-full`. |
+| `aws_region` | la région de l'environnement (`AWS_REGION`…) | Région AWS de l'instance, pour `auth: rds-iam` seulement ; refusée avec une autre méthode. Sans région nulle part, `pgated` ne démarre pas. Les identifiants AWS viennent de la chaîne standard, jamais de ce fichier. |
+| `roles.<rôle>.password` | — | Mot de passe SCRAM du rôle partagé (`auth: scram`). Interdit en `auth: cert` et en `auth: rds-iam`. |
 | `connect_timeout_secs` | 10 | Budget pour joindre la cible et s'y authentifier. |
 | `log_queries` | `false` | `true` : chaque requête va dans la piste d'audit ([`audit.md`](audit.md#journal-des-requêtes)). |
 | `log_queries_max_bytes` | 4096 | Au-delà, le texte journalisé est coupé. |

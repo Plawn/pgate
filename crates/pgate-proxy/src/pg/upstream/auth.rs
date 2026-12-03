@@ -2,10 +2,13 @@
 //!
 //! SCRAM-SHA-256, or nothing at all when the target has already recognised
 //! the certificate of the TLS handshake (`cert`): a method that would put the
-//! password itself, or an MD5 of it, on the wire is refused.
+//! password itself, or an MD5 of it, on the wire is refused. The one thing
+//! sent in clear is the token of a session (`rds-iam`), which is what its
+//! target asks for, over a TLS connection whose certificate was verified.
 
 use postgres_protocol::authentication::sasl::{ChannelBinding, SCRAM_SHA_256, ScramSha256};
 
+use super::token::SessionToken;
 use super::{UpstreamAuth, UpstreamError};
 
 /// What an `Authentication*` message of the target calls for.
@@ -21,6 +24,8 @@ pub(super) enum Step {
 pub(super) struct Authentication<'a> {
     role: &'a str,
     auth: &'a UpstreamAuth,
+    /// The token signed for this session, until it is sent.
+    token: Option<SessionToken>,
     scram: Option<ScramSha256>,
     /// SCRAM also authenticates the server: its last message must be checked
     /// before an `AuthenticationOk` means anything.
@@ -28,10 +33,15 @@ pub(super) struct Authentication<'a> {
 }
 
 impl<'a> Authentication<'a> {
-    pub(super) fn new(role: &'a str, auth: &'a UpstreamAuth) -> Self {
+    pub(super) fn new(
+        role: &'a str,
+        auth: &'a UpstreamAuth,
+        token: Option<SessionToken>,
+    ) -> Self {
         Self {
             role,
             auth,
+            token,
             scram: None,
             scram_pending: false,
         }
@@ -68,7 +78,14 @@ impl<'a> Authentication<'a> {
                 self.scram_pending = false;
                 Ok(Step::Wait)
             }
-            3 => Err(refused("the target asks for a cleartext password")),
+            3 => match self.token.take() {
+                Some(token) => {
+                    let mut password = token.as_bytes().to_vec();
+                    password.push(0);
+                    Ok(Step::Reply(frontend_message(b'p', &password)))
+                }
+                None => Err(refused("the target asks for a cleartext password")),
+            },
             5 => Err(refused("the target asks for an MD5 password")),
             other => Err(UpstreamError::Auth(format!(
                 "the target asks for authentication method {other}, which pgate does not speak"
@@ -90,6 +107,13 @@ impl<'a> Authentication<'a> {
                 return Err(UpstreamError::Auth(format!(
                     "the target asks role `{}` for a password: its pg_hba.conf does not \
                      answer this connection with `cert`",
+                    self.role
+                )));
+            }
+            UpstreamAuth::Token(_) => {
+                return Err(UpstreamError::Auth(format!(
+                    "the target asks role `{}` for its password, not for a token: the \
+                     role is not set for IAM authentication there (`GRANT rds_iam`)",
                     self.role
                 )));
             }

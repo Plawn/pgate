@@ -90,7 +90,10 @@ pooling), sous le rôle PostgreSQL accordé :
   d'environnement ou secret monté). Une cible qui demande le mot de passe en
   clair ou en MD5 est refusée : `pgated` ne l'envoie pas. Avec `auth: cert`,
   `pgated` présente à la place un certificat signé pour la session, sans mot
-  de passe : voir [`upstream-cert-auth.md`](upstream-cert-auth.md).
+  de passe : voir [`upstream-cert-auth.md`](upstream-cert-auth.md). Avec
+  `auth: rds-iam`, il répond à la demande de mot de passe en clair d'une
+  instance RDS par un jeton IAM signé pour la session, et seulement là :
+  voir [`upstream-rds-iam.md`](upstream-rds-iam.md).
 - **Startup** : `user` est le rôle accordé, `database` le `dbname` de la cible
   (par défaut le nom de l'entrée) ; les autres paramètres du client
   (`application_name`, `options`, `client_encoding`…) sont transmis tels

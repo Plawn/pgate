@@ -6,7 +6,7 @@ use std::sync::Arc;
 use pgate_common::DatabaseName;
 use r2e::prelude::*;
 
-use super::{DatabaseCa, Target};
+use super::{Issuers, Target};
 use crate::config::{PgateSettings, UpstreamTls};
 
 /// The targets of `pgate.databases`.
@@ -34,7 +34,7 @@ impl Targets {
 
 #[producer]
 pub async fn load_targets(settings: PgateSettings) -> Result<Targets, BootError> {
-    let database_ca = DatabaseCa::from_settings(&settings)?;
+    let issuers = Issuers::from_settings(&settings).await?;
     let mut targets = Vec::new();
     for (name, database) in &settings.databases {
         let ca = match (&database.tls, &database.tls_ca) {
@@ -44,9 +44,8 @@ pub async fn load_targets(settings: PgateSettings) -> Result<Targets, BootError>
             ),
             _ => None,
         };
-        let target =
-            Target::with_database_ca(name, database, ca.as_deref(), database_ca.clone())
-                .map_err(|e| format!("pgate.databases.{name}: {e}"))?;
+        let target = Target::with_issuers(name, database, ca.as_deref(), &issuers)
+            .map_err(|e| format!("pgate.databases.{name}: {e}"))?;
         targets.push(target);
     }
     Ok(Targets::new(targets))

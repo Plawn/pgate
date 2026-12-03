@@ -27,6 +27,7 @@ sont dans le [runbook](runbook.md#incident-de-sécurité).
 |---|---|---|---|
 | Clé de la CA utilisateurs | personne | l'identité de tous les utilisateurs | n'importe qui se fabrique une identité : [rotation d'urgence](runbook.md#la-clé-de-la-ca-a-fui) |
 | Clé de la CA bases (`auth: cert`) | personne | l'accès de `pgated` aux bases en `cert` | un certificat au nom de n'importe quel rôle, pour qui peut joindre la base ([`upstream-cert-auth.md`](upstream-cert-auth.md)) |
+| Identité AWS de `pgated` (`auth: rds-iam`) | AWS | l'accès de `pgated` aux bases en `rds-iam` | un jeton au nom de tout rôle que sa politique IAM liste, pour qui peut joindre la base ; se retire dans IAM ([`upstream-rds-iam.md`](upstream-rds-iam.md)) |
 | Mots de passe des rôles partagés (`auth: scram`) | la base cible | l'accès de `pgated` aux bases en `scram` | accès direct à la base, sans pgate, pour qui peut la joindre |
 | URL de la base d'état | la base d'état | verrous, sessions, piste d'audit | lever des verrous, fermer des sessions |
 | Secret du client `pgate-sync` | Keycloak | le compte de service qui suit Keycloak | lecture des utilisateurs du realm |

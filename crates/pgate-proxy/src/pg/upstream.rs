@@ -3,8 +3,9 @@
 //! `pgated` opens it once the client is authenticated and authorized: TLS
 //! with the target's certificate verified, a `StartupMessage` naming the role
 //! the policy granted, and an authentication the client takes no part in. The
-//! credentials come from the configuration ([`UpstreamAuth`]); nothing the
-//! client sent is used to log in.
+//! credentials come from the configuration, or are signed for the session by
+//! `pgated` itself ([`UpstreamAuth`]); nothing the client sent is used to log
+//! in.
 //!
 //! The exchange stops at the first `ReadyForQuery`. From there the bytes are
 //! relayed untouched (`pg::session`).
@@ -14,7 +15,10 @@ mod catalog;
 mod client_cert;
 mod credentials;
 mod error;
+mod issuers;
+mod rds_iam;
 mod target;
+mod token;
 
 use pgate_common::RoleName;
 use r2e::rt::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -24,7 +28,10 @@ pub use self::client_cert::DatabaseCa;
 pub use self::catalog::{LoadTargets, Targets, load_targets};
 pub use self::credentials::UpstreamAuth;
 pub use self::error::UpstreamError;
+pub use self::issuers::Issuers;
+pub use self::rds_iam::{AwsIdentity, RdsIam};
 pub use self::target::Target;
+pub use self::token::TokenSource;
 use crate::pg::protocol::{CancelKey, Startup};
 
 const CANCEL_REQUEST: u32 = 80_877_102;
@@ -118,7 +125,16 @@ pub async fn connect(
 ) -> Result<Upstream, UpstreamError> {
     let certificate = match auth {
         UpstreamAuth::Certificate(ca) => Some((role, ca.as_ref())),
-        UpstreamAuth::Password(_) | UpstreamAuth::None => None,
+        UpstreamAuth::Password(_) | UpstreamAuth::Token(_) | UpstreamAuth::None => None,
+    };
+    // Signed before the target is reached: a session that cannot be signed
+    // for does not open a connection.
+    let token = match auth {
+        UpstreamAuth::Token(source) => {
+            let (host, port) = target.endpoint();
+            Some(source.token(host, port, role).await?)
+        }
+        _ => None,
     };
     let mut stream = target.open(certificate).await?;
     stream
@@ -132,7 +148,7 @@ pub async fn connect(
         backend_key: None,
         ready: Vec::new(),
     };
-    let mut authentication = Authentication::new(role, auth);
+    let mut authentication = Authentication::new(role, auth, token);
     let mut authenticated = false;
     loop {
         let message = read_message(&mut upstream.stream).await?;

@@ -36,6 +36,13 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio",
 getrandom = "0.3"
 # The Keycloak admin API. Already in the tree through r2e, same TLS stack.
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "form"] }
+# `auth: rds-iam`: the standard AWS credential chain and the SigV4 signature of
+# the token. No default HTTP client: the one built here uses ring, like the rest.
+aws-config = { version = "1", default-features = false, features = ["rt-tokio"] }
+aws-credential-types = "1"
+aws-sigv4 = { version = "1", default-features = false, features = ["sign-http", "http1"] }
+aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-ring"] }
+http = "1"
 
 [dev-dependencies]
 rcgen = "0.14"

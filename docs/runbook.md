@@ -196,6 +196,7 @@ doit répondre sur `host:port` avec un certificat que `tls_ca` vérifie.
 | connexion refusée, délai dépassé | la base, le réseau ou un pare-feu entre les instances et elle |
 | certificat invalide | le certificat de la cible a été renouvelé par une autre CA, ou son nom ne correspond plus à `host` : mettre à jour `tls_ca` |
 | authentification refusée | le mot de passe du rôle partagé a changé sur la cible sans le secret (ou l'inverse), ou `pg_hba.conf` n'accepte pas l'instance |
+| `rds-iam: no AWS credentials`, `PAM authentication failed` | base en `auth: rds-iam` : identité AWS de l'instance ou politique IAM, voir [`upstream-rds-iam.md`](upstream-rds-iam.md#quand-ça-ne-marche-pas) |
 | `too many connections` côté cible | chaque session pgate est une connexion sur la cible : relever `max_connections` ou la limite du rôle, ou baisser `max_sessions` |
 
 Rien à redémarrer côté `pgated` quand la cible revient : chaque connexion

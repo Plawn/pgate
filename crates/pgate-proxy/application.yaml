@@ -22,8 +22,14 @@ pgate:
     tls_ca: ${PGATE_PG_TLS_CA:../../dev/certs/pgated.crt}
     # Where clients reach the port, when it is not the host of the API.
     public_host: ${PGATE_PG_PUBLIC_HOST:}
+    # true behind a TCP load balancer that sends the PROXY protocol (v1/v2):
+    # the audit then names the client, not the balancer. See docs/deployment.md.
+    proxy_protocol: ${PGATE_PG_PROXY_PROTOCOL:false}
     max_sessions: 512
     handshake_timeout_secs: 10
+    # On SIGTERM: no new connection, open sessions get this long to finish,
+    # then are told to reconnect (57P01) and get shutdown_timeout_secs to close.
+    drain_timeout_secs: ${PGATE_PG_DRAIN_TIMEOUT_SECS:30}
     shutdown_timeout_secs: 5
 
   auth:

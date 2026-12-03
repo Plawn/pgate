@@ -6,14 +6,39 @@
 //! is all that authorizes it, so it is random and compared in full.
 //!
 //! The table lives in the memory of one `pgated`. With several instances
-//! behind a load balancer, a cancel request that lands on another instance
-//! finds nothing and is dropped; the query keeps running.
+//! behind a load balancer, a cancel request lands on any of them: the one
+//! that does not know the key announces it on the state store
+//! (`pgate_cancel`), and the instance that holds the session passes it on.
+//! The key crosses the state database to get there; whoever can listen on
+//! that database can already close any session.
 
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use r2e::rt;
 
 use crate::pg::protocol::CancelKey;
-use crate::pg::upstream::Target;
+use crate::pg::upstream::{self, Target};
+
+/// Budget for passing a cancel request on to a target, or to the instance
+/// that holds the session.
+pub const CANCEL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Asks `target` to cancel what its backend `backend` is running. `from` is
+/// who asked, for the logs: a peer, or another instance.
+pub async fn pass_on(target: &Target, backend: &CancelKey, from: impl Display) {
+    match rt::timeout(CANCEL_TIMEOUT, upstream::cancel(target, backend)).await {
+        Ok(Ok(())) => tracing::debug!(%from, database = %target.name, "cancel request relayed"),
+        Ok(Err(error)) => {
+            tracing::warn!(%from, database = %target.name, %error, "cancel request not relayed");
+        }
+        Err(_) => {
+            tracing::warn!(%from, database = %target.name, "cancel request timed out");
+        }
+    }
+}
 
 struct Entry {
     secret: Vec<u8>,
@@ -109,6 +134,32 @@ impl Drop for Registration {
     }
 }
 
+impl CancelKey {
+    /// The payload of a `pgate_cancel` notification: `<pid>:<secret in hex>`.
+    pub fn to_payload(&self) -> String {
+        let mut payload = format!("{}:", self.process_id);
+        for byte in &self.secret {
+            payload.push_str(&format!("{byte:02x}"));
+        }
+        payload
+    }
+
+    /// `None` for anything that is not what [`to_payload`](Self::to_payload)
+    /// writes.
+    pub fn from_payload(payload: &str) -> Option<Self> {
+        let (process_id, hex) = payload.split_once(':')?;
+        let process_id = process_id.parse().ok()?;
+        if hex.is_empty() || hex.len() % 2 != 0 || hex.len() > 512 || !hex.is_ascii() {
+            return None;
+        }
+        let secret = (0..hex.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).ok())
+            .collect::<Option<Vec<u8>>>()?;
+        Some(Self { process_id, secret })
+    }
+}
+
 fn random(buffer: &mut [u8]) {
     // No entropy source means no unguessable key: better no process at all.
     getrandom::fill(buffer).expect("the system random source is unavailable");
@@ -150,6 +201,19 @@ mod tests {
         drop(registration);
         assert!(registry.resolve(&key).is_none());
         assert!(registry.is_empty());
+    }
+
+    #[test]
+    fn a_key_survives_the_trip_through_a_notification() {
+        let key = CancelKey {
+            process_id: 0x7fff_ffff,
+            secret: vec![0x00, 0x0f, 0xa5, 0xff],
+        };
+        assert_eq!(key.to_payload(), "2147483647:000fa5ff");
+        assert_eq!(CancelKey::from_payload(&key.to_payload()), Some(key));
+        for garbage in ["", "12", "12:", "12:abc", "x:00", "12:zz", "-1:00", "12:é0"] {
+            assert_eq!(CancelKey::from_payload(garbage), None, "{garbage}");
+        }
     }
 
     #[test]

@@ -18,6 +18,9 @@ use crate::config::PgateSettings;
 pub const LOCKS_CHANNEL: &str = "pgate_locks";
 /// A session must be closed; the payload is its id.
 pub const KILL_CHANNEL: &str = "pgate_kill";
+/// A cancel request reached an instance that does not hold the session; the
+/// payload is the client's key (`CancelKey::to_payload`).
+pub const CANCEL_CHANNEL: &str = "pgate_cancel";
 
 /// A session row not refreshed for this long belongs to a dead instance.
 const SESSION_STALE_SECS: i64 = 60;
@@ -105,7 +108,9 @@ impl Store {
     /// A connection that receives what the other instances announce.
     pub async fn listen(&self) -> Result<PgListener, StoreError> {
         let mut listener = PgListener::connect_with(self.pool()?).await?;
-        listener.listen_all([LOCKS_CHANNEL, KILL_CHANNEL]).await?;
+        listener
+            .listen_all([LOCKS_CHANNEL, KILL_CHANNEL, CANCEL_CHANNEL])
+            .await?;
         Ok(listener)
     }
 

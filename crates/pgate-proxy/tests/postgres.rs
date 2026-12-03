@@ -13,6 +13,7 @@ mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::pg::*;
@@ -479,6 +480,7 @@ async fn a_lock_taken_on_another_instance_drops_the_session_here() {
     tokio::spawn(pgate_proxy::revocation::run(
         locks.clone(),
         sessions.clone(),
+        Arc::default(),
         Duration::from_secs(10),
         shutdown.clone(),
     ));

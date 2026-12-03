@@ -71,7 +71,11 @@ impl End {
     /// terminated backend. Nothing when the session ended by itself.
     fn farewell(&self) -> Option<ErrorResponse> {
         match self {
-            Self::Relayed(_) | Self::Shutdown => None,
+            Self::Relayed(_) => None,
+            Self::Shutdown => Some(
+                termination("this pgate instance is shutting down")
+                    .hint("Connect again: another instance, or this one once restarted, will answer."),
+            ),
             Self::Closed(CloseReason::Locked { reason }) => Some(
                 termination("your access was revoked by an administrator")
                     .detail(format!("Reason: {reason}")),
@@ -89,6 +93,13 @@ impl End {
             }
         }
     }
+}
+
+/// Ends `drain` after `pgated` was asked to stop: what an open session gets
+/// to finish what it is doing, and its client to go elsewhere.
+async fn drained(shutdown: &CancelToken, drain: Duration) {
+    shutdown.cancelled().await;
+    tokio::time::sleep(drain).await;
 }
 
 pub(super) async fn serve(
@@ -206,7 +217,7 @@ pub(super) async fn serve(
         .unwrap_or_default();
     let end = rt::select! {
         relayed = relay(&mut client, &mut server) => End::Relayed(relayed),
-        _ = shutdown.cancelled() => End::Shutdown,
+        _ = drained(&shutdown, ctx.drain_timeout) => End::Shutdown,
         reason = open.closed() => End::Closed(reason),
         _ = tokio::time::sleep(validity) => End::Expired,
     };

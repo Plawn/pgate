@@ -481,21 +481,181 @@ async fn an_idle_client_does_not_keep_a_session_the_target_closed() {
     .await;
 }
 
+/// A proxy that gives its open sessions `drain_timeout_secs` when it stops.
+async fn proxy_draining_for(target: &FakePostgres, drain_timeout_secs: u64) -> Server {
+    let targets = Targets::new([target.target("demo")]);
+    let policy = policy(&targets);
+    let settings = ListenerSettings {
+        drain_timeout_secs,
+        ..ListenerSettings::default()
+    };
+    Server::start_full(settings, targets, policy).await
+}
+
 #[tokio::test]
 async fn shutdown_closes_open_sessions_on_both_sides() {
     let mut target = FakePostgres::start(Script::Echo).await;
-    let server = proxy_in_front_of(&target).await;
+    let server = proxy_draining_for(&target, 0).await;
     let mut client = server.tls(Some(&server.login(&alice()))).await;
     open(&mut client, "demo_ro", "demo").await;
     assert!(matches!(target.next_event().await, Event::Startup(_)));
 
     server.shutdown.cancel();
+    // Told why, and where to go, instead of a connection that just drops.
+    let farewell = read_refusal(&mut client).await;
+    assert_eq!(farewell.code, "57P01", "{farewell:?}");
+    assert!(farewell.message.contains("shutting down"), "{farewell:?}");
+    assert!(farewell.hint.is_some(), "{farewell:?}");
     assert_closed(&mut client).await;
     assert_eq!(target.next_event().await, Event::Closed);
     wait_until("the session was not released", || {
         server.context.active_sessions() == 0 && server.context.relayed_sessions() == 0
     })
     .await;
+}
+
+#[tokio::test]
+async fn an_open_session_gets_the_drain_delay_to_finish() {
+    let mut target = FakePostgres::start(Script::Echo).await;
+    let server = proxy_draining_for(&target, 1).await;
+    let mut client = server.tls(Some(&server.login(&alice()))).await;
+    open(&mut client, "demo_ro", "demo").await;
+    assert!(matches!(target.next_event().await, Event::Startup(_)));
+
+    let stopping = std::time::Instant::now();
+    server.shutdown.cancel();
+    // Still a session: what the client was doing goes on.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let query = message(b'Q', b"select 1\0");
+    client.write_all(&query).await.unwrap();
+    let mut echoed = vec![0u8; query.len()];
+    client.read_exact(&mut echoed).await.unwrap();
+    assert_eq!(echoed, query);
+    // A connection that had not finished its handshake gets nothing more.
+    let mut late = server.tcp().await;
+    assert_closed(&mut late).await;
+
+    let farewell = read_refusal(&mut client).await;
+    assert!(stopping.elapsed() >= Duration::from_secs(1), "cut short");
+    assert!(farewell.message.contains("shutting down"), "{farewell:?}");
+    assert_eq!(target.next_event().await, Event::Closed);
+}
+
+#[tokio::test]
+async fn a_session_that_ends_by_itself_does_not_wait_for_the_drain_delay() {
+    let mut target = FakePostgres::start(Script::Echo).await;
+    let server = proxy_draining_for(&target, 3600).await;
+    let mut client = server.tls(Some(&server.login(&alice()))).await;
+    open(&mut client, "demo_ro", "demo").await;
+    assert!(matches!(target.next_event().await, Event::Startup(_)));
+
+    server.shutdown.cancel();
+    client.shutdown().await.unwrap();
+    assert_closed(&mut client).await;
+    assert_eq!(target.next_event().await, Event::Closed);
+    wait_until("the session was not released", || {
+        server.context.active_sessions() == 0
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn behind_a_load_balancer_the_client_is_the_one_its_header_names() {
+    let target = FakePostgres::start(Script::Echo).await;
+    let targets = Targets::new([target.target("demo")]);
+    let policy = policy(&targets);
+    let settings = ListenerSettings {
+        proxy_protocol: true,
+        ..ListenerSettings::default()
+    };
+    let server = Server::start_full(settings, targets, policy).await;
+
+    let mut tcp = server.tcp().await;
+    tcp.write_all(b"PROXY TCP4 203.0.113.7 10.0.0.1 51234 6432\r\n")
+        .await
+        .unwrap();
+    tcp.write_all(&SSL_REQUEST).await.unwrap();
+    assert_eq!(tcp.read_u8().await.unwrap(), b'S');
+    let cert = server.login(&alice());
+    let mut client = server.tls_over(tcp, Some(&cert), true).await.unwrap();
+    open(&mut client, "demo_ro", "demo").await;
+    let sessions = server.sessions.local();
+    assert_eq!(sessions[0].client_addr, "203.0.113.7:51234");
+
+    // Without the header there is no PostgreSQL to speak: someone reached
+    // the port around the balancer.
+    let mut direct = server.tcp().await;
+    direct.write_all(&SSL_REQUEST).await.unwrap();
+    direct.write_all(&[0; 8]).await.unwrap();
+    assert_closed(&mut direct).await;
+}
+
+/// Two instances behind a load balancer: the cancel request of a client goes
+/// wherever the balancer sends it, which is not where its session is.
+///
+/// `cargo test -p pgate-proxy --test pg_relay -- --ignored`
+#[tokio::test]
+#[ignore = "needs the docker-compose state store"]
+async fn a_cancel_request_reaches_the_instance_that_holds_the_session() {
+    use pgate_proxy::locks::Locks;
+    use pgate_proxy::sessions::Sessions;
+    use pgate_proxy::store::Store;
+
+    const URL: &str = "postgres://pgate:pgate@localhost:5442/pgate";
+    let mut target = FakePostgres::start(Script::Echo).await;
+    let mut instances = Vec::new();
+    for _ in 0..2 {
+        let store = Store::connect(URL, Duration::from_secs(5))
+            .await
+            .expect("run `docker compose up -d` first");
+        let locks = Locks::new(store.clone(), Duration::from_secs(15));
+        locks.resync().await.unwrap();
+        let sessions = Sessions::new(store);
+        let targets = Targets::new([target.target("demo")]);
+        let policy = policy(&targets);
+        let settings = ListenerSettings::default();
+        let server = Server::start_on(settings, targets, policy, locks, sessions).await;
+        tokio::spawn(pgate_proxy::revocation::run(
+            server.locks.clone(),
+            server.sessions.clone(),
+            server.context.cancels(),
+            Duration::from_secs(10),
+            server.shutdown.clone(),
+        ));
+        instances.push(server);
+    }
+    let (holder, other) = (&instances[0], &instances[1]);
+
+    let mut client = holder.tls(Some(&holder.login(&alice()))).await;
+    let session = open(&mut client, "demo_ro", "demo").await;
+    assert!(matches!(target.next_event().await, Event::Startup(_)));
+    // Both instances are listening before the request is announced.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let mut elsewhere = other.tcp().await;
+    elsewhere
+        .write_all(&cancel_request(session.key.0, &session.key.1))
+        .await
+        .unwrap();
+    assert_closed(&mut elsewhere).await;
+    assert_eq!(
+        target.next_event().await,
+        Event::Cancel(BACKEND_PID, BACKEND_SECRET.to_vec())
+    );
+
+    // A key nobody holds is announced too, and cancels nothing.
+    let mut wrong = session.key.1.clone();
+    wrong[0] ^= 0xff;
+    let mut elsewhere = other.tcp().await;
+    elsewhere
+        .write_all(&cancel_request(session.key.0, &wrong))
+        .await
+        .unwrap();
+    assert_closed(&mut elsewhere).await;
+    target.assert_untouched().await;
+    for server in &instances {
+        server.shutdown.cancel();
+    }
 }
 
 #[tokio::test]

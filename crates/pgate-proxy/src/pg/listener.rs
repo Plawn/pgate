@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use r2e::prelude::*;
 use r2e::r2e_executor::{ExecutorConfig, PoolExecutor, RejectedError};
+use r2e::rt::CancelToken;
 use r2e::rt::stream::StreamExt;
 
 use crate::ca::UserCa;
@@ -118,9 +119,13 @@ impl Plugin for PgListener {
                 crate::policy::reload_on_sighup(policy, shutdown.clone()),
             );
             let (locks, sessions) = revocation.clone();
+            // Outlives `shutdown`: the sessions that are draining can still be
+            // revoked, killed or cancelled from another instance.
+            let drained = CancelToken::new();
+            let cancels = serve_pool.context.cancels();
             serve.track_named(
                 "revocation sync",
-                crate::revocation::run(locks, sessions, resync, shutdown.clone()),
+                crate::revocation::run(locks, sessions, cancels, resync, drained.clone()),
             );
             serve.track_named("pg listener", async move {
                 let bound = match bind.await {
@@ -129,6 +134,7 @@ impl Plugin for PgListener {
                         // A proxy without its PostgreSQL port is not a degraded
                         // proxy, it is a broken one: stop the whole process.
                         tracing::error!(listen = %listener.listen, %error, "cannot bind the PostgreSQL port");
+                        drained.cancel();
                         stop.stop();
                         return;
                     }
@@ -160,11 +166,22 @@ impl Plugin for PgListener {
                 }
                 drop(incoming);
 
-                // Sessions observe `shutdown` themselves; this bounds how long
-                // they get. The tracked task ends only once they are gone, so
-                // the process never exits under a live session.
-                let timeout = listener.shutdown_timeout();
-                if !serve_pool.pool.shutdown_graceful(timeout).await {
+                // Sessions observe `shutdown` themselves and end on their own
+                // once the drain delay is over; this bounds how long they get
+                // after that. The tracked task ends only once they are gone,
+                // so the process never exits under a live session.
+                let running = serve_pool.running();
+                if running > 0 {
+                    tracing::info!(
+                        running,
+                        drain = ?listener.drain_timeout(),
+                        "PostgreSQL port closed to new connections, draining the open sessions"
+                    );
+                }
+                let timeout = listener.drain_timeout() + listener.shutdown_timeout();
+                let emptied = serve_pool.pool.shutdown_graceful(timeout).await;
+                drained.cancel();
+                if !emptied {
                     tracing::warn!(
                         ?timeout,
                         running = serve_pool.running(),

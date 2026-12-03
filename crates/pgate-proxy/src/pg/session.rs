@@ -39,15 +39,19 @@ use self::serve::serve;
 use crate::ca::UserCa;
 use crate::config::ListenerSettings;
 use crate::locks::Locks;
-use crate::pg::cancel::CancelRegistry;
+use crate::pg::cancel::{self, CANCEL_TIMEOUT, CancelRegistry};
 use crate::pg::protocol::{CancelKey, Startup};
+use crate::pg::proxy_protocol;
 use crate::pg::tls::PgTls;
-use crate::pg::upstream::{self, Targets};
+use crate::pg::upstream::Targets;
 use crate::policy::Policy;
 use crate::sessions::Sessions;
+use crate::store::CANCEL_CHANNEL;
 
-/// Budget for passing a cancel request on to a target.
-const CANCEL_TIMEOUT: Duration = Duration::from_secs(10);
+/// Cancel requests announced to the other instances at the same time. They
+/// come from unauthenticated connections: past this, they are dropped rather
+/// than turned into load on the state store.
+const CANCEL_FORWARDS: usize = 16;
 
 /// What every connection needs, built once by the listener.
 pub struct SessionContext {
@@ -57,7 +61,10 @@ pub struct SessionContext {
     targets: Targets,
     policy: Policy,
     cancels: Arc<CancelRegistry>,
+    cancel_forwards: tokio::sync::Semaphore,
     handshake_timeout: Duration,
+    drain_timeout: Duration,
+    proxy_protocol: bool,
     sessions: SessionCounter,
     registry: Sessions,
 }
@@ -79,10 +86,19 @@ impl SessionContext {
             targets,
             policy,
             cancels: Arc::default(),
+            cancel_forwards: tokio::sync::Semaphore::new(CANCEL_FORWARDS),
             handshake_timeout: settings.handshake_timeout(),
+            drain_timeout: settings.drain_timeout(),
+            proxy_protocol: settings.proxy_protocol,
             sessions: SessionCounter::new(settings.max_sessions),
             registry,
         }
+    }
+
+    /// The cancel keys of the sessions held here, for the cancel requests
+    /// that reached another instance.
+    pub fn cancels(&self) -> Arc<CancelRegistry> {
+        self.cancels.clone()
     }
 
     /// Sessions whose queries can be cancelled right now: the ones relaying.
@@ -158,7 +174,26 @@ pub struct ClientSession {
     pub peer: SocketAddr,
 }
 
-/// Handles one accepted connection, until it ends or `shutdown` fires.
+/// The handshake, after the PROXY protocol header when a load balancer is
+/// expected to send one: the client is then who the header says.
+async fn greet(ctx: &SessionContext, mut stream: TcpStream, peer: SocketAddr) -> Handshake {
+    if !ctx.proxy_protocol {
+        return handshake(ctx, stream, peer).await;
+    }
+    match proxy_protocol::read_header(&mut stream).await {
+        Ok(client) => handshake(ctx, stream, client.unwrap_or(peer)).await,
+        // A balancer probing the port closes without a word.
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => Handshake::Closed,
+        Err(error) => {
+            tracing::warn!(%peer, %error, "pg connection dropped");
+            Handshake::Closed
+        }
+    }
+}
+
+/// Handles one accepted connection, until it ends. Once `shutdown` fires, a
+/// connection still in its handshake is dropped and an open session gets
+/// `listener.drain_timeout_secs` to finish.
 pub async fn run(
     ctx: Arc<SessionContext>,
     stream: TcpStream,
@@ -168,7 +203,7 @@ pub async fn run(
     let outcome = rt::select! {
         // Nothing is owed to a client that is not authenticated yet.
         _ = shutdown.cancelled() => return,
-        outcome = rt::timeout(ctx.handshake_timeout, handshake(&ctx, stream, peer)) => outcome,
+        outcome = rt::timeout(ctx.handshake_timeout, greet(&ctx, stream, peer)) => outcome,
     };
     match outcome {
         Err(_) => {
@@ -182,20 +217,32 @@ pub async fn run(
     }
 }
 
-/// Passes a cancel request on to the backend its key stands for. Whatever
-/// happens the requester learns nothing: it is not authenticated.
+/// Passes a cancel request on to the backend its key stands for; a key this
+/// instance does not know is announced to the others, one of which may hold
+/// the session. Whatever happens the requester learns nothing: it is not
+/// authenticated.
 async fn cancel(ctx: &SessionContext, key: &CancelKey, peer: SocketAddr) {
-    let Some((target, backend)) = ctx.cancels.resolve(key) else {
+    if let Some((target, backend)) = ctx.cancels.resolve(key) {
+        return cancel::pass_on(&target, &backend, peer).await;
+    }
+    let store = ctx.locks.store();
+    if !store.is_shared() {
         tracing::debug!(%peer, "cancel request with an unknown key");
         return;
+    }
+    let Ok(_permit) = ctx.cancel_forwards.try_acquire() else {
+        tracing::warn!(%peer, "cancel request dropped: too many are being forwarded");
+        return;
     };
-    match rt::timeout(CANCEL_TIMEOUT, upstream::cancel(&target, &backend)).await {
-        Ok(Ok(())) => tracing::debug!(%peer, database = %target.name, "cancel request relayed"),
+    let payload = key.to_payload();
+    let announced = store.notify(CANCEL_CHANNEL, &payload);
+    match rt::timeout(CANCEL_TIMEOUT, announced).await {
+        Ok(Ok(())) => {
+            tracing::debug!(%peer, "cancel request with a key unknown here: announced to the other instances");
+        }
         Ok(Err(error)) => {
-            tracing::warn!(%peer, database = %target.name, %error, "cancel request not relayed");
+            tracing::warn!(%peer, %error, "cancel request not forwarded: the state store refused");
         }
-        Err(_) => {
-            tracing::warn!(%peer, database = %target.name, "cancel request timed out");
-        }
+        Err(_) => tracing::warn!(%peer, "cancel request not forwarded: the state store timed out"),
     }
 }

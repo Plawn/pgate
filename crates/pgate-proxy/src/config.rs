@@ -52,11 +52,19 @@ pub struct ListenerSettings {
     pub public_host: Option<String>,
     /// Port clients reach it at, when it is not the one of `listen`.
     pub public_port: Option<u16>,
+    /// Every connection starts with a PROXY protocol header (v1 or v2), whose
+    /// source address is the client's in the audit. For a port that only a
+    /// load balancer reaches: the header is believed as it comes.
+    pub proxy_protocol: bool,
     /// Authenticated sessions open at once; further ones are refused.
     pub max_sessions: u64,
     /// Budget from accept to the end of authentication.
     pub handshake_timeout_secs: u64,
-    /// How long open sessions get to finish when `pgated` stops.
+    /// How long open sessions may go on once `pgated` was asked to stop.
+    /// No connection is accepted in the meantime; a session still open at
+    /// the end is told to reconnect and closed. `0`: closed at once.
+    pub drain_timeout_secs: u64,
+    /// How long the sessions then get to close, before they are dropped.
     pub shutdown_timeout_secs: u64,
 }
 
@@ -69,8 +77,10 @@ impl Default for ListenerSettings {
             tls_ca: None,
             public_host: None,
             public_port: None,
+            proxy_protocol: false,
             max_sessions: 512,
             handshake_timeout_secs: 10,
+            drain_timeout_secs: 30,
             shutdown_timeout_secs: 5,
         }
     }
@@ -79,6 +89,10 @@ impl Default for ListenerSettings {
 impl ListenerSettings {
     pub fn handshake_timeout(&self) -> Duration {
         Duration::from_secs(self.handshake_timeout_secs)
+    }
+
+    pub fn drain_timeout(&self) -> Duration {
+        Duration::from_secs(self.drain_timeout_secs)
     }
 
     pub fn shutdown_timeout(&self) -> Duration {

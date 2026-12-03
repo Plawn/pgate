@@ -5,13 +5,16 @@
 //! is committed; a timer reads everything again every few seconds, so a lost
 //! notification or a dropped connection delays a revocation, never loses it.
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use r2e::rt::CancelToken;
+use r2e::rt::{self, CancelToken};
 
 use crate::locks::Locks;
+use crate::pg::cancel::{self, CancelRegistry};
+use crate::pg::protocol::CancelKey;
 use crate::sessions::{CloseReason, Sessions};
-use crate::store::{KILL_CHANNEL, LOCKS_CHANNEL};
+use crate::store::{CANCEL_CHANNEL, KILL_CHANNEL, LOCKS_CHANNEL};
 
 /// Pause before listening again after the store connection failed.
 const RECONNECT_DELAY: Duration = Duration::from_secs(1);
@@ -38,8 +41,29 @@ pub async fn sync(locks: &Locks, sessions: &Sessions) -> bool {
     synced
 }
 
+/// A cancel request that reached another instance: passed on when the
+/// session is one of ours, nothing otherwise.
+fn cancel_announced(cancels: &CancelRegistry, payload: &str) {
+    let Some(key) = CancelKey::from_payload(payload) else {
+        tracing::warn!("unreadable cancel request from the state store");
+        return;
+    };
+    if let Some((target, backend)) = cancels.resolve(&key) {
+        // Not awaited: a slow target must not hold up the revocations.
+        drop(rt::spawn(async move {
+            cancel::pass_on(&target, &backend, "another instance").await;
+        }));
+    }
+}
+
 /// Runs until `shutdown`. Without a store there is nothing to follow.
-pub async fn run(locks: Locks, sessions: Sessions, interval: Duration, shutdown: CancelToken) {
+pub async fn run(
+    locks: Locks,
+    sessions: Sessions,
+    cancels: Arc<CancelRegistry>,
+    interval: Duration,
+    shutdown: CancelToken,
+) {
     let store = locks.store().clone();
     if !store.is_shared() {
         return;
@@ -98,6 +122,7 @@ pub async fn run(locks: Locks, sessions: Sessions, interval: Duration, shutdown:
                         KILL_CHANNEL => {
                             sessions.close(notification.payload(), CloseReason::Killed);
                         }
+                        CANCEL_CHANNEL => cancel_announced(&cancels, notification.payload()),
                         _ => {}
                     },
                     // The connection was lost and is back: catch up.

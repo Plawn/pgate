@@ -219,12 +219,28 @@ session. Un `CancelRequest` — en clair ou dans TLS, sans certificat, comme le
 fait libpq — portant cette clé est rejoué vers la cible avec la vraie ; toute
 autre clé est ignorée en silence.
 
+Avec plusieurs instances derrière un répartiteur, le `CancelRequest` ouvre une
+connexion à part, qui n'arrive pas forcément sur l'instance de la session.
+Celle qui ne connaît pas la clé l'annonce sur la base d'état (`NOTIFY
+pgate_cancel`) ; l'instance qui tient la session la reconnaît et rejoue
+l'annulation. Sans base d'état il n'y a qu'une instance, et rien à annoncer.
+Au plus 16 annonces sont en cours à la fois : ces connexions ne sont pas
+authentifiées, le surplus est abandonné plutôt que reporté sur la base d'état.
+
 ### Fin de session
 
 Quand un côté ferme, l'autre est fermé aussitôt et la clé d'annulation est
 oubliée : il n'y a pas d'état à demi ouvert, une session dont la cible est
-partie ne garde pas sa place même si le client ne dit rien. À l'arrêt de `pgated`, les sessions ouvertes sont fermées des deux
-côtés sans attendre la fin des requêtes en cours.
+partie ne garde pas sa place même si le client ne dit rien.
+
+À l'arrêt de `pgated` (`SIGTERM`), le port n'accepte plus de connexion et les
+poignées de main en cours sont abandonnées ; les sessions ouvertes continuent
+pendant `drain_timeout_secs`, et restent révocables et annulables pendant ce
+temps. Celles qui sont encore là à l'échéance reçoivent
+`FATAL 57P01 this pgate instance is shutting down` (un client qui se
+reconnecte arrive sur une autre instance) puis sont fermées des deux côtés ;
+`shutdown_timeout_secs` borne cette fermeture. Le processus se termine dès que
+la dernière session est partie, sans attendre l'échéance.
 
 Une session est aussi fermée, avec une erreur `57P01`, quand son identité est
 verrouillée, quand un administrateur la ferme, ou quand son certificat expire :
@@ -270,7 +286,9 @@ octets dans chaque sens ; durée).
 | `public_host`, `public_port` | hôte de l'API, port de `listen` | Adresse à laquelle les clients atteignent le port, si ce n'est pas celle-là (autre nom DNS, répartiteur TCP ; `PGATE_PG_PUBLIC_HOST`). |
 | `max_sessions` | 512 | Sessions authentifiées simultanées ; au-delà, erreur `53300`. |
 | `handshake_timeout_secs` | 10 | Budget du accept jusqu'à la fin de l'authentification ; dépassé, la connexion est fermée. |
-| `shutdown_timeout_secs` | 5 | Délai laissé aux sessions ouvertes à l'arrêt. |
+| `proxy_protocol` | `false` | `true` derrière un répartiteur TCP qui envoie le PROXY protocol (v1 ou v2) : l'adresse du client dans l'audit est celle de l'en-tête, pas celle du répartiteur (`PGATE_PG_PROXY_PROTOCOL`). L'en-tête devient **obligatoire** et il est cru tel quel : le port ne doit alors être joignable que par le répartiteur. Voir [`deployment.md`](deployment.md). |
+| `drain_timeout_secs` | 30 | À l'arrêt, temps laissé aux sessions ouvertes pour finir avant d'être fermées (`PGATE_PG_DRAIN_TIMEOUT_SECS`). `0` : fermées aussitôt. |
+| `shutdown_timeout_secs` | 5 | Après ce délai, temps laissé aux sessions pour se fermer avant d'être abandonnées. |
 
 Le certificat serveur vient de n'importe quelle PKI (ACME, CA d'entreprise) et
 n'a aucun lien avec la CA des certificats utilisateurs. En développement,
@@ -305,9 +323,6 @@ demande d'annulation locale est rejouée sur une connexion TLS à part.
 
 ## Limites connues
 
-- Les clés d'annulation vivent dans la mémoire d'une instance : avec plusieurs
-  `pgated` derrière un répartiteur, un `CancelRequest` qui arrive sur une autre
-  instance est ignoré et la requête continue.
 - Seul le fichier de politique se recharge à chaud ; ajouter une base au
   catalogue demande un redémarrage.
 - Un changement de politique ou de groupes ne coupe pas les sessions déjà

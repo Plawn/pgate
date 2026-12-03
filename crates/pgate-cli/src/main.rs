@@ -2,6 +2,7 @@
 
 mod admin;
 mod callback;
+mod cli;
 mod commands;
 mod db;
 mod error;
@@ -11,158 +12,12 @@ mod session;
 mod store;
 mod tunnel;
 
-use std::net::IpAddr;
-use std::num::NonZeroU64;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::{Parser, Subcommand};
+use clap::Parser;
 
-#[derive(Parser)]
-#[command(
-    name = "pgate",
-    version,
-    about = "PostgreSQL access through your SSO identity"
-)]
-struct Cli {
-    /// Profile to use (one per server). Defaults to the last login.
-    #[arg(long, global = true, env = "PGATE_PROFILE")]
-    profile: Option<String>,
-    #[command(subcommand)]
-    command: Command,
-}
-
-#[derive(Subcommand)]
-enum Command {
-    /// Log in through Keycloak and obtain a short-lived client certificate.
-    Login {
-        /// URL of the pgate server. Optional once a profile knows it.
-        #[arg(long, env = "PGATE_SERVER")]
-        server: Option<String>,
-        /// Log in from another device: prints a URL and a code (no local browser needed).
-        #[arg(long)]
-        device: bool,
-        /// Print the login URL instead of opening the browser.
-        #[arg(long, conflicts_with = "device")]
-        no_browser: bool,
-        /// Go through the identity provider even if the session is still valid.
-        #[arg(long)]
-        force: bool,
-        /// Seconds to wait for the browser to come back.
-        #[arg(long, default_value_t = 300, value_parser = clap::value_parser!(u64).range(1..))]
-        timeout: u64,
-    },
-    /// Show the current identity and certificate validity.
-    Status,
-    /// Revoke the session and remove the local key, certificate and token.
-    Logout,
-    /// Database access.
-    #[command(subcommand)]
-    Db(DbCommand),
-    /// Revocation: locks and open sessions (needs the administrator role).
-    #[command(subcommand)]
-    Admin(AdminCommand),
-}
-
-#[derive(Subcommand)]
-enum AdminCommand {
-    /// Lock a user: no certificate, no new session, open sessions closed.
-    Lock {
-        /// User name, as pgate last saw it (or a Keycloak id with --sub).
-        user: String,
-        /// Why; shown to the user and kept in the audit trail.
-        #[arg(long)]
-        reason: String,
-        /// Lift the lock by itself after this long (30m, 8h, 7d…).
-        #[arg(long, value_parser = admin::parse_lock_ttl)]
-        ttl: Option<NonZeroU64>,
-        /// USER is a Keycloak id (`sub`), for somebody pgate has never seen.
-        #[arg(long)]
-        sub: bool,
-    },
-    /// Remove a lock, named by user name or Keycloak id.
-    Unlock { user: String },
-    /// List the locks in force.
-    Locks,
-    /// List the open sessions, or close one.
-    Sessions {
-        #[command(subcommand)]
-        action: Option<SessionsCommand>,
-    },
-    /// Read the audit trail: certificates, sessions, refusals, locks.
-    Audit {
-        /// Events of this user name.
-        #[arg(long)]
-        user: Option<String>,
-        /// Events of this Keycloak id.
-        #[arg(long)]
-        sub: Option<String>,
-        /// Events of this kind (pg_session_start, cert_issued, pg_query…).
-        #[arg(long)]
-        event: Option<String>,
-        /// Events about this database.
-        #[arg(long)]
-        database: Option<String>,
-        /// Events of one session, by the id `pgate admin sessions` shows.
-        #[arg(long)]
-        session: Option<String>,
-        /// How far back to look (30m, 8h, 7d…).
-        #[arg(long, value_parser = admin::parse_ttl)]
-        since: Option<u64>,
-        /// How many events at most, newest first (100 by default, 1000 at most).
-        #[arg(long)]
-        limit: Option<u32>,
-        /// One JSON object per line, oldest first, instead of a table.
-        #[arg(long)]
-        json: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum SessionsCommand {
-    /// Close one session, by the id `pgate admin sessions` shows.
-    Kill { id: String },
-}
-
-#[derive(Subcommand)]
-enum DbCommand {
-    /// List the databases and roles you may use.
-    Ls,
-    /// Open psql on a database.
-    Connect {
-        database: String,
-        /// PostgreSQL role to use. Needed only when several are open to you.
-        #[arg(long)]
-        role: Option<String>,
-        /// Passed to psql as they are, after `--`.
-        #[arg(last = true)]
-        psql_args: Vec<String>,
-    },
-    /// Print the PG* environment of a connection, for `eval "$(pgate db env <database>)"`.
-    Env {
-        database: String,
-        /// PostgreSQL role to use. Needed only when several are open to you.
-        #[arg(long)]
-        role: Option<String>,
-    },
-    /// Open a local tunnel for other clients (DBeaver, DataGrip, apps).
-    Proxy {
-        database: String,
-        /// PostgreSQL role to use. Needed only when several are open to you.
-        #[arg(long)]
-        role: Option<String>,
-        /// Local port; 0 picks a free one.
-        #[arg(long, default_value_t = 5433)]
-        port: u16,
-        /// Local address to listen on.
-        #[arg(long, default_value = "127.0.0.1")]
-        bind: IpAddr,
-        /// Accept a --bind address other machines can reach. The tunnel asks
-        /// for no password: whoever reaches it uses the database as you.
-        #[arg(long)]
-        allow_remote: bool,
-    },
-}
+use self::cli::{AdminCommand, Cli, Command, DbCommand, SessionsCommand};
 
 fn main() -> ExitCode {
     let cli = Cli::parse();

@@ -151,6 +151,8 @@ pub struct ClientSession {
     /// Serial of the certificate, the key for revocation and audit.
     pub cert_serial: String,
     pub cert_not_after: SystemTime,
+    /// When the certificate was issued: what a withdrawal is compared to.
+    pub cert_issued_at: SystemTime,
     /// The PostgreSQL role and database asked for, and the other parameters.
     pub startup: Startup,
     pub peer: SocketAddr,

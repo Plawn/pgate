@@ -35,6 +35,17 @@ pub(super) fn lock_refusal(locks: &Locks, identity: &Identity) -> Option<(&'stat
     }
 }
 
+/// What a client is told when the groups that allowed a session are gone.
+pub(super) fn membership_refusal(groups: &[String]) -> ErrorResponse {
+    auth_refusal("your access to this database was withdrawn")
+        .detail(membership_detail(groups))
+        .hint(LOGIN_HINT)
+}
+
+pub(super) fn membership_detail(groups: &[String]) -> String {
+    format!("You are no longer a member of: {}.", groups.join(", "))
+}
+
 /// What a client is told when its session is closed under it.
 pub(super) fn termination(message: impl Into<String>) -> ErrorResponse {
     ErrorResponse::fatal(sqlstate::ADMIN_SHUTDOWN, message)

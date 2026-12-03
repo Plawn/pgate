@@ -5,7 +5,7 @@ manière de Teleport. L'utilisateur se connecte avec `pgate login`, reçoit un
 certificat valable quelques heures, puis atteint ses bases à travers `pgated`,
 qui applique une politique *groupes Keycloak → (base, rôle PostgreSQL)*.
 
-> État : socle et realm Keycloak de dev (voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (voir [`docs/cli.md`](docs/cli.md)). Port PostgreSQL en mTLS avec identité tirée du certificat puis relais vers la base cible sous le rôle accordé (voir [`docs/proxy.md`](docs/proxy.md)). Politique *groupes → (base, rôle)* rechargeable sur SIGHUP, `GET /api/v1/databases` et `pgate db ls`. `pgate db connect` (psql), `pgate db env` (variables `PG*`) et `pgate db proxy` (tunnel local pour DBeaver, DataGrip, applications). Révocation : verrou d'identité, coupure des sessions ouvertes sur toutes les instances, `pgate admin lock / unlock / locks / sessions` (voir [`docs/revocation.md`](docs/revocation.md)).
+> État : socle et realm Keycloak de dev (voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (voir [`docs/cli.md`](docs/cli.md)). Port PostgreSQL en mTLS avec identité tirée du certificat puis relais vers la base cible sous le rôle accordé (voir [`docs/proxy.md`](docs/proxy.md)). Politique *groupes → (base, rôle)* rechargeable sur SIGHUP, `GET /api/v1/databases` et `pgate db ls`. `pgate db connect` (psql), `pgate db env` (variables `PG*`) et `pgate db proxy` (tunnel local pour DBeaver, DataGrip, applications). Révocation : verrou d'identité, coupure des sessions ouvertes sur toutes les instances, `pgate admin lock / unlock / locks / sessions` (voir [`docs/revocation.md`](docs/revocation.md)). Suivi de Keycloak : compte désactivé verrouillé, groupe quitté retiré, sans attendre l'expiration du certificat (voir [`docs/keycloak-sync.md`](docs/keycloak-sync.md)).
 
 ## Organisation
 
@@ -69,6 +69,7 @@ valeurs sensibles ou propres à un environnement se surchargent par variable :
 | `PGATE_DEMO_RO_PASSWORD`, `PGATE_DEMO_RW_PASSWORD` | `demo_ro`, `demo_rw` | mots de passe des rôles partagés |
 | `PGATE_CA_CERT`, `PGATE_CA_KEY` | `../../dev/certs/user-ca.{crt,key}` | CA des certificats utilisateurs |
 | `PGATE_AUTH_ISSUER`, `PGATE_AUTH_JWKS_URL` | realm `pgate` local | realm Keycloak et son JWKS ([`docs/api.md`](docs/api.md)) |
+| `PGATE_KEYCLOAK_SYNC_SECRET`, `PGATE_KEYCLOAK_ADMIN_URL` | secret du realm local, dérivée de l'issuer | client `pgate-sync` qui suit Keycloak ; secret vide = pas de suivi ([`docs/keycloak-sync.md`](docs/keycloak-sync.md)) |
 | `PGATE_LOG_FORMAT` | `pretty` | `json` en production |
 
 ## Développement
@@ -80,8 +81,8 @@ cargo test --workspace
 ```
 
 `cargo test` n'a pas besoin de la stack Docker ; seuls
-`cargo test -p pgate-proxy --test keycloak --test postgres -- --ignored`
-s'appuient dessus (le second demande aussi `psql`). La CI
+`cargo test -p pgate-proxy -- --ignored` (tests `keycloak`, `keycloak_sync`,
+`postgres`, `store`) s'appuie dessus, et demande aussi `psql`. La CI
 (`.github/workflows/ci.yml`, sous Linux et macOS) rejoue ces trois commandes
 et construit les deux binaires en release. Ce qui est connu et remis à plus
 tard est dans [`TECH_DEBT.md`](TECH_DEBT.md).

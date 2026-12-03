@@ -172,6 +172,17 @@ impl Policy {
         })
     }
 
+    /// Every group of `identity` that grants `role` on `database`: what a
+    /// session opened as that role stands on.
+    pub fn granting_groups(&self, identity: &Identity, database: &str, role: &str) -> Vec<String> {
+        self.rules()
+            .iter()
+            .filter(|rule| rule.database == database && identity.in_group(&rule.group))
+            .filter(|rule| rule.roles.iter().any(|granted| granted == role))
+            .map(|rule| rule.group.clone())
+            .collect()
+    }
+
     /// Everything `identity` may reach, sorted by database name.
     pub fn accesses(&self, identity: &Identity) -> Vec<Access> {
         let rules = self.rules();

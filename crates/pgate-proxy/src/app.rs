@@ -11,7 +11,9 @@ pub mod ca;
 pub mod config;
 pub mod controllers;
 pub mod env;
+pub mod keycloak_sync;
 pub mod locks;
+pub mod memberships;
 pub mod pg;
 pub mod policy;
 pub mod rate_limit;
@@ -66,6 +68,7 @@ impl App for PgatedApp {
             // run on their own pool, owned by `PgListener`.
             .plugin(Executor)
             .plugin(PgListener)
+            .plugin(keycloak_sync::KeycloakSyncPlugin)
             .try_build_state()
             .await?
             .register_controller::<InfoController>()

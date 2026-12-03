@@ -4,11 +4,15 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
+use pgate_common::Identity;
 use r2e::rt::io::AsyncWriteExt;
 use r2e::rt::{self, CancelToken, TcpStream};
 use tokio_rustls::server::TlsStream;
 
-use super::refusal::{LOGIN_HINT, audit_refusal, lock_refusal, refuse, termination};
+use super::refusal::{
+    LOGIN_HINT, audit_refusal, lock_refusal, membership_detail, membership_refusal, refuse,
+    termination,
+};
 use super::relay::relay;
 use super::{ClientSession, SessionContext};
 use crate::locks::unix_now;
@@ -50,6 +54,7 @@ impl End {
             Self::Shutdown => "shutdown",
             Self::Closed(CloseReason::Locked { .. }) => "revoked",
             Self::Closed(CloseReason::Killed) => "killed",
+            Self::Closed(CloseReason::MembershipChanged { .. }) => "membership_changed",
             Self::Expired => "certificate_expired",
         }
     }
@@ -74,6 +79,11 @@ impl End {
             Self::Closed(CloseReason::Killed) => {
                 Some(termination("this session was closed by an administrator"))
             }
+            Self::Closed(CloseReason::MembershipChanged { groups }) => Some(
+                termination("your access to this database was withdrawn")
+                    .detail(membership_detail(groups))
+                    .hint(LOGIN_HINT),
+            ),
             Self::Expired => {
                 Some(termination("your pgate certificate has expired").hint(LOGIN_HINT))
             }
@@ -87,7 +97,14 @@ pub(super) async fn serve(
     session: &ClientSession,
     shutdown: CancelToken,
 ) {
-    let access = match authorize(ctx, session) {
+    // The certificate says what was true when it was issued; the groups
+    // withdrawn since are not in the identity the policy sees.
+    let memberships = ctx.locks.memberships();
+    let cert_issued_at = unix_secs(session.cert_issued_at);
+    let cert_expires_at = unix_secs(session.cert_not_after);
+    let (current, lost) = memberships.current(&session.identity, cert_issued_at);
+    memberships.record(&current, cert_expires_at).await;
+    let access = match authorize(ctx, session, &current, &lost) {
         Ok(access) => access,
         Err(refusal) => return refuse(&mut client, &refusal).await,
     };
@@ -116,6 +133,7 @@ pub(super) async fn serve(
     let identity = &session.identity;
     let database = &session.startup.database;
     let (role, group) = (&grant.role, &grant.group);
+    let granted_by = ctx.policy.granting_groups(&current, database, role);
 
     // Registered before the last look at the locks: a lock written from now
     // on finds the session, one written before is seen below.
@@ -128,17 +146,27 @@ pub(super) async fn serve(
             role: role.clone(),
             client_addr: session.peer.to_string(),
             started_at: unix_now(),
-            expires_at: session
-                .cert_not_after
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .map(|at| at.as_secs())
-                .unwrap_or_default(),
+            expires_at: cert_expires_at,
+            granted_by: granted_by.clone(),
+            cert_issued_at,
         })
         .await;
     if let Some((reason, refusal)) = lock_refusal(&ctx.locks, identity) {
         audit_refusal(session.peer, reason, Some(identity), Some(&session.startup));
         open.finish().await;
         refuse(&mut client, &refusal).await;
+        return;
+    }
+    // Same for a withdrawal written since the policy answered.
+    if let Some(groups) = memberships.revokes(&identity.sub, cert_issued_at, &granted_by) {
+        audit_refusal(
+            session.peer,
+            "membership_changed",
+            Some(identity),
+            Some(&session.startup),
+        );
+        open.finish().await;
+        refuse(&mut client, &membership_refusal(&groups)).await;
         return;
     }
 
@@ -223,12 +251,16 @@ pub(super) async fn serve(
 /// One answer for "no such database", "no such role" and "not for you": the
 /// port does not say what exists to somebody who may not use it. The roles
 /// named in a refusal are the ones this identity may use.
+///
+/// `identity` is the one of the certificate without the groups in `lost`,
+/// which Keycloak no longer gives it.
 fn authorize<'a>(
     ctx: &'a SessionContext,
     session: &ClientSession,
+    identity: &Identity,
+    lost: &[String],
 ) -> Result<Access<'a>, ErrorResponse> {
     let (database, requested) = (&session.startup.database, &session.startup.user);
-    let identity = &session.identity;
 
     let usable_roles = match ctx.policy.authorize(identity, database, requested) {
         Decision::Allow(grant) => {
@@ -255,9 +287,13 @@ fn authorize<'a>(
         username = %identity.username,
         %database,
         role = %requested,
+        withdrawn = %lost.join(","),
         "pg access denied"
     );
-    let hint = if usable_roles.is_empty() {
+    let hint = if !lost.is_empty() {
+        // Maybe why; a fresh certificate tells for sure.
+        format!("{} {LOGIN_HINT}", membership_detail(lost))
+    } else if usable_roles.is_empty() {
         "`pgate db ls` lists the databases and roles you may use.".to_owned()
     } else {
         format!(
@@ -273,6 +309,12 @@ fn authorize<'a>(
         ),
     )
     .hint(hint))
+}
+
+fn unix_secs(at: SystemTime) -> u64 {
+    at.duration_since(SystemTime::UNIX_EPOCH)
+        .map(|at| at.as_secs())
+        .unwrap_or_default()
 }
 
 /// Opens the session on the target, within its connect timeout. `Err` is the

@@ -17,7 +17,7 @@ use crate::{CaError, serial_to_string};
 
 /// Certificates are valid slightly before their issuance time, so that a
 /// client whose clock runs a little behind can use them right away.
-const CLOCK_SKEW: Duration = Duration::from_secs(60);
+pub(crate) const CLOCK_SKEW: Duration = Duration::from_secs(60);
 
 /// A freshly generated CA, as PEM. The key must be stored with care: whoever
 /// holds it can mint an identity for anyone.

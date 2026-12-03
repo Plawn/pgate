@@ -7,6 +7,7 @@ use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, TrustAnchor, UnixTime};
 use webpki::{EndEntityCert, KeyUsage};
 
+use crate::authority::CLOCK_SKEW;
 use crate::extension::{self, identity_oid_string};
 use crate::{CaError, serial_to_string};
 
@@ -19,6 +20,10 @@ pub struct VerifiedCertificate {
     pub serial: String,
     /// End of validity.
     pub not_after: SystemTime,
+    /// When it was signed: the start of validity, without the minute a
+    /// certificate is backdated by. What tells a certificate that predates a
+    /// change (a group withdrawn, say) from one issued after it.
+    pub issued_at: SystemTime,
 }
 
 /// The user CAs whose certificates are accepted.
@@ -139,9 +144,12 @@ pub fn read_certificate(cert_der: &[u8]) -> Result<VerifiedCertificate, CaError>
 
     let not_after = u64::try_from(x509.validity().not_after.timestamp())
         .map_err(|_| invalid("expiry before 1970"))?;
+    let not_before = u64::try_from(x509.validity().not_before.timestamp())
+        .map_err(|_| invalid("start of validity before 1970"))?;
     Ok(VerifiedCertificate {
         identity,
         serial: serial_to_string(x509.raw_serial()),
         not_after: UNIX_EPOCH + Duration::from_secs(not_after),
+        issued_at: UNIX_EPOCH + Duration::from_secs(not_before) + CLOCK_SKEW,
     })
 }

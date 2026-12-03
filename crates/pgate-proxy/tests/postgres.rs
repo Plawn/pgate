@@ -20,7 +20,7 @@ use pgate_common::Identity;
 use pgate_proxy::config::{
     DatabaseSettings, ListenerSettings, PolicyRule, RoleSettings, UpstreamTls,
 };
-use pgate_proxy::locks::{LockState, Locks};
+use pgate_proxy::locks::{LockState, Locks, unix_now};
 use pgate_proxy::pg::upstream::{Target, Targets};
 use pgate_proxy::policy::Policy;
 use pgate_proxy::sessions::Sessions;
@@ -357,6 +357,59 @@ async fn a_lock_drops_the_open_session_and_refuses_the_next() {
 
     setup.server.locks.remove("sub-bob");
     assert_eq!(setup.run("demo_ro", "select 1").await.trim(), "1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the docker-compose stack and psql"]
+async fn leaving_the_group_drops_the_open_session_and_refuses_the_next() {
+    let setup = Setup::new("withdrawn", DEV_PASSWORDS).await;
+    let mut command = setup.psql("demo_ro");
+    command.args(["-c", "select pg_sleep(60)"]);
+    let started = Instant::now();
+    let running = tokio::task::spawn_blocking(move || command.output().unwrap());
+    for _ in 0..500 {
+        if setup.server.context.relayed_sessions() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(setup.server.sessions.local().len(), 1);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    // What the Keycloak synchronization does when bob leaves the group.
+    let memberships = setup.server.locks.memberships();
+    memberships
+        .withdraw("sub-bob", vec!["db-app-write".into()], unix_now() + 3600)
+        .await
+        .unwrap();
+    pgate_proxy::revocation::sync(&setup.server.locks, &setup.server.sessions).await;
+
+    let output = running.await.unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("your access to this database was withdrawn"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("You are no longer a member of: db-app-write."),
+        "{stderr}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "the session outlived the group"
+    );
+
+    // The certificate still names the group, and is no longer believed.
+    let refused = setup.output("demo_ro", "select 1").await;
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success());
+    assert!(stderr.contains("bob is not allowed to connect"), "{stderr}");
+    assert!(
+        stderr.contains("You are no longer a member of: db-app-write."),
+        "{stderr}"
+    );
+    assert_eq!(setup.server.locks.check("sub-bob"), LockState::Free);
 }
 
 #[tokio::test(flavor = "multi_thread")]

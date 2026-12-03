@@ -6,10 +6,11 @@
 
 use std::time::Duration;
 
+use pgate_common::Identity;
 use pgate_common::api::LockInfo;
 use pgate_proxy::locks::{LockState, Locks, unix_now};
 use pgate_proxy::sessions::{CloseReason, NewSession, Sessions};
-use pgate_proxy::store::Store;
+use pgate_proxy::store::{Holder, Store};
 use r2e::rt::CancelToken;
 
 const URL: &str = "postgres://pgate:pgate@localhost:5442/pgate";
@@ -75,6 +76,7 @@ fn session(sub: &str) -> NewSession {
         client_addr: "127.0.0.1:50000".into(),
         started_at: unix_now(),
         expires_at: unix_now() + 3600,
+        ..NewSession::default()
     }
 }
 
@@ -188,4 +190,72 @@ async fn a_copy_too_old_to_trust_answers_unknown() {
     strict.resync().await.unwrap();
     tokio::time::sleep(Duration::from_millis(120)).await;
     assert_eq!(strict.check("anybody"), LockState::Unknown);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the docker-compose stack"]
+async fn a_withdrawn_group_ends_the_sessions_of_the_other_instances() {
+    let (a, b) = (instance().await, instance().await);
+    let sub = unique("withdrawn");
+    let now = unix_now();
+    let identity = Identity::new(sub.as_str(), "dana", ["read", "write"]);
+    // The certificate was issued by one instance and is presented to another.
+    a.locks.memberships().record(&identity, now + 3600).await;
+    let more = Identity::new(sub.as_str(), "dana", ["read", "ops"]);
+    b.locks.memberships().record(&more, now + 1800).await;
+    let held = |holders: Vec<Holder>| holders.into_iter().find(|holder| holder.sub == sub);
+    let holder = held(a.locks.memberships().holders().await.unwrap()).unwrap();
+    // The store keeps them sorted.
+    assert_eq!(holder.groups, ["ops", "read", "write"]);
+    assert_eq!(holder.expires_at, now + 3600);
+
+    let on = |groups: &[&str]| NewSession {
+        granted_by: groups.iter().map(|group| (*group).to_owned()).collect(),
+        cert_issued_at: now - 60,
+        ..session(&sub)
+    };
+    let mut writing = b.sessions.open(on(&["write"])).await;
+    let reading = b.sessions.open(on(&["read", "write"])).await;
+
+    a.locks
+        .memberships()
+        .withdraw(&sub, vec!["write".into()], now + 3600)
+        .await
+        .unwrap();
+    let reason = within("the session on the other instance", writing.closed()).await;
+    assert_eq!(
+        reason,
+        CloseReason::MembershipChanged {
+            groups: vec!["write".into()]
+        }
+    );
+    let memberships = b.locks.memberships();
+    assert_eq!(memberships.withdrawn(&sub, now - 60), ["write"]);
+    // A certificate issued from now on is believed again.
+    assert!(memberships.withdrawn(&sub, unix_now() + 5).is_empty());
+    // Asked once: the holder is no longer expected to have the group.
+    let holder = held(memberships.holders().await.unwrap()).unwrap();
+    assert_eq!(holder.groups, ["ops", "read"]);
+
+    // A process that starts now knows.
+    let restarted = instance().await;
+    let known = restarted.locks.memberships().withdrawn(&sub, now - 60);
+    assert_eq!(known, ["write"]);
+    reading.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the docker-compose stack"]
+async fn one_instance_at_a_time_holds_a_lease() {
+    let a = instance().await;
+    let name = unique("lease");
+    let short = Duration::from_secs(1);
+    assert!(a.store.hold_lease(&name, "one", short).await.unwrap());
+    // Its holder keeps it; nobody else takes it meanwhile.
+    assert!(a.store.hold_lease(&name, "one", short).await.unwrap());
+    assert!(!a.store.hold_lease(&name, "two", short).await.unwrap());
+    // Until it stops asking.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(a.store.hold_lease(&name, "two", short).await.unwrap());
+    assert!(!a.store.hold_lease(&name, "one", short).await.unwrap());
 }

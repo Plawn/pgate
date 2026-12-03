@@ -15,6 +15,7 @@ automatiquement par `docker compose up` (Keycloak 26.4).
 | Realm | `pgate` en dev ; en prod, le realm de l'entreprise | |
 | Client | `pgate-cli` | client **public** natif : c'est lui qui connecte l'utilisateur |
 | Client | `pgate-api` | **resource server** (bearer-only) : audience des tokens, porte les rôles |
+| Client | `pgate-sync` | client **confidentiel** de `pgated` : son compte de service lit les utilisateurs et leurs groupes ([`keycloak-sync.md`](keycloak-sync.md)) |
 | Rôle client | `pgate-api` / `pgate-admin` | commandes d'administration |
 | Groupes | `db-app-read`, `db-app-write`, … | entrées de la politique *groupe → (base, rôle PG)* |
 
@@ -99,7 +100,9 @@ Le refresh token d'un client public vit aussi longtemps que la session SSO :
 contrôle (`db ls`, renouvellement) pendant toute la validité du certificat sans
 redemander de mot de passe. Fermer la session côté Keycloak (logout, désactivation
 du compte) invalide le refresh token ; l'access token en cours reste valable au
-plus 5 minutes, et le certificat jusqu'au verrouillage de l'identité côté pgate ([`revocation.md`](revocation.md)).
+plus 5 minutes, et le certificat jusqu'au verrouillage de l'identité côté
+pgate — automatique quand le compte est désactivé
+([`keycloak-sync.md`](keycloak-sync.md)), ou manuel ([`revocation.md`](revocation.md)).
 
 Si le realm de production impose des sessions SSO plus courtes que 8 h, deux
 options : réduire `pgate.ca.cert_ttl_secs` en dessous, ou surcharger les durées
@@ -118,7 +121,8 @@ Base : `https://<keycloak>/realms/<realm>`.
 | CLI | `/protocol/openid-connect/auth/device` | device flow |
 | CLI | `/protocol/openid-connect/token` | échange du code, refresh |
 | CLI | `/protocol/openid-connect/logout` | `pgate logout` |
-| `pgated` (plus tard) | `/admin/realms/<realm>/…` | synchronisation de révocation ; demandera un client confidentiel avec service account (`view-users`, `view-events`), absent de ce realm |
+| `pgated` | `/protocol/openid-connect/token` | token du client `pgate-sync` (client credentials) |
+| `pgated` | `/admin/realms/<realm>/users/{id}`, `…/users/{id}/groups`, `…/users/count` | suivi des comptes désactivés et des sorties de groupe ; rôle `view-users` de `realm-management` ([`keycloak-sync.md`](keycloak-sync.md)) |
 
 L'`iss` du token est l'URL **publique** de Keycloak telle que le navigateur la
 voit : `pgated` doit être configuré avec cette même URL comme issuer, même s'il
@@ -175,7 +179,10 @@ importer le fichier de dev : il crée un realm et des comptes de test.
    administrateurs, de préférence via un groupe (*Groups → Role mapping*).
 7. **Durées** : *Realm settings → Tokens / Sessions* selon le tableau ci-dessus,
    ou au niveau du client si le realm est partagé.
-8. **Vérifier** un token réel (*Clients → pgate-cli → Client scopes → Evaluate*,
+8. **Client `pgate-sync`** — voir
+   [`keycloak-sync.md`](keycloak-sync.md#configuration) : client confidentiel,
+   *Service accounts roles* seul, rôle `realm-management view-users`.
+9. **Vérifier** un token réel (*Clients → pgate-cli → Client scopes → Evaluate*,
    choisir un utilisateur, *Generated access token*) : `aud` contient
    `pgate-api`, `groups` contient des noms courts, `resource_access.pgate-api.roles`
    n'apparaît que pour un administrateur, et aucun autre rôle n'est présent.

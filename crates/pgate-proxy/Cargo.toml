@@ -33,6 +33,8 @@ tokio = { version = "1", default-features = false, features = ["io-util", "net",
 # The state store. No query macros: nothing to check against a live database at build time.
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "migrate", "macros"] }
 getrandom = "0.3"
+# The Keycloak admin API. Already in the tree through r2e, same TLS stack.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "form"] }
 
 [dev-dependencies]
 rcgen = "0.14"

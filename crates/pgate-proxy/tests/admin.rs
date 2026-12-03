@@ -32,6 +32,7 @@ fn session_of(name: &str) -> NewSession {
         client_addr: "127.0.0.1:50000".into(),
         started_at: 1,
         expires_at: 2,
+        ..NewSession::default()
     }
 }
 

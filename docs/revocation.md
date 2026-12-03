@@ -5,6 +5,10 @@ Un certificat pgate vit quelques heures. Quand il faut couper un accès avant
 l'identité** : plus de certificat, plus de nouvelle connexion, et les sessions
 ouvertes sont fermées — sur toutes les instances, en quelques secondes.
 
+Le cas courant n'a pas besoin d'un administrateur : `pgated` suit Keycloak, et
+verrouille de lui-même un compte désactivé ou supprimé, ou retire un groupe
+quitté ; voir [`keycloak-sync.md`](keycloak-sync.md).
+
 ## Commandes
 
 Réservées au rôle `pgate-admin` (rôle du client `pgate-api`, voir
@@ -49,6 +53,7 @@ Session 75e5d16c77a9 closed (bob on demo as demo_ro).
 |---|---|
 | Session ouverte, identité verrouillée | `FATAL 57P01 your access was revoked by an administrator`, `DETAIL: Reason: …` |
 | Session fermée par `sessions kill` | `FATAL 57P01 this session was closed by an administrator` |
+| Session ouverte, sorti du groupe qui la permettait | `FATAL 57P01 your access to this database was withdrawn`, `DETAIL: You are no longer a member of: …` ([`keycloak-sync.md`](keycloak-sync.md)) |
 | Certificat arrivé à expiration en cours de session | `FATAL 57P01 your pgate certificate has expired`, avec l'indice `pgate login` |
 | Nouvelle connexion, identité verrouillée | `FATAL 28000 this identity is locked`, `DETAIL: Reason: …` |
 | `pgate login`, `pgate db ls` | `403 this identity is locked: <raison>` |
@@ -71,7 +76,8 @@ Une session ne survit jamais à son certificat : un minuteur aligné sur son
   identité est-elle verrouillée ? » ne coûte aucun aller-retour réseau.
 - La vérité est dans la **base d'état** PostgreSQL (`pgate.store.url`), dont
   le schéma est migré au démarrage (`crates/pgate-proxy/migrations/`) :
-  `pgate_locks`, `pgate_identities` (nom → `sub`), `pgate_sessions`.
+  `pgate_locks`, `pgate_identities` (nom → `sub`, certificats en cours),
+  `pgate_sessions`, `pgate_withdrawals` (groupes retirés) et `pgate_leases`.
 - Un verrou écrit par une instance est annoncé par `NOTIFY` ; les autres le
   reçoivent sur `LISTEN`, relisent les verrous et ferment les sessions
   concernées. En pratique : moins d'une seconde.
@@ -127,8 +133,9 @@ remplace le verrou (raison, auteur, échéance).
 
 Sur la cible de log `pgate::audit` : `identity_locked` (`sub`, `username`,
 `reason`, `author`, `expires_at`, `sessions_closed`), `identity_unlocked`,
-`session_killed`, et `pg_session_end` avec `reason` = `revoked`, `killed` ou
-`certificate_expired`.
+`session_killed`, et `pg_session_end` avec `reason` = `revoked`, `killed`,
+`membership_changed` ou `certificate_expired`. Les verrous posés par la
+synchronisation Keycloak ont `author = keycloak-sync`.
 
 ## Configuration (`pgate.store`)
 
@@ -144,7 +151,8 @@ Sur la cible de log `pgate::audit` : `identity_locked` (`sub`, `username`,
 - Pas de révocation d'un certificat précis (par numéro de série) : le verrou
   porte sur l'identité entière.
 - Le verrou n'agit pas sur Keycloak : désactiver le compte là-bas reste
-  nécessaire pour les autres applications.
+  nécessaire pour les autres applications. L'inverse est automatique
+  ([`keycloak-sync.md`](keycloak-sync.md)).
 - `sessions_closed` ne compte que l'instance qui a répondu ; les autres ferment
   les leurs dans la seconde.
 - Verrouiller par nom suppose que le nom n'a pas changé de propriétaire dans

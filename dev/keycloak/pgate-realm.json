@@ -70,6 +70,20 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "pgate-sync",
+      "name": "pgate Keycloak synchronization",
+      "description": "Confidential client pgated follows the realm with: its service account reads users and their groups, nothing else. Never logs anyone in.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "pgate-sync-dev-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false
     }
   ],
   "roles": {
@@ -85,9 +99,18 @@
   "clientScopeMappings": {
     "pgate-api": [
       { "client": "pgate-cli", "roles": ["pgate-admin"] }
+    ],
+    "realm-management": [
+      { "client": "pgate-sync", "roles": ["view-users"] }
     ]
   },
   "users": [
+    {
+      "username": "service-account-pgate-sync",
+      "enabled": true,
+      "serviceAccountClientId": "pgate-sync",
+      "clientRoles": { "realm-management": ["view-users"] }
+    },
     {
       "username": "alice",
       "enabled": true,

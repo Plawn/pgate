@@ -87,6 +87,8 @@ impl CertsController {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or_default();
+        // What the Keycloak synchronization watches from now on.
+        self.locks.memberships().record(identity, not_after).await;
         tracing::info!(
             target: "pgate::audit",
             event = "cert_issued",

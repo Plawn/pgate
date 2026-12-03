@@ -1,5 +1,6 @@
 //! The state store: a PostgreSQL database shared by every `pgated` instance
-//! (locks, known identities, open sessions), or nothing at all.
+//! (locks, known identities and what their certificates say, open sessions),
+//! or nothing at all.
 //!
 //! Without a store the state lives in the memory of the one instance: fine
 //! for development and tests, wrong for anything that restarts or scales.
@@ -13,7 +14,7 @@ use sqlx::postgres::{PgListener, PgPool, PgPoolOptions};
 
 use crate::config::PgateSettings;
 
-/// A lock was written or removed; the payload is its `sub`.
+/// A lock or a withdrawal was written or removed; the payload is its `sub`.
 pub const LOCKS_CHANNEL: &str = "pgate_locks";
 /// A session must be closed; the payload is its id.
 pub const KILL_CHANNEL: &str = "pgate_kill";
@@ -29,6 +30,27 @@ pub struct Store {
 }
 
 type LockRow = (String, Option<String>, String, String, i64, Option<i64>);
+
+/// An identity holding a certificate that has not expired, with every group
+/// those certificates may carry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holder {
+    pub sub: String,
+    pub username: String,
+    pub groups: Vec<String>,
+    pub expires_at: u64,
+}
+
+/// Groups an identity was taken out of. The certificates issued up to `at`
+/// may still name them, and are not believed on that point.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Withdrawal {
+    pub sub: String,
+    pub groups: Vec<String>,
+    pub at: u64,
+    /// End of the last certificate concerned: nothing to remember after.
+    pub expires_at: u64,
+}
 type SessionRow = (
     String,
     String,
@@ -166,10 +188,14 @@ impl Store {
         Ok(deleted > 0)
     }
 
-    /// Housekeeping: locks past their end, sessions of dead instances.
+    /// Housekeeping: locks and withdrawals past their end, sessions of dead
+    /// instances.
     pub async fn purge(&self) -> Result<(), StoreError> {
         let pool = self.pool()?;
         sqlx::query("DELETE FROM pgate_locks WHERE expires_at <= now()")
+            .execute(pool)
+            .await?;
+        sqlx::query("DELETE FROM pgate_withdrawals WHERE expires_at <= now()")
             .execute(pool)
             .await?;
         sqlx::query("DELETE FROM pgate_sessions WHERE seen_at < now() - make_interval(secs => $1)")
@@ -201,6 +227,128 @@ impl Store {
         .fetch_optional(self.pool()?)
         .await?;
         Ok(row.map(|(sub,)| sub))
+    }
+
+    /// Records a certificate issued to `holder`. The groups add up with the
+    /// ones of its certificates still valid: an older certificate goes on
+    /// naming a group the newest one has lost.
+    pub async fn certificate_issued(&self, holder: &Holder) -> Result<(), StoreError> {
+        sqlx::query(
+            "INSERT INTO pgate_identities AS known (sub, username, groups, cert_expires_at) \
+             VALUES ($1, $2, $3, to_timestamp($4)) \
+             ON CONFLICT (sub) DO UPDATE SET username = excluded.username, seen_at = now(), \
+                 groups = CASE WHEN known.cert_expires_at > now() \
+                     THEN ARRAY(SELECT DISTINCT unnest(known.groups || excluded.groups)) \
+                     ELSE excluded.groups END, \
+                 cert_expires_at = greatest(known.cert_expires_at, excluded.cert_expires_at)",
+        )
+        .bind(&holder.sub)
+        .bind(&holder.username)
+        .bind(&holder.groups)
+        .bind(stamp(holder.expires_at) as f64)
+        .execute(self.pool()?)
+        .await?;
+        Ok(())
+    }
+
+    /// The identities whose certificates have not all expired.
+    pub async fn holders(&self) -> Result<Vec<Holder>, StoreError> {
+        let rows: Vec<(String, String, Vec<String>, i64)> = sqlx::query_as(
+            "SELECT sub, username, groups, extract(epoch FROM cert_expires_at)::bigint \
+             FROM pgate_identities WHERE cert_expires_at > now() ORDER BY sub",
+        )
+        .fetch_all(self.pool()?)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(sub, username, groups, expires_at)| Holder {
+                sub,
+                username,
+                groups,
+                expires_at: secs(expires_at),
+            })
+            .collect())
+    }
+
+    /// The withdrawals in force.
+    pub async fn withdrawals(&self) -> Result<Vec<Withdrawal>, StoreError> {
+        let rows: Vec<(String, Vec<String>, i64, i64)> = sqlx::query_as(
+            "SELECT sub, groups, extract(epoch FROM withdrawn_at)::bigint, \
+                    extract(epoch FROM expires_at)::bigint \
+             FROM pgate_withdrawals WHERE expires_at > now()",
+        )
+        .fetch_all(self.pool()?)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(sub, groups, at, expires_at)| Withdrawal {
+                sub,
+                groups,
+                at: secs(at),
+                expires_at: secs(expires_at),
+            })
+            .collect())
+    }
+
+    /// Writes a withdrawal on top of the one the identity may already have,
+    /// forgets the groups in what its certificates are known to carry, and
+    /// tells the other instances.
+    pub async fn put_withdrawal(&self, withdrawal: &Withdrawal) -> Result<(), StoreError> {
+        let mut tx = self.pool()?.begin().await?;
+        sqlx::query(
+            "INSERT INTO pgate_withdrawals AS known (sub, groups, withdrawn_at, expires_at) \
+             VALUES ($1, $2, to_timestamp($3), to_timestamp($4)) \
+             ON CONFLICT (sub) DO UPDATE SET withdrawn_at = excluded.withdrawn_at, \
+                 groups = CASE WHEN known.expires_at > now() \
+                     THEN ARRAY(SELECT DISTINCT unnest(known.groups || excluded.groups)) \
+                     ELSE excluded.groups END, \
+                 expires_at = greatest(known.expires_at, excluded.expires_at)",
+        )
+        .bind(&withdrawal.sub)
+        .bind(&withdrawal.groups)
+        .bind(stamp(withdrawal.at) as f64)
+        .bind(stamp(withdrawal.expires_at) as f64)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE pgate_identities SET groups = \
+                 ARRAY(SELECT unnest(groups) EXCEPT SELECT unnest($2::text[])) WHERE sub = $1",
+        )
+        .bind(&withdrawal.sub)
+        .bind(&withdrawal.groups)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("SELECT pg_notify($1, $2)")
+            .bind(LOCKS_CHANNEL)
+            .bind(&withdrawal.sub)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await
+    }
+
+    /// Takes or keeps the lease `name` for `ttl`: of the instances that ask,
+    /// one at a time gets `true`. A holder that stops asking loses it once
+    /// the lease runs out.
+    pub async fn hold_lease(
+        &self,
+        name: &str,
+        holder: &str,
+        ttl: Duration,
+    ) -> Result<bool, StoreError> {
+        let held: Option<(String,)> = sqlx::query_as(
+            "INSERT INTO pgate_leases AS lease (name, holder, expires_at) \
+             VALUES ($1, $2, now() + make_interval(secs => $3)) \
+             ON CONFLICT (name) DO UPDATE \
+                 SET holder = excluded.holder, expires_at = excluded.expires_at \
+                 WHERE lease.holder = excluded.holder OR lease.expires_at <= now() \
+             RETURNING holder",
+        )
+        .bind(name)
+        .bind(holder)
+        .bind(ttl.as_secs_f64())
+        .fetch_optional(self.pool()?)
+        .await?;
+        Ok(held.is_some())
     }
 
     pub async fn session_opened(&self, session: &SessionInfo) -> Result<(), StoreError> {

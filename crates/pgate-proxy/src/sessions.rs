@@ -12,6 +12,7 @@ use r2e::prelude::*;
 use tokio::sync::watch;
 
 use crate::locks::{LockState, Locks};
+use crate::memberships::Memberships;
 use crate::store::{KILL_CHANNEL, Store, StoreError};
 
 /// Why a session is closed from the outside.
@@ -21,6 +22,8 @@ pub enum CloseReason {
     Locked { reason: String },
     /// An administrator closed this session.
     Killed,
+    /// The identity left every group that allowed this session.
+    MembershipChanged { groups: Vec<String> },
 }
 
 #[derive(Clone, Default)]
@@ -47,6 +50,8 @@ impl Default for Inner {
 
 struct Entry {
     info: SessionInfo,
+    granted_by: Vec<String>,
+    cert_issued_at: u64,
     close: watch::Sender<Option<CloseReason>>,
 }
 
@@ -58,6 +63,7 @@ fn random_id(bytes: usize) -> String {
 }
 
 /// What a session needs to say about itself when it opens.
+#[derive(Debug, Clone, Default)]
 pub struct NewSession {
     pub sub: String,
     pub username: String,
@@ -66,6 +72,11 @@ pub struct NewSession {
     pub client_addr: String,
     pub started_at: u64,
     pub expires_at: u64,
+    /// The groups of the identity that grant this role on this database:
+    /// the session holds as long as one of them is left.
+    pub granted_by: Vec<String>,
+    /// When the certificate that opened it was issued.
+    pub cert_issued_at: u64,
 }
 
 /// A registered session. Dropping it takes it out of the registry.
@@ -151,6 +162,8 @@ impl Sessions {
             id.clone(),
             Entry {
                 info: info.clone(),
+                granted_by: new.granted_by,
+                cert_issued_at: new.cert_issued_at,
                 close,
             },
         );
@@ -245,6 +258,39 @@ impl Sessions {
         closed
     }
 
+    /// Closes every session whose identity left all the groups that allowed
+    /// it; says how many.
+    pub fn close_withdrawn(&self, memberships: &Memberships) -> usize {
+        let open = self.lock();
+        let mut closed = 0;
+        for entry in open.values() {
+            if entry.close.borrow().is_some() {
+                continue;
+            }
+            let info = &entry.info;
+            if let Some(groups) =
+                memberships.revokes(&info.sub, entry.cert_issued_at, &entry.granted_by)
+            {
+                tracing::warn!(
+                    target: "pgate::audit",
+                    event = "session_withdrawn",
+                    session = %info.id,
+                    sub = %info.sub,
+                    username = %info.username,
+                    database = %info.database,
+                    role = %info.role,
+                    groups = %groups.join(","),
+                    "session closed: its identity left the groups that allowed it"
+                );
+                entry
+                    .close
+                    .send_replace(Some(CloseReason::MembershipChanged { groups }));
+                closed += 1;
+            }
+        }
+        closed
+    }
+
     /// Brings the rows of this instance in the store in line with what it
     /// really holds.
     pub async fn sync_store(&self) -> Result<(), StoreError> {
@@ -271,6 +317,7 @@ mod tests {
     use pgate_common::api::LockInfo;
 
     use super::*;
+    use crate::locks::unix_now;
 
     fn new(sub: &str) -> NewSession {
         NewSession {
@@ -281,6 +328,8 @@ mod tests {
             client_addr: "127.0.0.1:1".into(),
             started_at: 1,
             expires_at: 2,
+            granted_by: vec!["readers".into()],
+            cert_issued_at: unix_now() - 60,
         }
     }
 
@@ -345,5 +394,43 @@ mod tests {
         );
         let still_open = tokio::time::timeout(Duration::from_millis(50), bob.closed()).await;
         assert!(still_open.is_err());
+    }
+
+    #[tokio::test]
+    async fn sessions_end_with_the_last_group_that_allowed_them() {
+        let (sessions, memberships) = (Sessions::default(), Memberships::default());
+        let later = unix_now() + 3600;
+        let mut one_group = sessions.open(new("sub-alice")).await;
+        let mut two_groups = sessions
+            .open(NewSession {
+                granted_by: vec!["readers".into(), "analysts".into()],
+                ..new("sub-alice")
+            })
+            .await;
+        let mut renewed = sessions
+            .open(NewSession {
+                cert_issued_at: unix_now() + 60,
+                ..new("sub-alice")
+            })
+            .await;
+        let mut bob = sessions.open(new("sub-bob")).await;
+        assert_eq!(sessions.close_withdrawn(&memberships), 0);
+
+        memberships
+            .withdraw("sub-alice", vec!["readers".into()], later)
+            .await
+            .unwrap();
+        assert_eq!(sessions.close_withdrawn(&memberships), 1);
+        assert_eq!(sessions.close_withdrawn(&memberships), 0);
+        assert_eq!(
+            one_group.closed().await,
+            CloseReason::MembershipChanged {
+                groups: vec!["readers".into()]
+            }
+        );
+        for open in [&mut two_groups, &mut renewed, &mut bob] {
+            let still_open = tokio::time::timeout(Duration::from_millis(20), open.closed()).await;
+            assert!(still_open.is_err());
+        }
     }
 }

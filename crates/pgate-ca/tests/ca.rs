@@ -60,6 +60,9 @@ fn sign_then_verify_round_trip() {
     assert_eq!(verified.not_after, issued.not_after);
     let ttl = verified.not_after.duration_since(now).unwrap();
     assert!(ttl > 8 * HOUR - Duration::from_secs(1) && ttl <= 8 * HOUR);
+    // The backdating is not part of the issue time.
+    let age = now.duration_since(verified.issued_at).unwrap();
+    assert!(age < Duration::from_secs(1), "{age:?}");
 
     // Still valid one second before the end, refused one second after.
     assert!(

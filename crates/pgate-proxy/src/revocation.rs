@@ -1,5 +1,5 @@
-//! Keeps this instance in step with the state store: locks written by any
-//! instance reach the sessions held here, within seconds.
+//! Keeps this instance in step with the state store: locks and withdrawals
+//! written by any instance reach the sessions held here, within seconds.
 //!
 //! Two paths lead to the same place. `LISTEN` brings a change the moment it
 //! is committed; a timer reads everything again every few seconds, so a lost
@@ -16,7 +16,8 @@ use crate::store::{KILL_CHANNEL, LOCKS_CHANNEL};
 /// Pause before listening again after the store connection failed.
 const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 
-/// Reads the locks again and closes the sessions they condemn.
+/// Reads the locks and the withdrawals again and closes the sessions they
+/// condemn.
 pub async fn sync(locks: &Locks, sessions: &Sessions) -> bool {
     let synced = match locks.resync().await {
         Ok(()) => true,
@@ -29,6 +30,10 @@ pub async fn sync(locks: &Locks, sessions: &Sessions) -> bool {
     let closed = sessions.close_locked(locks);
     if closed > 0 {
         tracing::info!(closed, "closing the sessions of locked identities");
+    }
+    let withdrawn = sessions.close_withdrawn(locks.memberships());
+    if withdrawn > 0 {
+        tracing::info!(closed = withdrawn, "closing the sessions of withdrawn groups");
     }
     synced
 }

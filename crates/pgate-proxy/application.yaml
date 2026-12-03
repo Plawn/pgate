@@ -81,5 +81,20 @@ pgate:
         database: demo
         roles: [demo_ro, demo_rw]
 
+  # Following Keycloak between two logins: users disabled or deleted there
+  # are locked, groups taken away are withdrawn; see docs/revocation.md.
+  keycloak_sync:
+    # Confidential client whose service account may read users and their
+    # groups (view-users of realm-management), nothing else.
+    client_id: pgate-sync
+    # Empty: Keycloak is not followed. The default is the secret of the
+    # development realm.
+    client_secret: ${PGATE_KEYCLOAK_SYNC_SECRET:pgate-sync-dev-secret}
+    # Bounds how long a change in Keycloak takes to show.
+    interval_secs: 30
+    timeout_secs: 5
+    # Empty: derived from the issuer (…/admin/realms/<realm>).
+    admin_url: ${PGATE_KEYCLOAK_ADMIN_URL:}
+
   store:
     url: ${PGATE_STORE_URL:postgres://pgate:pgate@localhost:5442/pgate}

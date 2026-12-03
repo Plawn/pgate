@@ -15,6 +15,7 @@ use pgate_common::api::LockInfo;
 use r2e::prelude::*;
 
 use crate::config::PgateSettings;
+use crate::memberships::Memberships;
 use crate::store::{Store, StoreError};
 
 /// What is known about one identity.
@@ -36,6 +37,8 @@ struct Inner {
     store: Store,
     max_staleness: Duration,
     state: RwLock<State>,
+    /// Refreshed with the locks, and as old as they are.
+    memberships: Memberships,
 }
 
 #[derive(Default)]
@@ -63,6 +66,7 @@ impl Locks {
     pub fn new(store: Store, max_staleness: Duration) -> Self {
         Self {
             inner: Arc::new(Inner {
+                memberships: Memberships::new(store.clone()),
                 store,
                 max_staleness,
                 state: RwLock::default(),
@@ -80,6 +84,11 @@ impl Locks {
 
     pub fn store(&self) -> &Store {
         &self.inner.store
+    }
+
+    /// What the certificates say about groups, and what of it is withdrawn.
+    pub fn memberships(&self) -> &Memberships {
+        &self.inner.memberships
     }
 
     pub fn check(&self, sub: &str) -> LockState {
@@ -130,8 +139,10 @@ impl Locks {
         Ok(self.remove(sub) || stored)
     }
 
-    /// Reads the locks again from the store. Without a store, nothing to do.
+    /// Reads the locks and the withdrawals again from the store. Without a
+    /// store, nothing to read.
     pub async fn resync(&self) -> Result<(), StoreError> {
+        self.inner.memberships.resync().await?;
         if !self.inner.store.is_shared() {
             return Ok(());
         }

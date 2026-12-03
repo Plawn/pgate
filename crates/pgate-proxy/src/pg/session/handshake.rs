@@ -123,6 +123,7 @@ pub(super) async fn handshake(
         identity: verified.identity,
         cert_serial: verified.serial,
         cert_not_after: verified.not_after,
+        cert_issued_at: verified.issued_at,
         startup,
         peer,
     };

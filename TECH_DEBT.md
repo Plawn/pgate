@@ -7,8 +7,8 @@ par sujet : ce qui se passe, pourquoi c'est ainsi, ce qu'il faudrait faire.
 
 **Constat.** Une fois `pgated` authentifié auprès de la base cible, une
 `ErrorResponse` qu'elle renvoie avant la fin de l'ouverture de session est
-transmise au client octet pour octet (`crates/pgate-proxy/src/pg/session.rs`,
-cas `UpstreamError::Refused { authenticated: true, .. }`). Son texte vient de
+transmise au client octet pour octet
+(`crates/pgate-proxy/src/pg/session/serve.rs`, `open_upstream`, cas `UpstreamError::Refused { authenticated: true, .. }`). Son texte vient de
 PostgreSQL et peut nommer ce que `pgate` cache par ailleurs : le nom réel de
 la base (`dbname` de la configuration, quand il diffère du nom exposé), ou le
 rôle tel que la cible le connaît.

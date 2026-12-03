@@ -147,6 +147,42 @@ Dans `pg_hba.conf`, n'acceptez ces rôles que depuis l'adresse de `pgated`
 (`hostssl app app_read,app_write <ip de pgated>/32 scram-sha-256`) : sans cela
 le mot de passe partagé suffit à contourner le proxy.
 
+## Plusieurs bases
+
+Il n'y a qu'un port PostgreSQL, quel que soit le nombre de bases : c'est le
+paramètre `database` du message de démarrage qui choisit la cible, parmi les
+clés de `pgate.databases`. Chaque entrée a son hôte, son `dbname`, sa CA et
+ses rôles ; deux entrées peuvent pointer vers le même serveur.
+
+```yaml
+pgate:
+  databases:
+    demo:    { host: pg-app.internal, tls_ca: /etc/pgate/app-ca.crt, roles: { demo_ro: { password: … } } }
+    billing: { host: pg-fin.internal, tls_ca: /etc/pgate/fin-ca.crt, roles: { billing_ro: { password: … } } }
+  policy:
+    rules:
+      - { group: db-app-read, database: demo,    roles: [demo_ro] }
+      - { group: finance,     database: billing, roles: [billing_ro] }
+```
+
+Le certificat de `pgate login` porte l'identité et les groupes, pas une base :
+le même sert pour toutes, et l'autorisation est rejouée à chaque connexion,
+base par base. Un utilisateur des deux groupes voit les deux bases dans
+`pgate db ls` et ouvre autant de sessions qu'il veut, en parallèle :
+
+```sh
+pgate db connect demo                 # un psql par base
+pgate db proxy demo    --port 5433    # un tunnel par base, ports locaux distincts
+pgate db proxy billing --port 5434
+```
+
+Un client qui présente lui-même le certificat (voir
+[Se connecter à la main](#se-connecter-à-la-main)) garde le même hôte et le
+même port et ne change que `dbname`. Une session reste liée à sa base : comme
+avec PostgreSQL en direct, passer de l'une à l'autre ouvre une nouvelle
+connexion (`\c billing` dans `psql` refait tout le parcours, autorisation
+comprise).
+
 ## Connexion à la base cible
 
 `pgated` ouvre **une connexion à la cible par session cliente** (pas de

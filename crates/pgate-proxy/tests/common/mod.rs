@@ -3,6 +3,7 @@
 //! r2e's `TestJwt`.)
 #![allow(dead_code)]
 
+pub mod fake_pg;
 pub mod pg;
 
 use std::time::Duration;

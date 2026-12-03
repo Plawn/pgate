@@ -5,7 +5,7 @@
 
 use std::net::SocketAddr;
 
-use pgate_common::Identity;
+use pgate_common::{GroupName, Identity};
 use r2e::rt::io::{AsyncWrite, AsyncWriteExt};
 
 use crate::locks::{LockState, Locks};
@@ -36,13 +36,13 @@ pub(super) fn lock_refusal(locks: &Locks, identity: &Identity) -> Option<(&'stat
 }
 
 /// What a client is told when the groups that allowed a session are gone.
-pub(super) fn membership_refusal(groups: &[String]) -> ErrorResponse {
+pub(super) fn membership_refusal(groups: &[GroupName]) -> ErrorResponse {
     auth_refusal("your access to this database was withdrawn")
         .detail(membership_detail(groups))
         .hint(LOGIN_HINT)
 }
 
-pub(super) fn membership_detail(groups: &[String]) -> String {
+pub(super) fn membership_detail(groups: &[GroupName]) -> String {
     format!("You are no longer a member of: {}.", groups.join(", "))
 }
 

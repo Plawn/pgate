@@ -187,7 +187,7 @@ async fn the_policy_decides_and_the_target_is_not_contacted() {
     target.assert_untouched().await;
 
     // The group that grants it gets through.
-    let bob = Identity::new("sub-bob", "bob", ["db-app-read", "db-app-write"]);
+    let bob = Identity::of("sub-bob", "bob", ["db-app-read", "db-app-write"]);
     let mut client = server.tls(Some(&server.login(&bob))).await;
     open(&mut client, "demo_rw", "demo").await;
     assert_eq!(
@@ -219,7 +219,7 @@ async fn a_client_that_names_no_role_gets_its_only_one() {
     );
 
     // With two roles there is nothing to guess: bob is told to choose.
-    let bob = Identity::new("sub-bob", "bob", ["db-app-write"]);
+    let bob = Identity::of("sub-bob", "bob", ["db-app-write"]);
     let mut client = server.tls(Some(&server.login(&bob))).await;
     let refusal = connect_as(&mut client, "bob", "demo").await;
     assert!(refusal.is_denial(), "{refusal:?}");

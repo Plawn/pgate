@@ -6,6 +6,9 @@
 pub mod api;
 pub mod error;
 pub mod identity;
+pub mod lock;
+pub mod names;
 
 pub use error::Error;
 pub use identity::Identity;
+pub use names::{DatabaseName, GroupName, InvalidName, RoleName, SessionId, Sub, Username};

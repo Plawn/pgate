@@ -1,7 +1,8 @@
 use pgate_common::api::{
-    AuditQuery, AuditResponse, LockInfo, LockRequest, LockResponse, LocksResponse, SessionInfo,
-    SessionsResponse,
+    AuditQuery, AuditResponse, LockBody, LockInfo, LockRequest, LockResponse, LockTarget,
+    LocksResponse, SessionInfo, SessionsResponse,
 };
+use pgate_common::Username;
 use r2e::prelude::*;
 
 use crate::rate_limit::ApiRateLimit;
@@ -57,8 +58,10 @@ impl AdminController {
     /// has open are closed.
     #[post("/locks")]
     #[guard(ApiRateLimit::spec())]
-    async fn lock(&self, Json(request): Json<LockRequest>) -> Result<Json<LockResponse>, HttpError> {
+    async fn lock(&self, Json(body): Json<LockBody>) -> Result<Json<LockResponse>, HttpError> {
         let author = admin(&self.user, &self.locks)?;
+        let request = LockRequest::try_from(body)
+            .map_err(|error| HttpError::bad_request(error.to_string()))?;
         let reason = request.reason.trim();
         if reason.is_empty() {
             return Err(HttpError::bad_request("a reason is required"));
@@ -68,19 +71,12 @@ impl AdminController {
                 "the reason is limited to {MAX_REASON} characters"
             )));
         }
-        let given = |value: &Option<String>| {
-            value
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_owned)
-        };
-        let (sub, username) = match (given(&request.sub), given(&request.user)) {
-            (Some(sub), None) => {
+        let (sub, username) = match request.target {
+            LockTarget::Sub(sub) => {
                 let username = self.locks.username_of(&sub);
                 (sub, username)
             }
-            (None, Some(user)) => match self.locks.find_sub(&user).await.map_err(store_error)? {
+            LockTarget::User(user) => match self.locks.find_sub(&user).await.map_err(store_error)? {
                 Some(sub) => (sub, Some(user)),
                 None => {
                     return Err(HttpError::not_found(format!(
@@ -89,11 +85,7 @@ impl AdminController {
                     )));
                 }
             },
-            _ => return Err(HttpError::bad_request("give either `user` or `sub`")),
         };
-        if request.ttl_secs == Some(0) {
-            return Err(HttpError::bad_request("ttl_secs must be greater than 0"));
-        }
         let now = unix_now();
         let lock = LockInfo {
             sub,
@@ -101,7 +93,7 @@ impl AdminController {
             reason: reason.to_owned(),
             author: author.clone(),
             created_at: now,
-            expires_at: request.ttl_secs.map(|ttl| now.saturating_add(ttl)),
+            expires_at: request.ttl_secs.map(|ttl| now.saturating_add(ttl.get())),
         };
         self.locks.lock(lock.clone()).await.map_err(store_error)?;
         // The sessions held here; the other instances are told by the store.
@@ -117,7 +109,7 @@ impl AdminController {
             sub = %lock.sub,
             username = lock.username.as_deref(),
             reason = %lock.reason,
-            author,
+            %author,
             expires_at = lock.expires_at,
             sessions_closed,
             "identity locked"
@@ -137,7 +129,7 @@ impl AdminController {
             .locks
             .list()
             .into_iter()
-            .find(|lock| lock.sub == user || lock.username.as_deref() == Some(user.as_str()))
+            .find(|lock| lock.sub == user.as_str() || lock.username.as_deref() == Some(user.as_str()))
             .ok_or_else(|| HttpError::not_found(format!("\"{user}\" is not locked")))?;
         self.locks.unlock(&lock.sub).await.map_err(store_error)?;
         tracing::warn!(
@@ -145,7 +137,7 @@ impl AdminController {
             event = "identity_unlocked",
             sub = %lock.sub,
             username = lock.username.as_deref(),
-            author,
+            %author,
             "identity unlocked"
         );
         Ok(Json(lock))
@@ -168,7 +160,7 @@ impl AdminController {
         let all = self.sessions.all().await.map_err(store_error)?;
         let session = all
             .into_iter()
-            .find(|session| session.id == id)
+            .find(|session| session.id == id.as_str())
             .ok_or_else(|| HttpError::not_found(format!("no open session \"{id}\"")))?;
         if !self.sessions.kill(&id).await.map_err(store_error)? {
             return Err(HttpError::not_found(format!("no open session \"{id}\"")));
@@ -179,7 +171,7 @@ impl AdminController {
             session = %id,
             sub = %session.sub,
             username = %session.username,
-            author,
+            %author,
             "session closed by an administrator"
         );
         Ok(Json(session))
@@ -188,7 +180,7 @@ impl AdminController {
 
 /// The administrator's user name, or the refusal for anybody else: a lock
 /// holds here as on every other route, administrator or not.
-fn admin(user: &PgateIdentity, locks: &Locks) -> Result<String, HttpError> {
+fn admin(user: &PgateIdentity, locks: &Locks) -> Result<Username, HttpError> {
     let identity = user.identity();
     if !identity.is_admin {
         return Err(HttpError::forbidden("this needs the pgate administrator role"));

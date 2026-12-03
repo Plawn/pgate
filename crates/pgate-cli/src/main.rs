@@ -12,6 +12,7 @@ mod store;
 mod tunnel;
 
 use std::net::IpAddr;
+use std::num::NonZeroU64;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -73,8 +74,8 @@ enum AdminCommand {
         #[arg(long)]
         reason: String,
         /// Lift the lock by itself after this long (30m, 8h, 7d…).
-        #[arg(long, value_parser = admin::parse_ttl)]
-        ttl: Option<u64>,
+        #[arg(long, value_parser = admin::parse_lock_ttl)]
+        ttl: Option<NonZeroU64>,
         /// USER is a Keycloak id (`sub`), for somebody pgate has never seen.
         #[arg(long)]
         sub: bool,
@@ -187,12 +188,13 @@ fn main() -> ExitCode {
             reason,
             ttl,
             sub,
-        }) => admin::lock(admin::LockOptions {
-            profile: cli.profile,
-            user,
-            by_sub: sub,
-            reason,
-            ttl_secs: ttl,
+        }) => admin::lock_target(&user, sub).and_then(|target| {
+            admin::lock(admin::LockOptions {
+                profile: cli.profile,
+                target,
+                reason,
+                ttl_secs: ttl,
+            })
         }),
         Command::Admin(AdminCommand::Unlock { user }) => admin::unlock(cli.profile, user),
         Command::Admin(AdminCommand::Locks) => admin::locks(cli.profile),

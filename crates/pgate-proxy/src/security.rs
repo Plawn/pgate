@@ -63,8 +63,10 @@ impl<S: BeanLookup + Send + Sync> FromValidatedJwtClaims<S> for PgateIdentity {
             .clone()
             .unwrap_or_else(|| claims.sub.clone());
 
+        let identity = Identity::parse(claims.sub, username, groups)
+            .map_err(|e| HttpError::unauthorized(format!("unusable token: {e}")))?;
         Ok(Self {
-            identity: Identity::new(claims.sub, username, groups).with_admin(is_admin),
+            identity: identity.with_admin(is_admin),
             roles,
         })
     }

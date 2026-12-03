@@ -14,19 +14,18 @@ impl Store {
         )
         .fetch_all(self.pool()?)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(
-                |(sub, username, reason, author, created_at, expires_at)| LockInfo {
-                    sub,
-                    username,
+        rows.into_iter()
+            .map(|(sub, username, reason, author, created_at, expires_at)| {
+                Ok(LockInfo {
+                    sub: name(sub)?,
+                    username: username.map(name).transpose()?,
                     reason,
-                    author,
+                    author: name(author)?,
                     created_at: secs(created_at),
                     expires_at: expires_at.map(secs),
-                },
-            )
-            .collect())
+                })
+            })
+            .collect()
     }
 
     /// Writes a lock (replacing the one the identity may already have) and
@@ -40,10 +39,10 @@ impl Store {
                  reason = excluded.reason, author = excluded.author, \
                  created_at = excluded.created_at, expires_at = excluded.expires_at",
         )
-        .bind(&lock.sub)
-        .bind(&lock.username)
+        .bind(lock.sub.as_str())
+        .bind(lock.username.as_deref())
         .bind(&lock.reason)
-        .bind(&lock.author)
+        .bind(lock.author.as_str())
         .bind(stamp(lock.created_at) as f64)
         .bind(lock.expires_at.map(|at| stamp(at) as f64))
         .execute(&mut *tx)
@@ -51,7 +50,7 @@ impl Store {
         // Delivered at commit: a listener never sees the news before the row.
         sqlx::query("SELECT pg_notify($1, $2)")
             .bind(LOCKS_CHANNEL)
-            .bind(&lock.sub)
+            .bind(lock.sub.as_str())
             .execute(&mut *tx)
             .await?;
         tx.commit().await

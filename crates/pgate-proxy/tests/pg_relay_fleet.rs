@@ -156,7 +156,7 @@ async fn locking_an_identity_closes_its_sessions() {
 async fn one_session_can_be_closed_without_the_others() {
     let target = FakePostgres::start(Script::Echo).await;
     let server = proxy_in_front_of(&target).await;
-    let bob = Identity::new("sub-bob", "bob", ["db-app-read"]);
+    let bob = Identity::of("sub-bob", "bob", ["db-app-read"]);
     let mut alice_client = server.tls(Some(&server.login(&alice()))).await;
     open(&mut alice_client, "demo_ro", "demo").await;
     let mut bob_client = server.tls(Some(&server.login(&bob))).await;

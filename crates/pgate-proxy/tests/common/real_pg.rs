@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use super::pg::*;
-use pgate_common::Identity;
+use pgate_common::{DatabaseName, GroupName, Identity, RoleName};
 use pgate_proxy::config::{
     DatabaseSettings, ListenerSettings, PolicyRule, RoleSettings, UpstreamTls,
 };
@@ -56,15 +56,15 @@ impl Setup {
         }
         let targets = Targets::new([Target::new("demo", &settings, Some(&ca)).unwrap()]);
         let rule = PolicyRule {
-            group: "db-app-write".into(),
-            database: "demo".into(),
-            roles: vec!["demo_ro".into(), "demo_rw".into()],
+            group: GroupName::of("db-app-write"),
+            database: DatabaseName::of("demo"),
+            roles: vec![RoleName::of("demo_ro"), RoleName::of("demo_rw")],
         };
         let policy = Policy::new(vec![rule], &targets).unwrap();
         let settings = ListenerSettings::default();
         let server = Server::start_on(settings, targets, policy, locks, sessions).await;
 
-        let bob = Identity::new(sub, "bob", ["db-app-write"]);
+        let bob = Identity::of(sub, "bob", ["db-app-write"]);
         let cert = server.login(&bob);
         let dir = std::env::temp_dir().join(format!("pgate-psql-{}-{test}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

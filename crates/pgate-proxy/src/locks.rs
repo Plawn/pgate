@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use pgate_common::Identity;
 use pgate_common::api::LockInfo;
+use pgate_common::{Identity, Sub, Username};
 use r2e::prelude::*;
 
 use crate::config::PgateSettings;
@@ -44,9 +44,9 @@ struct Inner {
 #[derive(Default)]
 struct State {
     /// By `sub`.
-    locks: HashMap<String, LockInfo>,
+    locks: HashMap<Sub, LockInfo>,
     /// User name → `sub`, for the identities this instance has seen.
-    known: HashMap<String, String>,
+    known: HashMap<Username, Sub>,
     /// Last time `locks` was read from the store.
     synced_at: Option<Instant>,
 }
@@ -164,10 +164,7 @@ impl Locks {
             .insert(identity.username.clone(), identity.sub.clone());
         let changed = known.as_deref() != Some(identity.sub.as_str());
         if changed && self.inner.store.is_shared() {
-            let stored = self
-                .inner
-                .store
-                .remember(&identity.sub, &identity.username);
+            let stored = self.inner.store.remember(&identity.sub, &identity.username);
             if let Err(error) = stored.await {
                 tracing::warn!(%error, username = %identity.username, "cannot record the identity in the store");
             }
@@ -175,7 +172,7 @@ impl Locks {
     }
 
     /// The `sub` last seen under `username`.
-    pub async fn find_sub(&self, username: &str) -> Result<Option<String>, StoreError> {
+    pub async fn find_sub(&self, username: &str) -> Result<Option<Sub>, StoreError> {
         if let Some(sub) = self.read().known.get(username) {
             return Ok(Some(sub.clone()));
         }
@@ -186,7 +183,7 @@ impl Locks {
     }
 
     /// The user name `sub` was seen under by this instance.
-    pub fn username_of(&self, sub: &str) -> Option<String> {
+    pub fn username_of(&self, sub: &str) -> Option<Username> {
         let state = self.read();
         state
             .known
@@ -224,10 +221,10 @@ mod tests {
 
     fn lock(sub: &str, expires_at: Option<u64>) -> LockInfo {
         LockInfo {
-            sub: sub.into(),
+            sub: Sub::of(sub),
             username: None,
             reason: "test".into(),
-            author: "admin".into(),
+            author: Username::of("admin"),
             created_at: unix_now(),
             expires_at,
         }
@@ -239,7 +236,10 @@ mod tests {
         assert_eq!(locks.check("a"), LockState::Free);
 
         locks.lock(lock("a", None)).await.unwrap();
-        locks.lock(lock("gone", Some(unix_now() - 1))).await.unwrap();
+        locks
+            .lock(lock("gone", Some(unix_now() - 1)))
+            .await
+            .unwrap();
         locks
             .lock(lock("later", Some(unix_now() + 60)))
             .await
@@ -247,9 +247,9 @@ mod tests {
         assert!(matches!(locks.check("a"), LockState::Locked(_)));
         assert_eq!(locks.check("gone"), LockState::Free);
         assert!(matches!(locks.check("later"), LockState::Locked(_)));
-        let listed: Vec<String> = locks.list().into_iter().map(|lock| lock.sub).collect();
+        let listed: Vec<Sub> = locks.list().into_iter().map(|lock| lock.sub).collect();
         assert_eq!(listed.len(), 2);
-        assert!(!listed.contains(&"gone".to_owned()));
+        assert!(!listed.contains(&Sub::of("gone")));
 
         assert!(locks.unlock("a").await.unwrap());
         assert!(!locks.unlock("a").await.unwrap());
@@ -261,7 +261,7 @@ mod tests {
         let locks = Locks::default();
         assert_eq!(locks.find_sub("alice").await.unwrap(), None);
         locks
-            .remember(&Identity::new("sub-alice", "alice", ["g"]))
+            .remember(&Identity::of("sub-alice", "alice", ["g"]))
             .await;
         assert_eq!(
             locks.find_sub("alice").await.unwrap().as_deref(),

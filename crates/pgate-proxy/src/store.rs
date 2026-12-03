@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use pgate_common::api::{AuditEvent, AuditQuery, LockInfo, SessionInfo};
+use pgate_common::{GroupName, InvalidName, Sub, Username};
 use r2e::prelude::*;
 use sqlx::postgres::{PgListener, PgPool, PgPoolOptions};
 
@@ -38,15 +39,30 @@ pub struct Store {
     pool: Option<PgPool>,
 }
 
+/// A name read back from the store. One that no longer passes validation
+/// is a decoding error, like a column of the wrong type.
+fn name<T: TryFrom<String, Error = InvalidName>>(raw: String) -> Result<T, StoreError> {
+    T::try_from(raw).map_err(|error| sqlx::Error::Decode(Box::new(error)))
+}
+
+fn names<T: TryFrom<String, Error = InvalidName>>(raw: Vec<String>) -> Result<Vec<T>, StoreError> {
+    raw.into_iter().map(name).collect()
+}
+
+/// Names as the text array a query binds.
+fn texts<T: AsRef<str>>(names: &[T]) -> Vec<&str> {
+    names.iter().map(AsRef::as_ref).collect()
+}
+
 type LockRow = (String, Option<String>, String, String, i64, Option<i64>);
 
 /// An identity holding a certificate that has not expired, with every group
 /// those certificates may carry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holder {
-    pub sub: String,
-    pub username: String,
-    pub groups: Vec<String>,
+    pub sub: Sub,
+    pub username: Username,
+    pub groups: Vec<GroupName>,
     pub expires_at: u64,
 }
 
@@ -54,8 +70,8 @@ pub struct Holder {
 /// may still name them, and are not believed on that point.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Withdrawal {
-    pub sub: String,
-    pub groups: Vec<String>,
+    pub sub: Sub,
+    pub groups: Vec<GroupName>,
     pub at: u64,
     /// End of the last certificate concerned: nothing to remember after.
     pub expires_at: u64,

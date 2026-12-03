@@ -174,7 +174,7 @@ impl ClientCert {
 }
 
 pub fn alice() -> Identity {
-    Identity::new("sub-alice", "alice", vec!["db-app-read".to_owned()])
+    Identity::of("sub-alice", "alice", vec!["db-app-read".to_owned()])
 }
 
 pub fn startup_message(params: &[(&str, &str)]) -> Vec<u8> {

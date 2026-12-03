@@ -75,8 +75,8 @@ pub(crate) fn encode(identity: &Identity) -> Result<Vec<u8>, CaError> {
     }
     let json = serde_json::to_vec(&Payload {
         v: IDENTITY_VERSION,
-        username: identity.username.clone(),
-        groups: identity.groups.clone(),
+        username: identity.username.to_string(),
+        groups: identity.groups.iter().map(ToString::to_string).collect(),
         admin: identity.is_admin,
     })
     .map_err(|e| CaError::Signing(e.to_string()))?;
@@ -127,10 +127,9 @@ pub(crate) fn decode(sub: &str, value: &[u8]) -> Result<Identity, CaError> {
     if payload.groups.len() > MAX_GROUPS {
         return Err(bad("too many groups"));
     }
-    if sub.is_empty() {
-        return Err(CaError::InvalidCertificate("empty subject".into()));
-    }
-    Ok(Identity::new(sub, payload.username, payload.groups).with_admin(payload.admin))
+    Identity::parse(sub, payload.username, payload.groups)
+        .map(|identity| identity.with_admin(payload.admin))
+        .map_err(|e| CaError::InvalidCertificate(e.to_string()))
 }
 
 #[cfg(test)]
@@ -142,7 +141,7 @@ mod tests {
         // 0, 12 and 127 groups exercise the short, 0x81 and 0x82 length forms.
         for n in [0usize, 12, 127] {
             let groups: Vec<String> = (0..n).map(|i| format!("group-{i:03}")).collect();
-            let id = Identity::new("sub-1", "alice", groups).with_admin(n % 2 == 0);
+            let id = Identity::of("sub-1", "alice", groups).with_admin(n % 2 == 0);
             let der = encode(&id).unwrap();
             assert_eq!(decode("sub-1", &der).unwrap(), id, "{n} groups");
         }
@@ -151,7 +150,7 @@ mod tests {
     #[test]
     fn too_many_groups_is_an_explicit_error() {
         let groups: Vec<String> = (0..=MAX_GROUPS).map(|i| format!("g{i}")).collect();
-        let err = encode(&Identity::new("s", "alice", groups)).unwrap_err();
+        let err = encode(&Identity::of("s", "alice", groups)).unwrap_err();
         assert!(matches!(err, CaError::IdentityTooLarge(_)), "{err}");
         assert!(err.to_string().contains("129 groups"), "{err}");
     }
@@ -159,7 +158,7 @@ mod tests {
     #[test]
     fn oversized_payload_is_an_explicit_error() {
         let groups = vec!["x".repeat(MAX_PAYLOAD_BYTES)];
-        let err = encode(&Identity::new("s", "alice", groups)).unwrap_err();
+        let err = encode(&Identity::of("s", "alice", groups)).unwrap_err();
         assert!(matches!(err, CaError::IdentityTooLarge(_)), "{err}");
     }
 

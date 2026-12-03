@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use pgate_common::api::SessionInfo;
+use pgate_common::{DatabaseName, GroupName, RoleName, SessionId, Sub, Username};
 use r2e::prelude::*;
 use tokio::sync::watch;
 
@@ -23,7 +24,7 @@ pub enum CloseReason {
     /// An administrator closed this session.
     Killed,
     /// The identity left every group that allowed this session.
-    MembershipChanged { groups: Vec<String> },
+    MembershipChanged { groups: Vec<GroupName> },
 }
 
 #[derive(Clone, Default)]
@@ -35,7 +36,7 @@ struct Inner {
     store: Store,
     /// Names this process in the store; new at every boot.
     instance: String,
-    open: Mutex<HashMap<String, Entry>>,
+    open: Mutex<HashMap<SessionId, Entry>>,
 }
 
 impl Default for Inner {
@@ -50,7 +51,7 @@ impl Default for Inner {
 
 struct Entry {
     info: SessionInfo,
-    granted_by: Vec<String>,
+    granted_by: Vec<GroupName>,
     cert_issued_at: u64,
     close: watch::Sender<Option<CloseReason>>,
 }
@@ -63,25 +64,42 @@ fn random_id(bytes: usize) -> String {
 }
 
 /// What a session needs to say about itself when it opens.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct NewSession {
-    pub sub: String,
-    pub username: String,
-    pub database: String,
-    pub role: String,
+    pub sub: Sub,
+    pub username: Username,
+    pub database: DatabaseName,
+    pub role: RoleName,
     pub client_addr: String,
     pub started_at: u64,
     pub expires_at: u64,
     /// The groups of the identity that grant this role on this database:
     /// the session holds as long as one of them is left.
-    pub granted_by: Vec<String>,
+    pub granted_by: Vec<GroupName>,
     /// When the certificate that opened it was issued.
     pub cert_issued_at: u64,
 }
 
+impl NewSession {
+    /// Who, where and as what; the rest is zero until it is filled in.
+    pub fn new(sub: Sub, username: Username, database: DatabaseName, role: RoleName) -> Self {
+        Self {
+            sub,
+            username,
+            database,
+            role,
+            client_addr: String::new(),
+            started_at: 0,
+            expires_at: 0,
+            granted_by: Vec::new(),
+            cert_issued_at: 0,
+        }
+    }
+}
+
 /// A registered session. Dropping it takes it out of the registry.
 pub struct OpenSession {
-    id: String,
+    id: SessionId,
     sessions: Sessions,
     closed: watch::Receiver<Option<CloseReason>>,
 }
@@ -135,7 +153,7 @@ impl Sessions {
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, Entry>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<SessionId, Entry>> {
         self.inner.open.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -146,7 +164,7 @@ impl Sessions {
     /// Registers a session. From now on it can be closed from the outside.
     pub async fn open(&self, new: NewSession) -> OpenSession {
         let info = SessionInfo {
-            id: random_id(6),
+            id: SessionId::new(random_id(6)).expect("a hexadecimal id is a valid name"),
             sub: new.sub,
             username: new.username,
             database: new.database,

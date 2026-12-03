@@ -31,9 +31,9 @@ async fn proxy(target: &FakePostgres, log_queries: bool) -> Server {
         .insert("demo_ro".into(), RoleSettings { password });
     let targets = Targets::new([Target::new("demo", &settings, None).unwrap()]);
     let rules = vec![PolicyRule {
-        group: "db-app-read".into(),
-        database: "demo".into(),
-        roles: vec!["demo_ro".into()],
+        group: pgate_common::GroupName::of("db-app-read"),
+        database: pgate_common::DatabaseName::of("demo"),
+        roles: vec![pgate_common::RoleName::of("demo_ro")],
     }];
     let policy = Policy::new(rules, &targets).unwrap();
     Server::start_full(ListenerSettings::default(), targets, policy).await

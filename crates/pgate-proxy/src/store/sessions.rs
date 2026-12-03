@@ -10,12 +10,12 @@ impl Store {
              VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8), to_timestamp($9)) \
              ON CONFLICT (id) DO NOTHING",
         )
-        .bind(&session.id)
+        .bind(session.id.as_str())
         .bind(&session.instance)
-        .bind(&session.sub)
-        .bind(&session.username)
-        .bind(&session.database)
-        .bind(&session.role)
+        .bind(session.sub.as_str())
+        .bind(session.username.as_str())
+        .bind(session.database.as_str())
+        .bind(session.role.as_str())
         .bind(&session.client_addr)
         .bind(stamp(session.started_at) as f64)
         .bind(stamp(session.expires_at) as f64)
@@ -39,7 +39,7 @@ impl Store {
         instance: &str,
         open: &[SessionInfo],
     ) -> Result<(), StoreError> {
-        let ids: Vec<String> = open.iter().map(|session| session.id.clone()).collect();
+        let ids: Vec<String> = open.iter().map(|session| session.id.to_string()).collect();
         let refreshed: Vec<(String,)> = sqlx::query_as(
             "UPDATE pgate_sessions SET seen_at = now() \
              WHERE instance = $1 AND id = ANY($2) RETURNING id",
@@ -54,7 +54,7 @@ impl Store {
             .execute(self.pool()?)
             .await?;
         for session in open {
-            if !refreshed.iter().any(|(id,)| *id == session.id) {
+            if !refreshed.iter().any(|(id,)| session.id == id.as_str()) {
                 self.session_opened(session).await?;
             }
         }
@@ -73,8 +73,7 @@ impl Store {
         .bind(SESSION_STALE_SECS as f64)
         .fetch_all(self.pool()?)
         .await?;
-        Ok(rows
-            .into_iter()
+        rows.into_iter()
             .map(
                 |(
                     id,
@@ -87,19 +86,19 @@ impl Store {
                     started_at,
                     expires_at,
                 )| {
-                    SessionInfo {
-                        id,
-                        sub,
-                        username,
-                        database,
-                        role,
+                    Ok(SessionInfo {
+                        id: name(id)?,
+                        sub: name(sub)?,
+                        username: name(username)?,
+                        database: name(database)?,
+                        role: name(role)?,
                         client_addr,
                         started_at: secs(started_at),
                         expires_at: secs(expires_at),
                         instance,
-                    }
+                    })
                 },
             )
-            .collect())
+            .collect()
     }
 }

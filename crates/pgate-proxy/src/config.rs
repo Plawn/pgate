@@ -21,6 +21,7 @@ pub use state::*;
 pub use upstream_auth::{DatabaseCaSettings, UpstreamAuthMethod};
 
 use r2e::prelude::*;
+use pgate_common::{DatabaseName, GroupName, RoleName};
 use serde::Deserialize;
 
 #[derive(ConfigProperties, Clone, Debug)]
@@ -116,10 +117,10 @@ pub struct PolicySettings {
 #[serde(deny_unknown_fields)]
 pub struct PolicyRule {
     /// Keycloak group path, e.g. `/data/analysts`.
-    pub group: String,
+    pub group: GroupName,
     /// Key of `pgate.databases`.
-    pub database: String,
+    pub database: DatabaseName,
     /// Postgres roles members of the group may use on that database.
-    pub roles: Vec<String>,
+    pub roles: Vec<RoleName>,
 }
 

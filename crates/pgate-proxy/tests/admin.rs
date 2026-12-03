@@ -3,6 +3,7 @@
 mod common;
 
 use pgate_common::api::{LockInfo, LockResponse, LocksResponse, SessionsResponse};
+use pgate_common::{DatabaseName, RoleName, Sub, Username};
 use pgate_proxy::PgatedApp;
 use pgate_proxy::locks::Locks;
 use pgate_proxy::sessions::{CloseReason, NewSession, Sessions};
@@ -25,14 +26,15 @@ fn admin(jwt: &TestJwt) -> String {
 
 fn session_of(name: &str) -> NewSession {
     NewSession {
-        sub: format!("sub-{name}"),
-        username: name.into(),
-        database: "demo".into(),
-        role: "demo_ro".into(),
         client_addr: "127.0.0.1:50000".into(),
         started_at: 1,
         expires_at: 2,
-        ..NewSession::default()
+        ..NewSession::new(
+            Sub::of(&format!("sub-{name}")),
+            Username::of(name),
+            DatabaseName::of("demo"),
+            RoleName::of("demo_ro"),
+        )
     }
 }
 

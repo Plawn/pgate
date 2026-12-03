@@ -31,7 +31,7 @@ fn csr_for(key: &KeyPair) -> String {
 }
 
 fn bob() -> Identity {
-    Identity::new(
+    Identity::of(
         "6f1c2a50-0000-4000-8000-0000000000b0",
         "bob",
         ["db-app-read", "db-app-write"],
@@ -80,7 +80,7 @@ fn sign_then_verify_round_trip() {
 fn non_admin_and_no_groups_survive_the_round_trip() {
     let ca = new_ca("pgate user CA");
     let trust = TrustStore::from_pems([ca.cert_pem()]).unwrap();
-    let identity = Identity::new("sub-alice", "alice", Vec::<String>::new());
+    let identity = Identity::of("sub-alice", "alice", Vec::<String>::new());
 
     let issued = ca.sign_csr(&client_csr(), &identity, HOUR).unwrap();
     let verified = trust.verify_pem(&issued.pem, SystemTime::now()).unwrap();
@@ -248,7 +248,7 @@ fn tampered_or_unsupported_csr_is_refused() {
 fn too_many_groups_is_refused_at_issuance() {
     let ca = new_ca("pgate user CA");
     let groups: Vec<String> = (0..200).map(|i| format!("group-{i}")).collect();
-    let identity = Identity::new("sub", "dave", groups);
+    let identity = Identity::of("sub", "dave", groups);
 
     let err = ca.sign_csr(&client_csr(), &identity, HOUR).unwrap_err();
     assert!(matches!(err, CaError::IdentityTooLarge(_)), "{err}");

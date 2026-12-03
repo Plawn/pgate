@@ -1,5 +1,6 @@
 //! What the policy opens to a client, and the connection to the target.
 
+use pgate_common::GroupName;
 use super::*;
 
 /// What the policy opened to a client: a target, and the role to take there.
@@ -24,7 +25,7 @@ pub(super) fn authorize<'a>(
     ctx: &'a SessionContext,
     session: &ClientSession,
     identity: &Identity,
-    lost: &[String],
+    lost: &[GroupName],
 ) -> Result<Access<'a>, ErrorResponse> {
     let (database, requested) = (&session.startup.database, &session.startup.user);
 

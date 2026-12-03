@@ -187,7 +187,7 @@ fn psql_goes_through_mtls(pg: SocketAddr, dir: &std::path::Path) {
         .unwrap()
         .pem()
         .unwrap();
-    let identity = pgate_common::Identity::new("sub-alice", "alice", ["db-app-read"]);
+    let identity = pgate_common::Identity::of("sub-alice", "alice", ["db-app-read"]);
     let issued = ca
         .sign_csr(&csr, &identity, Duration::from_secs(600))
         .unwrap();

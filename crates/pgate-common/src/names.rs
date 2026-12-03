@@ -1,0 +1,181 @@
+//! Names that are not interchangeable: a `sub` is not a user name, a database
+//! is not a role. Each is its own type, and none can be empty or hold a NUL
+//! byte (which neither a token claim nor the PostgreSQL protocol can carry).
+
+use std::borrow::Borrow;
+use std::fmt;
+use std::ops::Deref;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+
+/// Why a text is not a name.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum InvalidName {
+    #[error("{0} is empty")]
+    Empty(&'static str),
+    #[error("{0} holds a NUL byte")]
+    Nul(&'static str),
+}
+
+macro_rules! name_type {
+    ($(#[$doc:meta])* $name:ident, $what:literal) => {
+        $(#[$doc])*
+        #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        #[serde(try_from = "String", into = "String")]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn new(text: impl Into<String>) -> Result<Self, InvalidName> {
+                let text = text.into();
+                if text.is_empty() {
+                    return Err(InvalidName::Empty($what));
+                }
+                if text.contains('\0') {
+                    return Err(InvalidName::Nul($what));
+                }
+                Ok(Self(text))
+            }
+
+            /// For a literal known to be valid (fixtures, tests).
+            ///
+            /// # Panics
+            /// When `text` is not a valid name.
+            pub fn of(text: &str) -> Self {
+                Self::new(text).unwrap_or_else(|e| panic!("{text:?}: {e}"))
+            }
+
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+
+            pub fn into_string(self) -> String {
+                self.0
+            }
+        }
+
+        /// As the text it holds: a name in a dump reads like any other string.
+        impl fmt::Debug for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                fmt::Debug::fmt(&self.0, f)
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.pad(&self.0)
+            }
+        }
+
+        impl Deref for $name {
+            type Target = str;
+            fn deref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl AsRef<str> for $name {
+            fn as_ref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl Borrow<str> for $name {
+            fn borrow(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl FromStr for $name {
+            type Err = InvalidName;
+            fn from_str(text: &str) -> Result<Self, InvalidName> {
+                Self::new(text)
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = InvalidName;
+            fn try_from(text: String) -> Result<Self, InvalidName> {
+                Self::new(text)
+            }
+        }
+
+        impl TryFrom<&str> for $name {
+            type Error = InvalidName;
+            fn try_from(text: &str) -> Result<Self, InvalidName> {
+                Self::new(text)
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(name: $name) -> String {
+                name.0
+            }
+        }
+
+        impl PartialEq<str> for $name {
+            fn eq(&self, other: &str) -> bool {
+                self.0 == other
+            }
+        }
+
+        impl PartialEq<&str> for $name {
+            fn eq(&self, other: &&str) -> bool {
+                self.0 == *other
+            }
+        }
+    };
+}
+
+name_type!(
+    /// Keycloak `sub`: stable, never reused. The key for locks and audit.
+    Sub,
+    "the sub"
+);
+name_type!(
+    /// Keycloak `preferred_username`: for humans, and it can change hands.
+    Username,
+    "the user name"
+);
+name_type!(
+    /// A Keycloak group, as the `groups` claim names it.
+    GroupName,
+    "the group name"
+);
+name_type!(
+    /// A database as `pgated` exposes it (a key of `pgate.databases`).
+    DatabaseName,
+    "the database name"
+);
+name_type!(
+    /// A PostgreSQL role of a target database.
+    RoleName,
+    "the role name"
+);
+name_type!(
+    /// One relayed session, as `pgate admin sessions` lists it.
+    SessionId,
+    "the session id"
+);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_never_empty_and_holds_no_nul() {
+        assert_eq!(Sub::new(""), Err(InvalidName::Empty("the sub")));
+        assert_eq!(
+            RoleName::new("a\0b"),
+            Err(InvalidName::Nul("the role name"))
+        );
+        assert_eq!(DatabaseName::new("app").unwrap(), "app");
+    }
+
+    #[test]
+    fn json_is_the_bare_text_and_is_checked() {
+        let name: Username = serde_json::from_str("\"alice\"").unwrap();
+        assert_eq!(serde_json::to_string(&name).unwrap(), "\"alice\"");
+        assert!(serde_json::from_str::<Username>("\"\"").is_err());
+    }
+}

@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use pgate_common::Identity;
+use pgate_common::{DatabaseName, GroupName, Identity, RoleName};
 use r2e::prelude::*;
 use r2e::rt::CancelToken;
 use serde::Deserialize;
@@ -67,10 +67,12 @@ pub enum Decision {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grant {
+    /// The database the rule is about, as `pgate.databases` names it.
+    pub database: DatabaseName,
     /// The PostgreSQL role to log in as on the target.
-    pub role: String,
+    pub role: RoleName,
     /// The group whose rule allowed it: the "why" of the audit trail.
-    pub group: String,
+    pub group: GroupName,
     /// No role was asked for: this is the only one the identity may use.
     pub defaulted: bool,
 }
@@ -79,14 +81,14 @@ pub struct Grant {
 pub struct Denial {
     /// The roles the identity may use on that database, if any. Safe to show
     /// to that identity, and to nobody else.
-    pub usable_roles: Vec<String>,
+    pub usable_roles: Vec<RoleName>,
 }
 
 /// One database an identity may reach, with the roles it may use there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Access {
-    pub database: String,
-    pub roles: Vec<String>,
+    pub database: DatabaseName,
+    pub roles: Vec<RoleName>,
 }
 
 impl Policy {
@@ -154,27 +156,28 @@ impl Policy {
     pub fn authorize(&self, identity: &Identity, database: &str, requested: &str) -> Decision {
         let rules = self.rules();
         let usable = usable(&rules, identity, database);
-        let grant = |&(role, group): &(&str, &str), defaulted| {
+        let grant = |&(role, rule): &(&RoleName, &PolicyRule), defaulted| {
             Decision::Allow(Grant {
-                role: role.to_owned(),
-                group: group.to_owned(),
+                database: rule.database.clone(),
+                role: role.clone(),
+                group: rule.group.clone(),
                 defaulted,
             })
         };
-        if let Some(found) = usable.iter().find(|(role, _)| *role == requested) {
+        if let Some(found) = usable.iter().find(|(role, _)| role.as_str() == requested) {
             return grant(found, false);
         }
-        if requested == identity.username && usable.len() == 1 {
+        if identity.username == requested && usable.len() == 1 {
             return grant(&usable[0], true);
         }
         Decision::Deny(Denial {
-            usable_roles: usable.iter().map(|(role, _)| (*role).to_owned()).collect(),
+            usable_roles: usable.iter().map(|(role, _)| (*role).clone()).collect(),
         })
     }
 
     /// Every group of `identity` that grants `role` on `database`: what a
     /// session opened as that role stands on.
-    pub fn granting_groups(&self, identity: &Identity, database: &str, role: &str) -> Vec<String> {
+    pub fn granting_groups(&self, identity: &Identity, database: &str, role: &str) -> Vec<GroupName> {
         self.rules()
             .iter()
             .filter(|rule| rule.database == database && identity.in_group(&rule.group))
@@ -186,16 +189,16 @@ impl Policy {
     /// Everything `identity` may reach, sorted by database name.
     pub fn accesses(&self, identity: &Identity) -> Vec<Access> {
         let rules = self.rules();
-        let databases: BTreeSet<&str> = rules.iter().map(|rule| rule.database.as_str()).collect();
+        let databases: BTreeSet<&DatabaseName> = rules.iter().map(|rule| &rule.database).collect();
         databases
             .into_iter()
             .filter_map(|database| {
-                let roles: Vec<String> = usable(&rules, identity, database)
+                let roles: Vec<RoleName> = usable(&rules, identity, database)
                     .into_iter()
-                    .map(|(role, _)| role.to_owned())
+                    .map(|(role, _)| role.clone())
                     .collect();
                 (!roles.is_empty()).then(|| Access {
-                    database: database.to_owned(),
+                    database: database.clone(),
                     roles,
                 })
             })
@@ -205,16 +208,16 @@ impl Policy {
 
 /// The one place the rules are matched, for the PostgreSQL port and for the
 /// API alike: the roles `identity` may take on `database`, each with the
-/// group that grants it, in rule order and once each.
-fn usable<'a>(rules: &'a [PolicyRule], identity: &Identity, database: &str) -> Vec<(&'a str, &'a str)> {
-    let mut usable: Vec<(&str, &str)> = Vec::new();
+/// rule that grants it, in rule order and once each.
+fn usable<'a>(rules: &'a [PolicyRule], identity: &Identity, database: &str) -> Vec<(&'a RoleName, &'a PolicyRule)> {
+    let mut usable: Vec<(&RoleName, &PolicyRule)> = Vec::new();
     for rule in rules {
         if rule.database != database || !identity.in_group(&rule.group) {
             continue;
         }
         for role in &rule.roles {
-            if !usable.iter().any(|(known, _)| known == role) {
-                usable.push((role, &rule.group));
+            if !usable.iter().any(|(known, _)| *known == role) {
+                usable.push((role, rule));
             }
         }
     }
@@ -237,9 +240,6 @@ fn validate(rules: &[PolicyRule], catalog: &Catalog) -> Result<(), PolicyError> 
     let mut seen = HashSet::new();
     for rule in rules {
         let (group, database) = (&rule.group, &rule.database);
-        if group.is_empty() {
-            problems.push(format!("a rule on database \"{database}\" has no group"));
-        }
         if !seen.insert((group, database)) {
             problems.push(format!(
                 "group \"{group}\" has two rules on database \"{database}\""
@@ -250,13 +250,13 @@ fn validate(rules: &[PolicyRule], catalog: &Catalog) -> Result<(), PolicyError> 
                 "the rule of group \"{group}\" on database \"{database}\" grants no role"
             ));
         }
-        let Some(known) = catalog.get(database) else {
+        let Some(known) = catalog.get(database.as_str()) else {
             problems.push(format!(
                 "group \"{group}\" is granted database \"{database}\", which is not in pgate.databases"
             ));
             continue;
         };
-        for role in rule.roles.iter().filter(|role| !known.contains(*role)) {
+        for role in rule.roles.iter().filter(|role| !known.contains(role.as_str())) {
             problems.push(format!(
                 "group \"{group}\" is granted role \"{role}\", which database \"{database}\" does not declare"
             ));

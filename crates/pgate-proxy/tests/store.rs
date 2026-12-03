@@ -6,8 +6,8 @@
 
 use std::time::Duration;
 
-use pgate_common::Identity;
 use pgate_common::api::LockInfo;
+use pgate_common::{DatabaseName, GroupName, Identity, RoleName, Sub, Username};
 use pgate_proxy::locks::{LockState, Locks, unix_now};
 use pgate_proxy::sessions::{CloseReason, NewSession, Sessions};
 use pgate_proxy::store::{Holder, Store};
@@ -59,10 +59,10 @@ fn unique(what: &str) -> String {
 
 fn lock(sub: &str, expires_at: Option<u64>) -> LockInfo {
     LockInfo {
-        sub: sub.into(),
-        username: Some(format!("user-of-{sub}")),
+        sub: Sub::of(sub),
+        username: Some(Username::of(&format!("user-of-{sub}"))),
         reason: "stolen laptop".into(),
-        author: "carol".into(),
+        author: Username::of("carol"),
         created_at: unix_now(),
         expires_at,
     }
@@ -70,14 +70,15 @@ fn lock(sub: &str, expires_at: Option<u64>) -> LockInfo {
 
 fn session(sub: &str) -> NewSession {
     NewSession {
-        sub: sub.into(),
-        username: format!("user-of-{sub}"),
-        database: "demo".into(),
-        role: "demo_ro".into(),
         client_addr: "127.0.0.1:50000".into(),
         started_at: unix_now(),
         expires_at: unix_now() + 3600,
-        ..NewSession::default()
+        ..NewSession::new(
+            Sub::of(sub),
+            Username::of(&format!("user-of-{sub}")),
+            DatabaseName::of("demo"),
+            RoleName::of("demo_ro"),
+        )
     }
 }
 
@@ -134,7 +135,7 @@ async fn expired_locks_are_ignored_then_purged() {
 
     a.store.purge().await.unwrap();
     let left = a.store.locks().await.unwrap();
-    assert!(!left.iter().any(|lock| lock.sub == sub));
+    assert!(!left.iter().any(|lock| lock.sub == sub.as_str()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -150,7 +151,7 @@ async fn sessions_are_seen_and_closed_from_any_instance() {
         .find(|session| session.id == open.id())
         .expect("the session of the other instance is not listed");
     assert_eq!(row.instance, b.sessions.instance());
-    assert_eq!(row.sub, sub);
+    assert_eq!(row.sub, sub.as_str());
 
     assert!(a.sessions.kill(open.id()).await.unwrap());
     assert_eq!(
@@ -160,7 +161,7 @@ async fn sessions_are_seen_and_closed_from_any_instance() {
     let id = open.id().to_owned();
     open.finish().await;
     let seen = a.sessions.all().await.unwrap();
-    assert!(!seen.iter().any(|session| session.id == id));
+    assert!(!seen.iter().any(|session| session.id == id.as_str()));
     assert!(!a.sessions.kill(&id).await.unwrap());
 }
 
@@ -170,9 +171,9 @@ async fn identities_are_found_by_name_from_any_instance() {
     let (a, b) = (instance().await, instance().await);
     let (sub, name) = (unique("identity"), unique("name"));
     a.locks
-        .remember(&pgate_common::Identity::new(&sub, &name, ["g"]))
+        .remember(&pgate_common::Identity::of(&sub, &name, ["g"]))
         .await;
-    assert_eq!(b.locks.find_sub(&name).await.unwrap(), Some(sub));
+    assert_eq!(b.locks.find_sub(&name).await.unwrap(), Some(Sub::of(&sub)));
     assert_eq!(b.locks.find_sub("nobody-by-that-name").await.unwrap(), None);
 }
 
@@ -199,19 +200,23 @@ async fn a_withdrawn_group_ends_the_sessions_of_the_other_instances() {
     let (a, b) = (instance().await, instance().await);
     let sub = unique("withdrawn");
     let now = unix_now();
-    let identity = Identity::new(sub.as_str(), "dana", ["read", "write"]);
+    let identity = Identity::of(sub.as_str(), "dana", ["read", "write"]);
     // The certificate was issued by one instance and is presented to another.
     a.locks.memberships().record(&identity, now + 3600).await;
-    let more = Identity::new(sub.as_str(), "dana", ["read", "ops"]);
+    let more = Identity::of(sub.as_str(), "dana", ["read", "ops"]);
     b.locks.memberships().record(&more, now + 1800).await;
-    let held = |holders: Vec<Holder>| holders.into_iter().find(|holder| holder.sub == sub);
+    let held = |holders: Vec<Holder>| {
+        holders
+            .into_iter()
+            .find(|holder| holder.sub == sub.as_str())
+    };
     let holder = held(a.locks.memberships().holders().await.unwrap()).unwrap();
     // The store keeps them sorted.
     assert_eq!(holder.groups, ["ops", "read", "write"]);
     assert_eq!(holder.expires_at, now + 3600);
 
     let on = |groups: &[&str]| NewSession {
-        granted_by: groups.iter().map(|group| (*group).to_owned()).collect(),
+        granted_by: groups.iter().map(|group| GroupName::of(group)).collect(),
         cert_issued_at: now - 60,
         ..session(&sub)
     };
@@ -220,14 +225,14 @@ async fn a_withdrawn_group_ends_the_sessions_of_the_other_instances() {
 
     a.locks
         .memberships()
-        .withdraw(&sub, vec!["write".into()], now + 3600)
+        .withdraw(&Sub::of(&sub), vec![GroupName::of("write")], now + 3600)
         .await
         .unwrap();
     let reason = within("the session on the other instance", writing.closed()).await;
     assert_eq!(
         reason,
         CloseReason::MembershipChanged {
-            groups: vec!["write".into()]
+            groups: vec![GroupName::of("write")]
         }
     );
     let memberships = b.locks.memberships();

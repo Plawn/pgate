@@ -30,6 +30,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use pgate_common::api::LockInfo;
+use pgate_common::{GroupName, Sub, Username};
 use r2e::prelude::*;
 use r2e::rt::CancelToken;
 
@@ -99,9 +100,9 @@ impl Report {
 /// One identity to look up.
 #[derive(Default)]
 struct Subject {
-    username: Option<String>,
+    username: Option<Username>,
     /// What its certificates may name.
-    groups: Vec<String>,
+    groups: Vec<GroupName>,
     /// End of its last certificate, as far as known.
     expires_at: u64,
 }
@@ -137,8 +138,8 @@ impl<D: Directory> KeycloakSync<D> {
 
     /// Who to ask about: the holders of a certificate, the identities with a
     /// session, and the ones locked here, to see them come back.
-    async fn subjects(&self) -> Result<BTreeMap<String, Subject>, StoreError> {
-        let mut subjects: BTreeMap<String, Subject> = BTreeMap::new();
+    async fn subjects(&self) -> Result<BTreeMap<Sub, Subject>, StoreError> {
+        let mut subjects: BTreeMap<Sub, Subject> = BTreeMap::new();
         for holder in self.locks.memberships().holders().await? {
             let subject = subjects.entry(holder.sub).or_default();
             subject.username = Some(holder.username);
@@ -170,10 +171,10 @@ impl<D: Directory> KeycloakSync<D> {
                         self.unlock(&sub, &subject).await?;
                         report.unlocked += 1;
                     }
-                    let gone: Vec<String> = subject
+                    let gone: Vec<GroupName> = subject
                         .groups
                         .iter()
-                        .filter(|group| !state.groups.contains(group))
+                        .filter(|group| !state.groups.iter().any(|kept| kept == group.as_str()))
                         .cloned()
                         .collect();
                     if !gone.is_empty() {
@@ -198,13 +199,13 @@ impl<D: Directory> KeycloakSync<D> {
         Ok(())
     }
 
-    async fn lock(&self, sub: &str, subject: &Subject, reason: &str) -> Result<(), StoreError> {
+    async fn lock(&self, sub: &Sub, subject: &Subject, reason: &str) -> Result<(), StoreError> {
         let now = unix_now();
         let lock = LockInfo {
-            sub: sub.to_owned(),
+            sub: sub.clone(),
             username: subject.username.clone(),
             reason: reason.to_owned(),
-            author: AUTHOR.to_owned(),
+            author: Username::of(AUTHOR),
             created_at: now,
             // No certificate issued before the lock outlives it, and no new
             // one is issued to a user Keycloak does not let in.
@@ -214,7 +215,7 @@ impl<D: Directory> KeycloakSync<D> {
         tracing::warn!(
             target: "pgate::audit",
             event = "identity_locked",
-            sub,
+            %sub,
             username = lock.username.as_deref(),
             reason,
             author = AUTHOR,
@@ -224,12 +225,12 @@ impl<D: Directory> KeycloakSync<D> {
         Ok(())
     }
 
-    async fn unlock(&self, sub: &str, subject: &Subject) -> Result<(), StoreError> {
+    async fn unlock(&self, sub: &Sub, subject: &Subject) -> Result<(), StoreError> {
         self.locks.unlock(sub).await?;
         tracing::warn!(
             target: "pgate::audit",
             event = "identity_unlocked",
-            sub,
+            %sub,
             username = subject.username.as_deref(),
             author = AUTHOR,
             "identity unlocked: enabled again in Keycloak"
@@ -239,9 +240,9 @@ impl<D: Directory> KeycloakSync<D> {
 
     async fn withdraw(
         &self,
-        sub: &str,
+        sub: &Sub,
         subject: &Subject,
-        groups: Vec<String>,
+        groups: Vec<GroupName>,
     ) -> Result<(), StoreError> {
         let listed = groups.join(",");
         self.locks
@@ -251,7 +252,7 @@ impl<D: Directory> KeycloakSync<D> {
         tracing::warn!(
             target: "pgate::audit",
             event = "groups_withdrawn",
-            sub,
+            %sub,
             username = subject.username.as_deref(),
             groups = %listed,
             author = AUTHOR,

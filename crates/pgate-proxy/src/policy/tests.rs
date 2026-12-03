@@ -20,9 +20,9 @@ fn targets() -> Targets {
 
 fn rule(group: &str, database: &str, roles: &[&str]) -> PolicyRule {
     PolicyRule {
-        group: group.into(),
-        database: database.into(),
-        roles: roles.iter().map(|&role| role.to_owned()).collect(),
+        group: GroupName::of(group),
+        database: DatabaseName::of(database),
+        roles: roles.iter().map(|&role| RoleName::of(role)).collect(),
     }
 }
 
@@ -45,7 +45,7 @@ fn allowed(decision: &Decision) -> Option<(&str, &str)> {
     }
 }
 
-fn denied(decision: Decision) -> Vec<String> {
+fn denied(decision: Decision) -> Vec<RoleName> {
     match decision {
         Decision::Deny(denial) => denial.usable_roles,
         Decision::Allow(grant) => panic!("allowed as {grant:?}"),
@@ -54,21 +54,27 @@ fn denied(decision: Decision) -> Vec<String> {
 
 #[test]
 fn a_group_grants_its_roles_on_its_database_only() {
-    let alice = Identity::new("sub-alice", "alice", ["db-app-read"]);
+    let alice = Identity::of("sub-alice", "alice", ["db-app-read"]);
     let policy = policy();
     let decision = policy.authorize(&alice, "demo", "demo_ro");
     assert_eq!(allowed(&decision), Some(("demo_ro", "db-app-read")));
     // Another role, another database, a role that does not exist: no,
     // and the answer only names what alice may use there.
-    assert_eq!(denied(policy.authorize(&alice, "demo", "demo_rw")), ["demo_ro"]);
-    assert_eq!(denied(policy.authorize(&alice, "demo", "postgres")), ["demo_ro"]);
+    assert_eq!(
+        denied(policy.authorize(&alice, "demo", "demo_rw")),
+        ["demo_ro"]
+    );
+    assert_eq!(
+        denied(policy.authorize(&alice, "demo", "postgres")),
+        ["demo_ro"]
+    );
     assert!(denied(policy.authorize(&alice, "billing", "billing_ro")).is_empty());
     assert!(denied(policy.authorize(&alice, "nowhere", "demo_ro")).is_empty());
 }
 
 #[test]
 fn the_rule_that_allowed_is_reported() {
-    let bob = Identity::new("sub-bob", "bob", ["db-app-write", "db-app-read"]);
+    let bob = Identity::of("sub-bob", "bob", ["db-app-write", "db-app-read"]);
     let policy = policy();
     // Rule order decides which group is named when several grant a role.
     let decision = policy.authorize(&bob, "demo", "demo_ro");
@@ -79,10 +85,10 @@ fn the_rule_that_allowed_is_reported() {
 
 #[test]
 fn nothing_is_allowed_without_a_rule() {
-    let nobody = Identity::new("sub-n", "nobody", ["unrelated"]);
+    let nobody = Identity::of("sub-n", "nobody", ["unrelated"]);
     assert!(denied(policy().authorize(&nobody, "demo", "demo_ro")).is_empty());
     // Not even to an admin: admin is about pgate, not about the databases.
-    let admin = Identity::new("sub-c", "carol", ["unrelated"]).with_admin(true);
+    let admin = Identity::of("sub-c", "carol", ["unrelated"]).with_admin(true);
     assert!(denied(policy().authorize(&admin, "demo", "demo_ro")).is_empty());
     assert!(denied(Policy::default().authorize(&admin, "demo", "demo_ro")).is_empty());
     assert!(policy().accesses(&admin).is_empty());
@@ -92,7 +98,7 @@ fn nothing_is_allowed_without_a_rule() {
 fn group_names_are_matched_exactly() {
     let policy = policy();
     for group in ["db-app", "db-app-read-eu", "DB-APP-READ", "/db-app-read"] {
-        let lookalike = Identity::new("sub-l", "lookalike", [group]);
+        let lookalike = Identity::of("sub-l", "lookalike", [group]);
         assert!(
             denied(policy.authorize(&lookalike, "demo", "demo_ro")).is_empty(),
             "{group}"
@@ -104,18 +110,19 @@ fn group_names_are_matched_exactly() {
 fn the_only_usable_role_is_the_default() {
     let policy = policy();
     // psql with no `-U`, or `pgate db connect` with no `--role`.
-    let alice = Identity::new("sub-alice", "alice", ["db-app-read"]);
+    let alice = Identity::of("sub-alice", "alice", ["db-app-read"]);
     let decision = policy.authorize(&alice, "demo", "alice");
     assert_eq!(
         decision,
         Decision::Allow(Grant {
-            role: "demo_ro".into(),
-            group: "db-app-read".into(),
+            database: DatabaseName::of("demo"),
+            role: RoleName::of("demo_ro"),
+            group: GroupName::of("db-app-read"),
             defaulted: true,
         })
     );
     // Two usable roles: pgate does not pick one.
-    let bob = Identity::new("sub-bob", "bob", ["db-app-write"]);
+    let bob = Identity::of("sub-bob", "bob", ["db-app-write"]);
     assert_eq!(
         denied(policy.authorize(&bob, "demo", "bob")),
         ["demo_ro", "demo_rw"]
@@ -123,7 +130,7 @@ fn the_only_usable_role_is_the_default() {
     // The default is for one's own name, not for any unknown role.
     assert_eq!(denied(policy.authorize(&alice, "demo", "bob")), ["demo_ro"]);
     // A user named like a role gets no more than their own rights.
-    let sneaky = Identity::new("sub-s", "demo_rw", ["db-app-read"]);
+    let sneaky = Identity::of("sub-s", "demo_rw", ["db-app-read"]);
     let decision = policy.authorize(&sneaky, "demo", "demo_rw");
     assert_eq!(allowed(&decision), Some(("demo_ro", "db-app-read")));
 }
@@ -131,25 +138,25 @@ fn the_only_usable_role_is_the_default() {
 #[test]
 fn accesses_list_only_what_the_identity_may_use() {
     let policy = policy();
-    let alice = Identity::new("sub-alice", "alice", ["db-app-read"]);
+    let alice = Identity::of("sub-alice", "alice", ["db-app-read"]);
     assert_eq!(
         policy.accesses(&alice),
         [Access {
-            database: "demo".into(),
-            roles: vec!["demo_ro".into()],
+            database: DatabaseName::of("demo"),
+            roles: vec![RoleName::of("demo_ro")],
         }]
     );
-    let dana = Identity::new("sub-d", "dana", ["finance", "db-app-write", "db-app-read"]);
+    let dana = Identity::of("sub-d", "dana", ["finance", "db-app-write", "db-app-read"]);
     assert_eq!(
         policy.accesses(&dana),
         [
             Access {
-                database: "billing".into(),
-                roles: vec!["billing_ro".into()],
+                database: DatabaseName::of("billing"),
+                roles: vec![RoleName::of("billing_ro")],
             },
             Access {
-                database: "demo".into(),
-                roles: vec!["demo_ro".into(), "demo_rw".into()],
+                database: DatabaseName::of("demo"),
+                roles: vec![RoleName::of("demo_ro"), RoleName::of("demo_rw")],
             },
         ]
     );
@@ -164,7 +171,6 @@ fn a_policy_that_does_not_match_the_catalog_is_refused() {
             rule("c", "demo", &["demo_ro"]),
             rule("c", "demo", &["demo_rw"]),
             rule("d", "demo", &[]),
-            rule("", "demo", &["demo_ro"]),
         ],
         &targets(),
     )
@@ -176,7 +182,6 @@ fn a_policy_that_does_not_match_the_catalog_is_refused() {
         "role \"postgres\", which database \"demo\" does not declare",
         "group \"c\" has two rules on database \"demo\"",
         "group \"d\" on database \"demo\" grants no role",
-        "a rule on database \"demo\" has no group",
     ] {
         assert!(error.contains(problem), "{problem} not in: {error}");
     }
@@ -192,7 +197,7 @@ fn the_file_is_reloaded_all_or_nothing() {
         file: Some(path.display().to_string()),
     };
     let policy = Policy::load(&settings, &targets()).unwrap();
-    let dana = Identity::new("sub-d", "dana", ["finance", "db-app-read", "db-app-write"]);
+    let dana = Identity::of("sub-d", "dana", ["finance", "db-app-read", "db-app-write"]);
     let reach = |policy: &Policy| {
         let mut reach = Vec::new();
         for access in policy.accesses(&dana) {
@@ -237,21 +242,28 @@ fn the_file_is_reloaded_all_or_nothing() {
 fn what_is_listed_is_what_is_authorized() {
     let policy = policy();
     let groups = ["db-app-read", "db-app-write", "finance", "nobody"];
-    let roles = [("demo", "demo_ro"), ("demo", "demo_rw"), ("billing", "billing_ro")];
+    let roles = [
+        ("demo", "demo_ro"),
+        ("demo", "demo_rw"),
+        ("billing", "billing_ro"),
+    ];
     for mask in 0..1u32 << groups.len() {
         let held = groups
             .iter()
             .enumerate()
             .filter(|(bit, _)| mask & (1 << bit) != 0)
             .map(|(_, group)| *group);
-        let identity = Identity::new("sub", "someone", held);
+        let identity = Identity::of("sub", "someone", held);
         let listed = policy.accesses(&identity);
         for (database, role) in roles {
-            let is_listed = listed
-                .iter()
-                .any(|access| access.database == database && access.roles.iter().any(|r| r == role));
+            let is_listed = listed.iter().any(|access| {
+                access.database == database && access.roles.iter().any(|r| r == role)
+            });
             let is_allowed = allowed(&policy.authorize(&identity, database, role)).is_some();
-            assert_eq!(is_listed, is_allowed, "{database}/{role} with groups {mask:#b}");
+            assert_eq!(
+                is_listed, is_allowed,
+                "{database}/{role} with groups {mask:#b}"
+            );
         }
         assert!(listed.iter().all(|access| !access.roles.is_empty()));
     }

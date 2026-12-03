@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::lock::{InvalidLockRequest, LockBody, LockRequest, LockTarget};
+use crate::names::{DatabaseName, RoleName, SessionId, Sub, Username};
+
 /// Body of `POST /api/v1/certs`.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct CertRequest {
@@ -54,9 +57,9 @@ pub struct DatabasesResponse {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct DatabaseAccess {
     /// The name to connect to (`pgate db connect <name>`, `dbname=<name>`).
-    pub name: String,
+    pub name: DatabaseName,
     /// The PostgreSQL roles the caller may use there.
-    pub roles: Vec<String>,
+    pub roles: Vec<RoleName>,
 }
 
 /// Answer of `GET /api/v1/proxy`: where the PostgreSQL port is and how to
@@ -75,31 +78,16 @@ pub struct ProxyResponse {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct LockInfo {
     /// Keycloak `sub` of the locked identity.
-    pub sub: String,
+    pub sub: Sub,
     /// Its user name, when pgate knows it.
-    pub username: Option<String>,
+    pub username: Option<Username>,
     pub reason: String,
     /// User name of the administrator who locked.
-    pub author: String,
+    pub author: Username,
     /// Seconds since the Unix epoch.
     pub created_at: u64,
     /// End of the lock; `None`: until unlocked.
     pub expires_at: Option<u64>,
-}
-
-/// Body of `POST /api/v1/admin/locks`. One of `user` and `sub`.
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
-pub struct LockRequest {
-    /// User name, for an identity pgate has already seen.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub user: Option<String>,
-    /// Keycloak `sub`: works for anybody, seen or not.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sub: Option<String>,
-    pub reason: String,
-    /// Lifetime of the lock; absent: until unlocked.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ttl_secs: Option<u64>,
 }
 
 /// Answer of `POST /api/v1/admin/locks`.
@@ -120,11 +108,11 @@ pub struct LocksResponse {
 /// One open PostgreSQL session.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SessionInfo {
-    pub id: String,
-    pub sub: String,
-    pub username: String,
-    pub database: String,
-    pub role: String,
+    pub id: SessionId,
+    pub sub: Sub,
+    pub username: Username,
+    pub database: DatabaseName,
+    pub role: RoleName,
     pub client_addr: String,
     /// Seconds since the Unix epoch.
     pub started_at: u64,

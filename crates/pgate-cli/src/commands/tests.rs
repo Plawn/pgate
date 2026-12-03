@@ -1,5 +1,6 @@
 use super::login::*;
 use super::*;
+use pgate_common::{DatabaseName, RoleName};
 
 #[test]
 fn durations_read_like_a_person_would_say_them() {
@@ -39,8 +40,8 @@ fn server_urls_are_normalized_or_refused() {
 #[test]
 fn databases_are_listed_in_aligned_columns() {
     let access = |name: &str, roles: &[&str]| DatabaseAccess {
-        name: name.into(),
-        roles: roles.iter().map(|&role| role.to_owned()).collect(),
+        name: DatabaseName::of(name),
+        roles: roles.iter().map(|&role| RoleName::of(role)).collect(),
     };
     assert_eq!(
         databases_table(&[

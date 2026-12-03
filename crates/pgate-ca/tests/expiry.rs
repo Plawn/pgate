@@ -10,7 +10,7 @@ use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P256_SHA256};
 const SECOND: Duration = Duration::from_secs(1);
 
 fn bob() -> Identity {
-    Identity::new(
+    Identity::of(
         "6f1c2a50-0000-4000-8000-0000000000b0",
         "bob",
         ["db-app-read", "db-app-write"],

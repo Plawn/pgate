@@ -49,7 +49,7 @@ fn ca_init_writes_a_usable_ca_and_never_overwrites() {
         .unwrap()
         .pem()
         .unwrap();
-    let identity = pgate_common::Identity::new("sub-1", "alice", ["db-app-read"]);
+    let identity = pgate_common::Identity::of("sub-1", "alice", ["db-app-read"]);
     let issued = ca
         .sign_csr(&csr, &identity, Duration::from_secs(3600))
         .unwrap();

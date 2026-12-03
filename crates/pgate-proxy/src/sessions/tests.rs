@@ -7,14 +7,14 @@ use crate::locks::unix_now;
 
 fn new(sub: &str) -> NewSession {
     NewSession {
-        sub: sub.into(),
-        username: sub.trim_start_matches("sub-").into(),
-        database: "demo".into(),
-        role: "demo_ro".into(),
+        sub: Sub::of(sub),
+        username: Username::of(sub.trim_start_matches("sub-")),
+        database: DatabaseName::of("demo"),
+        role: RoleName::of("demo_ro"),
         client_addr: "127.0.0.1:1".into(),
         started_at: 1,
         expires_at: 2,
-        granted_by: vec!["readers".into()],
+        granted_by: vec![GroupName::of("readers")],
         cert_issued_at: unix_now() - 60,
     }
 }
@@ -62,10 +62,10 @@ async fn locked_identities_lose_their_sessions() {
     assert_eq!(sessions.close_locked(&locks), 0);
 
     locks.insert(LockInfo {
-        sub: "sub-alice".into(),
+        sub: Sub::of("sub-alice"),
         username: None,
         reason: "stolen laptop".into(),
-        author: "root".into(),
+        author: Username::of("root"),
         created_at: 0,
         expires_at: None,
     });
@@ -89,7 +89,7 @@ async fn sessions_end_with_the_last_group_that_allowed_them() {
     let mut one_group = sessions.open(new("sub-alice")).await;
     let mut two_groups = sessions
         .open(NewSession {
-            granted_by: vec!["readers".into(), "analysts".into()],
+            granted_by: vec![GroupName::of("readers"), GroupName::of("analysts")],
             ..new("sub-alice")
         })
         .await;
@@ -103,7 +103,7 @@ async fn sessions_end_with_the_last_group_that_allowed_them() {
     assert_eq!(sessions.close_withdrawn(&memberships), 0);
 
     memberships
-        .withdraw("sub-alice", vec!["readers".into()], later)
+        .withdraw(&Sub::of("sub-alice"), vec![GroupName::of("readers")], later)
         .await
         .unwrap();
     assert_eq!(sessions.close_withdrawn(&memberships), 1);
@@ -111,7 +111,7 @@ async fn sessions_end_with_the_last_group_that_allowed_them() {
     assert_eq!(
         one_group.closed().await,
         CloseReason::MembershipChanged {
-            groups: vec!["readers".into()]
+            groups: vec![GroupName::of("readers")]
         }
     );
     for open in [&mut two_groups, &mut renewed, &mut bob] {

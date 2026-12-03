@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use pgate_common::Identity;
+use pgate_common::{DatabaseName, GroupName, Identity, RoleName, Sub, Username};
 use pgate_proxy::keycloak_sync::{AUTHOR, Directory, KeycloakDirectory, KeycloakSync, UserState};
 use pgate_proxy::locks::{LockState, Locks, unix_now};
 use pgate_proxy::sessions::{CloseReason, NewSession, Sessions};
@@ -124,21 +124,25 @@ async fn what_changes_in_keycloak_is_followed() {
     // The user logged in, and has two sessions: one through the group, one
     // that does not depend on it.
     let (locks, sessions) = (Locks::default(), Sessions::default());
-    let identity = Identity::new(sub.as_str(), username.as_str(), ["db-app-read"]);
+    let identity = Identity::of(sub.as_str(), username.as_str(), ["db-app-read"]);
     locks
         .memberships()
         .record(&identity, unix_now() + HOUR)
         .await;
     let session = |granted_by: &[&str]| NewSession {
-        sub: sub.clone(),
-        username: username.clone(),
-        database: "demo".into(),
-        role: "demo_ro".into(),
         started_at: unix_now(),
         expires_at: unix_now() + HOUR,
-        granted_by: granted_by.iter().map(|group| (*group).to_owned()).collect(),
+        granted_by: granted_by
+            .iter()
+            .map(|group| GroupName::of(group))
+            .collect(),
         cert_issued_at: unix_now() - 60,
-        ..NewSession::default()
+        ..NewSession::new(
+            Sub::of(&sub),
+            Username::of(&username),
+            DatabaseName::of("demo"),
+            RoleName::of("demo_ro"),
+        )
     };
     let mut through_the_group = sessions.open(session(&["db-app-read"])).await;
     let mut other = sessions.open(session(&[])).await;
@@ -160,7 +164,7 @@ async fn what_changes_in_keycloak_is_followed() {
     assert_eq!(
         through_the_group.closed().await,
         CloseReason::MembershipChanged {
-            groups: vec!["db-app-read".into()]
+            groups: vec![GroupName::of("db-app-read")]
         }
     );
     assert_eq!(locks.check(&sub), LockState::Free);

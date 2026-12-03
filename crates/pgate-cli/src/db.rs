@@ -54,7 +54,7 @@ fn access(profile: Option<String>, database: String, role: Option<String>) -> Re
     }
     let endpoint = profile.pg.clone().ok_or_else(not_logged_in)?;
     Ok(Access {
-        user: role.unwrap_or_else(|| profile.identity.username.clone()),
+        user: role.unwrap_or_else(|| profile.identity.username.to_string()),
         dir,
         endpoint,
         database,

@@ -1,4 +1,5 @@
 use super::*;
+use pgate_common::{Sub, Username};
 
 #[test]
 fn ttls_are_read_with_their_unit() {
@@ -70,18 +71,18 @@ fn audit_events_are_listed_with_what_they_say() {
 fn tables_line_up() {
     let locks = [
         LockInfo {
-            sub: "sub-bob".into(),
-            username: Some("bob".into()),
+            sub: Sub::of("sub-bob"),
+            username: Some(Username::of("bob")),
             reason: "stolen laptop".into(),
-            author: "carol".into(),
+            author: Username::of("carol"),
             created_at: 1_000,
             expires_at: None,
         },
         LockInfo {
-            sub: "0b5c".into(),
+            sub: Sub::of("0b5c"),
             username: None,
             reason: "contract ended".into(),
-            author: "carol".into(),
+            author: Username::of("carol"),
             created_at: 1_000,
             expires_at: Some(1_000 + 3 * 3600),
         },

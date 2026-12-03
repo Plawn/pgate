@@ -2,13 +2,14 @@
 
 mod tables;
 
+use std::num::NonZeroU64;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use self::tables::*;
 
 use pgate_common::api::{
-    AuditEvent, AuditQuery, AuditResponse, LockInfo, LockRequest, LockResponse, LocksResponse,
-    SessionInfo, SessionsResponse,
+    AuditEvent, AuditQuery, AuditResponse, LockInfo, LockRequest, LockResponse, LockTarget,
+    LocksResponse, SessionInfo, SessionsResponse,
 };
 
 use crate::commands::{human_duration, not_logged_in, selected_profile};
@@ -19,11 +20,9 @@ use crate::store::Home;
 
 pub struct LockOptions {
     pub profile: Option<String>,
-    /// A user name, or a Keycloak id when `by_sub`.
-    pub user: String,
-    pub by_sub: bool,
+    pub target: LockTarget,
     pub reason: String,
-    pub ttl_secs: Option<u64>,
+    pub ttl_secs: Option<NonZeroU64>,
 }
 
 /// A signed-in administrator: where pgated is, and the token to show it.
@@ -78,21 +77,16 @@ fn accepted(reply: Reply, action: &str) -> Result<Reply> {
 
 pub fn lock(options: LockOptions) -> Result<()> {
     let admin = Admin::open(options.profile)?;
-    let mut request = LockRequest {
+    let request = LockRequest {
+        target: options.target,
         reason: options.reason,
         ttl_secs: options.ttl_secs,
-        ..LockRequest::default()
     };
-    if options.by_sub {
-        request.sub = Some(options.user.clone());
-    } else {
-        request.user = Some(options.user.clone());
-    }
     let reply = admin
         .http
         .post_json(&admin.url(&["locks"])?, &admin.token, &request)?;
     let locked: LockResponse =
-        accepted(reply, &format!("lock {}", options.user))?.json("answer to the lock")?;
+        accepted(reply, &format!("lock {}", request.target))?.json("answer to the lock")?;
     let until = match locked.lock.expires_at {
         Some(at) => format!(" for {}", human_duration(at.saturating_sub(now()))),
         None => String::new(),
@@ -210,6 +204,23 @@ pub fn audit(options: AuditOptions) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// Who `pgate admin lock USER` is about: a user name, or a Keycloak id
+/// with `--sub`.
+pub fn lock_target(user: &str, by_sub: bool) -> Result<LockTarget> {
+    let target = if by_sub {
+        user.parse().map(LockTarget::Sub)
+    } else {
+        user.parse().map(LockTarget::User)
+    };
+    target.map_err(|error| fail(error.to_string()))
+}
+
+/// [`parse_ttl`], for a lock: never zero.
+pub fn parse_lock_ttl(text: &str) -> std::result::Result<NonZeroU64, String> {
+    let secs = parse_ttl(text)?;
+    NonZeroU64::new(secs).ok_or_else(|| "the duration must be greater than zero".to_owned())
 }
 
 /// `30m`, `8h`, `7d`, `90s`, or a bare number of seconds.

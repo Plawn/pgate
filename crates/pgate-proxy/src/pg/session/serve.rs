@@ -92,7 +92,7 @@ pub(super) async fn serve(
         .open(NewSession {
             sub: identity.sub.clone(),
             username: identity.username.clone(),
-            database: database.clone(),
+            database: grant.database.clone(),
             role: role.clone(),
             client_addr: session.peer.to_string(),
             started_at: unix_now(),

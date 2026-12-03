@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use pgate_common::Identity;
+use pgate_common::{DatabaseName, Identity, RoleName};
 
 use super::*;
 use crate::sessions::{CloseReason, NewSession};
@@ -85,7 +85,7 @@ impl Fixture {
     /// A certificate issued a minute ago, as Keycloak described the user.
     async fn certificate(&self, sub: &str, groups: &[&str]) {
         self.directory.set(sub, true, groups);
-        let identity = Identity::new(sub, sub.trim_start_matches("sub-"), groups.iter().copied());
+        let identity = Identity::of(sub, sub.trim_start_matches("sub-"), groups.iter().copied());
         self.locks
             .memberships()
             .record(&identity, unix_now() + HOUR)
@@ -94,15 +94,19 @@ impl Fixture {
 
     fn session(&self, sub: &str, granted_by: &[&str]) -> NewSession {
         NewSession {
-            sub: sub.into(),
-            username: sub.trim_start_matches("sub-").into(),
-            database: "demo".into(),
-            role: "demo_ro".into(),
             started_at: unix_now(),
             expires_at: unix_now() + HOUR,
-            granted_by: granted_by.iter().map(|group| (*group).to_owned()).collect(),
+            granted_by: granted_by
+                .iter()
+                .map(|group| GroupName::of(group))
+                .collect(),
             cert_issued_at: unix_now() - 60,
-            ..NewSession::default()
+            ..NewSession::new(
+                Sub::of(sub),
+                Username::of(sub.trim_start_matches("sub-")),
+                DatabaseName::of("demo"),
+                RoleName::of("demo_ro"),
+            )
         }
     }
 }
@@ -177,10 +181,10 @@ async fn a_user_enabled_again_is_unlocked_unless_an_administrator_locked_it() {
     f.sync.cycle().await.unwrap();
     f.locks
         .lock(LockInfo {
-            sub: "sub-bob".into(),
-            username: Some("bob".into()),
+            sub: Sub::of("sub-bob"),
+            username: Some(Username::of("bob")),
             reason: "stolen laptop".into(),
-            author: "root".into(),
+            author: Username::of("root"),
             created_at: unix_now(),
             expires_at: None,
         })
@@ -200,10 +204,10 @@ async fn a_user_locked_here_is_still_asked_about_once_its_certificate_is_gone() 
     f.directory.set("sub-alice", true, &[]);
     f.locks
         .lock(LockInfo {
-            sub: "sub-alice".into(),
-            username: Some("alice".into()),
+            sub: Sub::of("sub-alice"),
+            username: Some(Username::of("alice")),
             reason: "disabled in Keycloak".into(),
-            author: AUTHOR.into(),
+            author: Username::of(AUTHOR),
             created_at: unix_now(),
             expires_at: Some(unix_now() + HOUR),
         })
@@ -234,7 +238,7 @@ async fn leaving_a_group_ends_the_sessions_that_stood_on_it_alone() {
     assert_eq!(
         writing.closed().await,
         CloseReason::MembershipChanged {
-            groups: vec!["writers".into()]
+            groups: vec![GroupName::of("writers")]
         }
     );
     let memberships = f.locks.memberships();

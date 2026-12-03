@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::{Arc, RwLock};
 
-use pgate_common::Identity;
+use pgate_common::{GroupName, Identity, Sub};
 
 use crate::locks::unix_now;
 use crate::store::{Holder, Store, StoreError, Withdrawal};
@@ -37,13 +37,13 @@ struct Inner {
 #[derive(Default)]
 struct State {
     /// By `sub`. Only without a store: with one, the holders live there.
-    holders: HashMap<String, Holder>,
+    holders: HashMap<Sub, Holder>,
     /// By `sub`.
-    withdrawals: HashMap<String, Withdrawal>,
+    withdrawals: HashMap<Sub, Withdrawal>,
 }
 
 /// `more` added to `groups`, each once.
-fn add(groups: &mut Vec<String>, more: &[String]) {
+fn add(groups: &mut Vec<GroupName>, more: &[GroupName]) {
     for group in more {
         if !groups.contains(group) {
             groups.push(group.clone());
@@ -125,13 +125,13 @@ impl Memberships {
     /// `pgate login`: too strict for a while, never too lax.
     pub async fn withdraw(
         &self,
-        sub: &str,
-        groups: Vec<String>,
+        sub: &Sub,
+        groups: Vec<GroupName>,
         expires_at: u64,
     ) -> Result<(), StoreError> {
         let now = unix_now();
         let withdrawal = Withdrawal {
-            sub: sub.to_owned(),
+            sub: sub.clone(),
             groups,
             at: now,
             expires_at,
@@ -140,7 +140,7 @@ impl Memberships {
             self.inner.store.put_withdrawal(&withdrawal).await?;
         }
         let mut state = self.write();
-        if let Some(holder) = state.holders.get_mut(sub) {
+        if let Some(holder) = state.holders.get_mut(sub.as_str()) {
             holder
                 .groups
                 .retain(|group| !withdrawal.groups.contains(group));
@@ -182,9 +182,11 @@ impl Memberships {
 
     /// The groups a certificate of `sub` issued at `issued_at` must not be
     /// believed on. Empty for most.
-    pub fn withdrawn(&self, sub: &str, issued_at: u64) -> Vec<String> {
+    pub fn withdrawn(&self, sub: &str, issued_at: u64) -> Vec<GroupName> {
         match self.read().withdrawals.get(sub) {
-            Some(withdrawal) if withdrawal.expires_at > unix_now() && issued_at <= withdrawal.at => {
+            Some(withdrawal)
+                if withdrawal.expires_at > unix_now() && issued_at <= withdrawal.at =>
+            {
                 withdrawal.groups.clone()
             }
             _ => Vec::new(),
@@ -193,7 +195,7 @@ impl Memberships {
 
     /// `identity` as its certificate of `issued_at` may still be believed:
     /// without the groups withdrawn since, which are returned on the side.
-    pub fn current(&self, identity: &Identity, issued_at: u64) -> (Identity, Vec<String>) {
+    pub fn current(&self, identity: &Identity, issued_at: u64) -> (Identity, Vec<GroupName>) {
         let withdrawn = self.withdrawn(&identity.sub, issued_at);
         let mut current = identity.clone();
         current.groups.retain(|group| !withdrawn.contains(group));
@@ -208,7 +210,12 @@ impl Memberships {
 
     /// Whether a session that `granted_by` allowed (any one of these groups
     /// was enough) has lost all of them. Returns the groups it lost.
-    pub fn revokes(&self, sub: &str, issued_at: u64, granted_by: &[String]) -> Option<Vec<String>> {
+    pub fn revokes(
+        &self,
+        sub: &str,
+        issued_at: u64,
+        granted_by: &[GroupName],
+    ) -> Option<Vec<GroupName>> {
         if granted_by.is_empty() {
             return None;
         }
@@ -230,13 +237,13 @@ mod tests {
     async fn holders_add_up_the_groups_of_their_valid_certificates() {
         let memberships = Memberships::default();
         let now = unix_now();
-        let alice = Identity::new("sub-alice", "alice", ["read", "write"]);
+        let alice = Identity::of("sub-alice", "alice", ["read", "write"]);
         memberships.record(&alice, now + HOUR).await;
         // A newer certificate with fewer groups: the older one still has both.
-        let fewer = Identity::new("sub-alice", "alice", ["read", "ops"]);
+        let fewer = Identity::of("sub-alice", "alice", ["read", "ops"]);
         memberships.record(&fewer, now + 2 * HOUR).await;
         // Expired: forgotten.
-        let gone = Identity::new("sub-gone", "gone", ["read"]);
+        let gone = Identity::of("sub-gone", "gone", ["read"]);
         memberships.record(&gone, now - 1).await;
 
         let holders = memberships.holders().await.unwrap();
@@ -249,12 +256,16 @@ mod tests {
     async fn a_withdrawal_concerns_the_certificates_issued_before_it() {
         let memberships = Memberships::default();
         let now = unix_now();
-        let alice = Identity::new("sub-alice", "alice", ["read", "write"]);
+        let alice = Identity::of("sub-alice", "alice", ["read", "write"]);
         memberships.record(&alice, now + HOUR).await;
         assert!(memberships.withdrawn("sub-alice", now - 10).is_empty());
 
         memberships
-            .withdraw("sub-alice", vec!["write".into()], now + HOUR)
+            .withdraw(
+                &Sub::of("sub-alice"),
+                vec![GroupName::of("write")],
+                now + HOUR,
+            )
             .await
             .unwrap();
         assert_eq!(memberships.withdrawn("sub-alice", now - 10), ["write"]);
@@ -268,8 +279,8 @@ mod tests {
         assert_eq!(current.groups, ["read"]);
         assert_eq!(lost, ["write"]);
 
-        let granted = |groups: &[&str]| -> Vec<String> {
-            groups.iter().map(|group| (*group).to_owned()).collect()
+        let granted = |groups: &[&str]| -> Vec<GroupName> {
+            groups.iter().map(|group| GroupName::of(group)).collect()
         };
         // One granting group left is enough to keep a session.
         assert_eq!(
@@ -288,7 +299,7 @@ mod tests {
         let memberships = Memberships::default();
         let now = unix_now();
         memberships
-            .withdraw("sub-alice", vec!["write".into()], now - 1)
+            .withdraw(&Sub::of("sub-alice"), vec![GroupName::of("write")], now - 1)
             .await
             .unwrap();
         assert!(memberships.withdrawn("sub-alice", now - 10).is_empty());

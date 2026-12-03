@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use super::fake_pg::*;
 use super::pg::*;
-use pgate_common::Identity;
+use pgate_common::{DatabaseName, GroupName, Identity, RoleName};
 use pgate_proxy::config::{ListenerSettings, PolicyRule};
 use pgate_proxy::pg::upstream::{Target, Targets};
 use pgate_proxy::policy::Policy;
@@ -13,9 +13,9 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 pub fn policy(targets: &Targets) -> Policy {
     let rule = |group: &str, roles: &[&str]| PolicyRule {
-        group: group.into(),
-        database: "demo".into(),
-        roles: roles.iter().map(|&role| role.to_owned()).collect(),
+        group: GroupName::of(group),
+        database: DatabaseName::of("demo"),
+        roles: roles.iter().map(|&role| RoleName::of(role)).collect(),
     };
     let rules = vec![
         rule("db-app-read", &["demo_ro"]),
@@ -36,7 +36,7 @@ pub async fn proxy_in_front_of(target: &FakePostgres) -> Server {
 }
 
 pub fn alice() -> Identity {
-    Identity::new("sub-alice", "alice", ["db-app-read"])
+    Identity::of("sub-alice", "alice", ["db-app-read"])
 }
 
 /// What a client holds once its session is open.

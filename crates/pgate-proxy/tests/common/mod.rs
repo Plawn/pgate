@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use pgate_ca::CertificateAuthority;
 use pgate_common::api::LockInfo;
+use pgate_common::{Sub, Username};
 use pgate_proxy::ca::UserCa;
 use pgate_proxy::config::{DatabaseSettings, RoleSettings};
 use pgate_proxy::pg::tls::PgTls;
@@ -62,10 +63,10 @@ pub fn store() -> Store {
 /// A lock on `sub`, without an end.
 pub fn lock(sub: &str) -> LockInfo {
     LockInfo {
-        sub: sub.into(),
+        sub: Sub::of(sub),
         username: None,
         reason: "left the company".into(),
-        author: "root".into(),
+        author: Username::of("root"),
         created_at: pgate_proxy::locks::unix_now(),
         expires_at: None,
     }

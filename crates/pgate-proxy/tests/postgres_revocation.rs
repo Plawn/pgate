@@ -81,7 +81,11 @@ async fn leaving_the_group_drops_the_open_session_and_refuses_the_next() {
     // What the Keycloak synchronization does when bob leaves the group.
     let memberships = setup.server.locks.memberships();
     memberships
-        .withdraw("sub-bob", vec!["db-app-write".into()], unix_now() + 3600)
+        .withdraw(
+            &pgate_common::Sub::of("sub-bob"),
+            vec![pgate_common::GroupName::of("db-app-write")],
+            unix_now() + 3600,
+        )
         .await
         .unwrap();
     pgate_proxy::revocation::sync(&setup.server.locks, &setup.server.sessions).await;

@@ -4,6 +4,7 @@
 mod common;
 
 use pgate_common::api::{DatabaseAccess, DatabasesResponse, ProxyResponse};
+use pgate_common::{DatabaseName, RoleName};
 use pgate_proxy::PgatedApp;
 use pgate_proxy::config::{PgateSettings, UpstreamTls};
 use pgate_proxy::locks::Locks;
@@ -90,8 +91,8 @@ async fn databases_lists_only_what_the_groups_grant(app: TestApp, jwt: TestJwt) 
     };
     let demo = |roles: &[&str]| {
         vec![DatabaseAccess {
-            name: "demo".into(),
-            roles: roles.iter().map(|&role| role.to_owned()).collect(),
+            name: DatabaseName::of("demo"),
+            roles: roles.iter().map(|&role| RoleName::of(role)).collect(),
         }]
     };
 

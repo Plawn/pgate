@@ -82,14 +82,14 @@ pub(super) fn locks_table(locks: &[LockInfo], now: u64) -> String {
         .iter()
         .map(|lock| {
             vec![
-                lock.username.clone().unwrap_or_else(|| "-".to_owned()),
-                lock.sub.clone(),
+                lock.username.as_deref().unwrap_or("-").to_owned(),
+                lock.sub.to_string(),
                 ago(lock.created_at, now),
                 match lock.expires_at {
                     Some(at) => format!("in {}", human_duration(at.saturating_sub(now))),
                     None => "never".to_owned(),
                 },
-                lock.author.clone(),
+                lock.author.to_string(),
                 lock.reason.clone(),
             ]
         })
@@ -105,10 +105,10 @@ pub(super) fn sessions_table(sessions: &[SessionInfo], now: u64) -> String {
         .iter()
         .map(|session| {
             vec![
-                session.id.clone(),
-                session.username.clone(),
-                session.database.clone(),
-                session.role.clone(),
+                session.id.to_string(),
+                session.username.to_string(),
+                session.database.to_string(),
+                session.role.to_string(),
                 session.client_addr.clone(),
                 ago(session.started_at, now),
                 format!(

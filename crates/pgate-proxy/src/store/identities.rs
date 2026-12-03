@@ -18,14 +18,14 @@ impl Store {
     }
 
     /// The identity last seen under `username`.
-    pub async fn find_sub(&self, username: &str) -> Result<Option<String>, StoreError> {
+    pub async fn find_sub(&self, username: &str) -> Result<Option<Sub>, StoreError> {
         let row: Option<(String,)> = sqlx::query_as(
             "SELECT sub FROM pgate_identities WHERE username = $1 ORDER BY seen_at DESC LIMIT 1",
         )
         .bind(username)
         .fetch_optional(self.pool()?)
         .await?;
-        Ok(row.map(|(sub,)| sub))
+        row.map(|(sub,)| name(sub)).transpose()
     }
 
     /// Records a certificate issued to `holder`. The groups add up with the
@@ -41,9 +41,9 @@ impl Store {
                      ELSE excluded.groups END, \
                  cert_expires_at = greatest(known.cert_expires_at, excluded.cert_expires_at)",
         )
-        .bind(&holder.sub)
-        .bind(&holder.username)
-        .bind(&holder.groups)
+        .bind(holder.sub.as_str())
+        .bind(holder.username.as_str())
+        .bind(texts(&holder.groups))
         .bind(stamp(holder.expires_at) as f64)
         .execute(self.pool()?)
         .await?;
@@ -58,15 +58,16 @@ impl Store {
         )
         .fetch_all(self.pool()?)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(sub, username, groups, expires_at)| Holder {
-                sub,
-                username,
-                groups,
-                expires_at: secs(expires_at),
+        rows.into_iter()
+            .map(|(sub, username, groups, expires_at)| {
+                Ok(Holder {
+                    sub: name(sub)?,
+                    username: name(username)?,
+                    groups: names(groups)?,
+                    expires_at: secs(expires_at),
+                })
             })
-            .collect())
+            .collect()
     }
 
     /// The withdrawals in force.
@@ -78,15 +79,16 @@ impl Store {
         )
         .fetch_all(self.pool()?)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(sub, groups, at, expires_at)| Withdrawal {
-                sub,
-                groups,
-                at: secs(at),
-                expires_at: secs(expires_at),
+        rows.into_iter()
+            .map(|(sub, groups, at, expires_at)| {
+                Ok(Withdrawal {
+                    sub: name(sub)?,
+                    groups: names(groups)?,
+                    at: secs(at),
+                    expires_at: secs(expires_at),
+                })
             })
-            .collect())
+            .collect()
     }
 
     /// Writes a withdrawal on top of the one the identity may already have,
@@ -103,8 +105,8 @@ impl Store {
                      ELSE excluded.groups END, \
                  expires_at = greatest(known.expires_at, excluded.expires_at)",
         )
-        .bind(&withdrawal.sub)
-        .bind(&withdrawal.groups)
+        .bind(withdrawal.sub.as_str())
+        .bind(texts(&withdrawal.groups))
         .bind(stamp(withdrawal.at) as f64)
         .bind(stamp(withdrawal.expires_at) as f64)
         .execute(&mut *tx)
@@ -113,13 +115,13 @@ impl Store {
             "UPDATE pgate_identities SET groups = \
                  ARRAY(SELECT unnest(groups) EXCEPT SELECT unnest($2::text[])) WHERE sub = $1",
         )
-        .bind(&withdrawal.sub)
-        .bind(&withdrawal.groups)
+        .bind(withdrawal.sub.as_str())
+        .bind(texts(&withdrawal.groups))
         .execute(&mut *tx)
         .await?;
         sqlx::query("SELECT pg_notify($1, $2)")
             .bind(LOCKS_CHANNEL)
-            .bind(&withdrawal.sub)
+            .bind(withdrawal.sub.as_str())
             .execute(&mut *tx)
             .await?;
         tx.commit().await

@@ -134,7 +134,7 @@ pub fn serve(stream: TcpStream, addr: SocketAddr, state: &Mutex<State>, ca: &Cer
                 (403, json!({ "error": "this identity is locked" }))
             } else {
                 let request: Value = serde_json::from_slice(&body).unwrap();
-                let identity = Identity::new("sub-alice", "alice", ["db-app-read", "db-app-write"]);
+                let identity = Identity::of("sub-alice", "alice", ["db-app-read", "db-app-write"]);
                 let issued = ca
                     .sign_csr(
                         request["csr"].as_str().unwrap(),

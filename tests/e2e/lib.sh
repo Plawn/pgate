@@ -47,6 +47,7 @@ pgate:
       dbname: demo
       tls: verify-full
       tls_ca: $root/dev/certs/target-ca.crt
+      record_sessions: true
       roles:
         demo_ro: { password: demo_ro }
         demo_rw: { password: demo_rw }
@@ -76,6 +77,12 @@ pgate:
   audit:
     store: true
     retention_days: 1
+  recording:
+    bucket: $recording_bucket
+    prefix: e2e-$$/
+    endpoint: $minio
+    retention_days: 1
+    flush_secs: 2
   store:
     url: postgres://pgate:pgate@localhost:5442/pgate_e2e
 YAML
@@ -86,6 +93,7 @@ start_pgated() { # directory, api port, pg port, certificate lifetime
   (
     cd "$work/$1"
     ulimit -n 8192 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
+    export AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin
     exec "$pgated" >"$work/logs/$1.log" 2>&1
   ) &
   pids+=($!)
@@ -231,4 +239,29 @@ bench() { # label, sessions, seconds, environment…
   else
     record load direct "$label" fail "$(echo "$out" | tail -3 | tr '\n' ' ' | cut -c1-300)"
   fi
+}
+
+# A recorded session (docs/session-recording.md): what alice runs on demo is
+# read back by carol, with how the target answered.
+recorded() {
+  local marker="e2e_recorded_$$" session out=""
+  psql_as "$work/creds/alice" demo demo_ro -v ON_ERROR_STOP=0 \
+    -c "select '$marker' from widgets" -c 'select * from no_such_table' >/dev/null 2>&1 || true
+  # The last segment is written once the session is over.
+  for _ in $(seq 1 50); do
+    session="$("$pgate" --profile carol admin audit --event recording_stored --user alice \
+      --limit 1 --json | python3 -c 'import json,sys; print(json.loads(sys.stdin.readline())["session"])' \
+      2>/dev/null)" || session=""
+    out="$("$pgate" --profile carol admin replay --session "${session:-none}" --json 2>&1)" || true
+    [[ "$out" == *"$marker"* ]] && break
+    sleep 0.2
+  done
+  if [[ "$out" == *"$marker"* && "$out" == *'"code":"42P01"'* && "$out" == *'"type":"end"'* ]] \
+    && "$pgate" --profile carol admin replay --session "$session" | grep -q "$marker"; then
+    record security direct session_recorded ok "session $session replayed: $(echo "$out" | wc -l | tr -d ' ') lines"
+  else
+    record security direct session_recorded fail "$(echo "$out" | tr '\n' ' ' | cut -c1-300)"
+  fi
+  refused recording_not_for_users 'admin|forbidden|not allowed|role' -- \
+    "$pgate" --profile alice admin replay --session "${session:-none}"
 }

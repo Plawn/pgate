@@ -119,6 +119,8 @@ Rust tournent dans des conteneurs et y téléchargent leur pilote ; ils
 joignent `pgated`, lancé sur l'hôte, par `host.docker.internal`. La suite crée
 sur la base cible une base `e2e` et un rôle `e2e_rw`, et sa propre base
 d'état `pgate_e2e` : elle ne touche ni à `demo` ni à l'état de développement.
+Elle enregistre les sessions de `demo` dans le bucket `pgate-e2e-recordings`
+du MinIO de `docker-compose.yml`, créé par `dev/minio-bucket.sh`.
 Le rapport est dans `target/e2e/report.md`, les sorties de chaque client dans
 `target/e2e/out/`.
 

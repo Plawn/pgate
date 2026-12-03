@@ -212,6 +212,11 @@ pgate admin audit --session <id> --json
 Filtres `--user`, `--sub`, `--event`, `--database`, `--session`, `--since`,
 `--limit`. Voir [`audit.md`](audit.md).
 
+`pgate admin replay --session <id>` relit ce qu'une session enregistrée a
+exécuté, dans l'ordre, avec la durée et le résultat de chaque requête ;
+`--json` donne une ligne JSON par ligne d'enregistrement. Voir
+[`session-recording.md`](session-recording.md#relire).
+
 ## Erreurs courantes
 
 | Message | Cause |

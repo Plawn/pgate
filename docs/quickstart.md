@@ -24,6 +24,10 @@ docker compose up -d      # Keycloak, base cible (TLS), base d'état
 
 Le script garde les fichiers existants, sauf avec `--force`.
 
+Pour essayer l'[enregistrement des sessions](session-recording.md), un MinIO
+est aussi dans `docker-compose.yml` ; `dev/minio-bucket.sh` y crée le bucket
+et dit avec quelles variables lancer `pgated`.
+
 ## 2. Lancer `pgated`
 
 ```sh

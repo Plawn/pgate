@@ -22,6 +22,7 @@
 - [Authentification vers la base par certificat](upstream-cert-auth.md)
   - [Jeton IAM vers Amazon RDS et Aurora](upstream-rds-iam.md)
 - [Audit et observabilité](audit.md)
+  - [Enregistrement des sessions](session-recording.md)
 - [Révocation](revocation.md)
 - [Limites de débit](rate-limits.md)
 - [Runbook](runbook.md)

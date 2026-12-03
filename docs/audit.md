@@ -22,12 +22,15 @@ Chaque événement de sécurité est émis une fois et va à deux endroits :
 | `pg_auth_failed` | une connexion est refusée avant la session | `reason`, `peer`, `role` |
 | `pg_access_denied` | la politique refuse la base ou le rôle | `peer`, `role`, `withdrawn` |
 | `pg_upstream_failed` | la base cible ne répond pas ou refuse | `role`, `error` |
-| `pg_session_start` | une session est ouverte | `peer`, `serial`, `role`, `group` |
+| `pg_session_start` | une session est ouverte | `peer`, `serial`, `role`, `group`, `recorded` |
 | `pg_session_end` | elle se termine | `reason`, `started_at`, `duration_ms`, `bytes_from_client`, `bytes_to_client`, `peer`, `serial`, `role`, `group` |
 | `pg_query` | une requête passe ([si demandé](#journal-des-requêtes)) | `kind`, `statement`, `truncated`, `role` |
 | `identity_locked`, `identity_unlocked` | un verrou est posé ou levé | `reason`, `author` |
 | `session_killed`, `session_withdrawn`, `groups_withdrawn` | une session est fermée par un administrateur ou par le suivi de Keycloak | selon le cas |
 | `access_requested`, `access_approved`, `access_denied`, `access_expired` | un accès temporaire est demandé, accordé, refusé, arrive à son terme ([`access-requests.md`](access-requests.md#audit)) | `request`, `role`, `reason` ou `author`, `expires_at` |
+| `recording_stored` | l'enregistrement d'une session est complet dans l'archive ([`session-recording.md`](session-recording.md)) | `role`, `segments`, `statements`, `bytes`, `lost` |
+| `recording_lost` | des requêtes d'une session enregistrée n'ont pas pu l'être | `reason` (`queue_full`, `archive`, `not_followed`), `statements`, `error` |
+| `recording_read` | un administrateur relit un enregistrement | `segment`, `segments`, `author` |
 | `policy_reloaded`, `policy_reload_failed` | la politique est relue | — |
 
 Tous portent `sub`, `username`, `session` et `database` quand ils ont un
@@ -116,6 +119,10 @@ Les données d'un `COPY`, les résultats et les réponses de la base ne sont
 pas journalisés. Le relais n'attend pas le journal : une requête n'est ni
 retardée ni refusée parce qu'elle n'a pas pu être écrite.
 
+Pour savoir aussi comment la base a répondu (statut, durée, nombre de
+lignes), et le garder dans une archive que personne ne modifie : l'
+[enregistrement des sessions](session-recording.md).
+
 ## Métriques
 
 `GET /metrics`, format Prometheus, à collecter instance par instance depuis
@@ -132,6 +139,9 @@ le réseau interne.
 | `pgate_certs_refused_total{reason}` | compteur | demandes refusées (identité verrouillée…) |
 | `pgate_locks_active` | jauge | verrous en vigueur |
 | `pgate_audit_dropped_total` | compteur | événements d'audit qui n'ont pas atteint la base d'état |
+| `pgate_recording_dropped_total{reason}` | compteur | requêtes absentes d'un enregistrement de session (`queue_full`, `archive`) |
+| `pgate_recording_unfollowed_total` | compteur | sessions enregistrées que `pgated` a cessé de suivre avant leur fin |
+| `pgate_recording_segments_total`, `pgate_recording_bytes_total` | compteur | segments d'enregistrement écrits dans l'archive, et leur taille compressée |
 | `pgate_directory_sync_*` | — | [suivi de Keycloak](keycloak-sync.md#métriques-et-alerte) |
 
 `reason` de `pgate_pg_connections_refused_total` : les raisons de
@@ -145,7 +155,8 @@ S'y ajoutent les métriques HTTP de l'API de contrôle.
 À surveiller : `pgate_pg_connections_refused_total{reason="upstream_failed"}`
 qui monte (une base cible ne répond plus),
 `{reason="locks_unavailable"}` (base d'état injoignable : plus personne
-n'entre), `pgate_audit_dropped_total` qui bouge, `pgate_pg_sessions_active`
+n'entre), `pgate_audit_dropped_total`, `pgate_recording_dropped_total` ou
+`pgate_recording_unfollowed_total` qui bougent, `pgate_pg_sessions_active`
 proche de `max_sessions`.
 
 ## Tableau de bord Grafana

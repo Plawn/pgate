@@ -100,6 +100,11 @@ Une session ne survit pas à son certificat : elle est fermée à l'échéance.
   journal contient le texte SQL, littéraux compris, mais jamais les valeurs
   des paramètres liés ni les résultats
   ([`audit.md`](audit.md#journal-des-requêtes)).
+- **Il n'enregistre pas les sessions par défaut, et jamais leurs résultats.**
+  Activé par base, l'enregistrement garde le texte SQL, le statut, la durée
+  et le nombre de lignes dans un bucket S3 sous Object Lock ; il ne retient
+  pas le relais, une perte est comptée et auditée, pas empêchée
+  ([`session-recording.md`](session-recording.md#ce-qui-peut-manquer)).
 - **Il ne vérifie pas l'adresse annoncée par un répartiteur.** L'en-tête
   PROXY protocol et `X-Forwarded-For` sont crus tels quels quand ils sont
   activés.
@@ -110,4 +115,5 @@ Les limites de chaque fonction sont listées dans sa page :
 [`proxy.md`](proxy.md#limites-connues),
 [`revocation.md`](revocation.md#limites-connues),
 [`keycloak-sync.md`](keycloak-sync.md#limites-connues),
-[`upstream-cert-auth.md`](upstream-cert-auth.md#limites).
+[`upstream-cert-auth.md`](upstream-cert-auth.md#limites),
+[`session-recording.md`](session-recording.md#limites).

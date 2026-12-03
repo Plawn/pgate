@@ -119,6 +119,7 @@ la politique cite. Lu au démarrage seulement.
 | `connect_timeout_secs` | 10 | Budget pour joindre la cible et s'y authentifier. |
 | `log_queries` | `false` | `true` : chaque requête va dans la piste d'audit ([`audit.md`](audit.md#journal-des-requêtes)). |
 | `log_queries_max_bytes` | 4096 | Au-delà, le texte journalisé est coupé. |
+| `record_sessions` | `false` | `true` : ce que chaque session exécute et la réponse de la base vont dans l'archive de `pgate.recording` ([`session-recording.md`](session-recording.md)). Refusé au démarrage sans `recording.bucket`. |
 
 La connexion à la cible est décrite dans
 [`proxy.md`](proxy.md#connexion-à-la-base-cible).
@@ -186,6 +187,27 @@ Voir [`sync-webhook.md`](sync-webhook.md).
 
 Voir [`audit.md`](audit.md).
 
+## `pgate.recording` — enregistrement des sessions
+
+L'archive des bases en `record_sessions: true` : un bucket S3 sous Object
+Lock. Les identifiants AWS viennent de la chaîne standard, jamais de ce
+fichier.
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `bucket` | vide | Le bucket. Vide : pas d'archive, `record_sessions` est refusé et la relecture répond `501`. |
+| `prefix` | vide | Mis devant chaque clé (`prod/`). Lettres, chiffres, `-`, `_`, `.`, `/`. |
+| `region` | la région de l'environnement (`AWS_REGION`…) | Région du bucket. Sans région nulle part ni `endpoint`, `pgated` ne démarre pas. |
+| `endpoint` | vide | Adresse d'un service compatible S3 (MinIO…), le bucket dans le chemin. Vide : Amazon S3. |
+| `object_lock` | `compliance` | `compliance`, `governance` ou `bucket-default` (rien n'est demandé, la rétention par défaut du bucket s'applique). |
+| `retention_days` | 365 | Durée du verrou de chaque segment ; jamais `0`. Sans effet en `bucket-default`. |
+| `max_statement_bytes` | 16384 | Au-delà, le texte enregistré est coupé. |
+| `queue_statements` | 4096 | Requêtes d'une session qui peuvent attendre d'être écrites ; au-delà elles sont perdues, et comptées. |
+| `segment_bytes` | 1048576 | Un segment est écrit quand il atteint cette taille (avant compression)… |
+| `flush_secs` | 10 | …ou après ce délai. |
+
+Voir [`session-recording.md`](session-recording.md).
+
 ## Hors de `pgate`
 
 Clés du socle r2e, dans les mêmes fichiers :
@@ -226,6 +248,10 @@ colonne « Image » donne le défaut de `deploy/application.yaml`, la colonne
 | `PGATE_KEYCLOAK_ADMIN_URL` | `keycloak_sync.admin_url` | vide | vide |
 | `PGATE_SYNC_WEBHOOK_SECRET` | `sync_webhook.secret` | vide | `pgate-webhook-dev-secret` |
 | `PGATE_ACCESS_WEBHOOK_URL` | `access_requests.webhook_url` | vide | vide |
+| `PGATE_RECORDING_BUCKET` | `recording.bucket` | vide | vide |
+| `PGATE_RECORDING_PREFIX` | `recording.prefix` | vide | vide |
+| `PGATE_RECORDING_REGION` | `recording.region` | vide | vide |
+| `PGATE_RECORDING_ENDPOINT` | `recording.endpoint` | vide | vide |
 | `PGATE_LOG_FORMAT` | `tracing.format` | `json` | `pretty` |
 | `R2E_SERVER_PORT` | `server.port` | `8080` | `8080` |
 
@@ -236,6 +262,7 @@ Variables du seul fichier de développement, pour la base `demo` :
 | `PGATE_DEMO_HOST` | `host` | `localhost` |
 | `PGATE_DEMO_TLS_CA` | `tls_ca` | `../../dev/certs/target-ca.crt` |
 | `PGATE_DEMO_LOG_QUERIES` | `log_queries` | `false` |
+| `PGATE_DEMO_RECORD_SESSIONS` | `record_sessions` | `false` |
 | `PGATE_DEMO_RO_PASSWORD` | `roles.demo_ro.password` | `demo_ro` |
 | `PGATE_DEMO_RW_PASSWORD` | `roles.demo_rw.password` | `demo_rw` |
 

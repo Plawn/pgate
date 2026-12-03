@@ -14,7 +14,8 @@
 #      the certificate (mTLS), and through `pgate db proxy`;
 #   4. plays the refusals: no certificate, unknown CA, database or role not
 #      granted, lock and expiry during a session, expired certificate, a
-#      role asked for, approved by somebody else, and the end of that access;
+#      role asked for, approved by somebody else, and the end of that access,
+#      a recorded session replayed by an administrator;
 #   5. compares pgbench through pgated with pgbench straight to PostgreSQL,
 #      then holds several hundred sessions at once.
 #
@@ -44,6 +45,7 @@ short_api_port=18081 short_pg_port=16433 short_ttl=15
 tunnel_port=16440
 access_ttl=20                     # seconds a requested role is held
 keycloak="http://localhost:8081"
+minio="http://localhost:9002" recording_bucket=pgate-e2e-recordings
 gateway=host.docker.internal      # the host, seen from a client container
 pg_image=postgres:17-alpine
 
@@ -53,7 +55,8 @@ skipped() { [[ "$skip" == *" $1 "* ]]; }
 
 compose() { docker compose -f "$root/docker-compose.yml" "$@"; }
 
-# config, start_pgated, login, the client runners, refused, psql_as, bench.
+# config, start_pgated, login, the client runners, refused, psql_as, bench,
+# recorded.
 # shellcheck source=tests/e2e/lib.sh
 . "$root/tests/e2e/lib.sh"
 
@@ -84,6 +87,8 @@ for _ in $(seq 1 180); do
 done
 curl -sf -o /dev/null "$keycloak/realms/pgate/.well-known/openid-configuration" \
   || die "Keycloak does not answer on $keycloak"
+
+"$root/dev/minio-bucket.sh" "$recording_bucket" >/dev/null || die "no bucket for the recordings"
 
 target_sql() { compose exec -T postgres-target psql -X -q -v ON_ERROR_STOP=1 -U postgres "$@"; }
 
@@ -185,6 +190,7 @@ if ! skipped security; then
   else
     record security direct granted_access fail "$out"
   fi
+  recorded
   refused database_not_granted 'not allowed|denied|permission|access' -- \
     psql_as "$work/creds/alice" e2e e2e_rw -c 'select 1'
   refused role_not_granted 'not allowed|denied|permission|access' -- \

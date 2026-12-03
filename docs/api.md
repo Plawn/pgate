@@ -217,6 +217,34 @@ récents d'abord ([`audit.md`](audit.md)).
 d'état, ou `pgate.audit.store: false`) ; la réponse ne contient que ses
 derniers événements. `503` si la base d'état ne répond pas.
 
+## `GET /api/v1/admin/sessions/{id}/recording`
+
+Réservé au rôle `pgate-admin`. Un segment de l'enregistrement d'une session
+([`session-recording.md`](session-recording.md)) ; `?segment=N`, `0` par
+défaut. On lit tout en avançant jusqu'à `segments`, relu à chaque réponse :
+l'enregistrement d'une session ouverte grandit.
+
+```json
+{
+  "session": "8235ee99bb58",
+  "segment": 0,
+  "segments": 1,
+  "lines": [
+    { "type": "start", "session": "8235ee99bb58", "username": "alice", "…": "…" },
+    { "type": "statement", "seq": 1, "at_ms": 1796289245120, "duration_ms": 3,
+      "kind": "query", "statement": "select 1", "status": "ok",
+      "tag": "SELECT 1", "rows": 1 },
+    { "type": "end", "ended_at_ms": 1796289310000, "reason": "closed",
+      "statements": 1, "lost": 0 }
+  ]
+}
+```
+
+`404` : pas d'enregistrement pour cette session, ou pas de tel segment.
+`501` : pas d'archive configurée. `503` : l'archive ne répond pas ou refuse.
+`500` : un segment qui n'est pas ce que `pgated` écrit. Chaque lecture
+laisse un événement `recording_read`.
+
 ## `GET /healthz`, `GET /readyz`
 
 Sans authentification. `/healthz` répond `200` tant que le processus tourne.

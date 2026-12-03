@@ -202,6 +202,27 @@ doit répondre sur `host:port` avec un certificat que `tls_ca` vérifie.
 Rien à redémarrer côté `pgated` quand la cible revient : chaque connexion
 est une nouvelle tentative.
 
+## L'archive des enregistrements est en panne
+
+Symptômes : `pgate_recording_dropped_total{reason="archive"}` monte,
+événements `recording_lost` avec `error`, `pgate admin replay` répond `503`.
+
+Les sessions continuent : l'enregistrement ne retient jamais le relais. Ce
+qui est exécuté pendant la panne sur une base enregistrée ne l'est pas, sauf
+ce qui tient dans un segment réessayé (5 s). Le champ `error` dit quoi :
+
+- `cannot be reached` : réseau, DNS, ou plus d'identifiants AWS (rôle de la
+  tâche retiré, jeton expiré) ;
+- `answered 403` : la politique IAM ne donne plus `s3:PutObject` ou
+  `s3:PutObjectRetention` ;
+- `answered 400 … ObjectLockConfiguration` : le bucket n'a pas Object Lock ;
+  il faut un bucket créé avec, ou `object_lock: bucket-default`.
+
+Si l'enregistrement est une obligation et non un confort, fermer l'accès
+aux bases concernées le temps de la panne : verrou sur les identités, ou
+règle retirée de la politique. Les requêtes passées entre-temps restent
+dans la piste d'audit si `log_queries` est actif sur la base.
+
 ## Une instance s'arrête ou disparaît
 
 **Arrêt propre** (mise à jour, `SIGTERM`) : les sessions ont
@@ -233,6 +254,7 @@ sortie standard du conteneur (`docker service logs pgate_pgated`).
 | certificat ou clé illisible | le secret n'est pas lisible par l'uid 65532, ou le fichier n'est pas du PEM |
 | `cannot migrate the state store` / connexion refusée | la base d'état est injoignable ou le rôle n'a pas le droit de créer ses tables |
 | URL Keycloak qui n'est pas en `https` | `allow_insecure_jwks_url` est à `false` en production : l'issuer et l'URL d'admin doivent être en `https` |
+| `record_sessions needs pgate.recording.bucket`, `pgate.recording needs the region of the bucket` | une base demande l'enregistrement sans archive, ou l'archive n'a pas de région ([`session-recording.md`](session-recording.md#activer)) |
 | adresse déjà utilisée | deux `pgated` sur la même machine et le même port |
 
 Le conteneur démarre mais reste `unhealthy` : `/health` ne répond pas sur le

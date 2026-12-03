@@ -25,7 +25,7 @@ première requête. Les raisons des choix sont dans
 
 | Crate | Binaire | Rôle |
 |---|---|---|
-| `crates/pgate-common` | — | types partagés (identité, erreurs) |
+| `crates/pgate-common` | — | types partagés (identité, erreurs, lignes d'un enregistrement) |
 | `crates/pgate-ca` | — | CA interne et format des certificats |
 | `crates/pgate-proxy` | `pgated` | port PostgreSQL et API de contrôle |
 | `crates/pgate-cli` | `pgate` | login, `db ls / connect / env / proxy`, `admin` |

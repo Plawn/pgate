@@ -12,10 +12,13 @@ existent et ce qu'ils valent par défaut.
 |---|---|---|
 | Développement | `crates/pgate-proxy/application.yaml` | `crates/pgate-proxy/` |
 | Image | `deploy/application.yaml`, copié en `/etc/pgate/application.yaml` | `/etc/pgate` |
+| Démo (`docker compose --profile demo`) | celui de l'image, plus `deploy/demo/application-site.yaml` | `/etc/pgate` |
 
 Dans l'image, `/etc/pgate/application-site.yaml` est posé par-dessus, clé par
 clé (profil `site`) : c'est là que vont les bases et la politique d'un site.
 Les couches sont décrites dans [`deployment.md`](deployment.md#configuration).
+La démo ([`quickstart.md`](quickstart.md#sans-rust--la-démo-en-conteneur)) en
+est l'exemple le plus court qui démarre.
 
 Dans ces fichiers :
 

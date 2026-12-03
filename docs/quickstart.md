@@ -66,6 +66,36 @@ Les utilisateurs du realm de développement et leurs groupes sont décrits dans
 [`keycloak.md`](keycloak.md#realm-de-développement). Le détail des commandes
 est dans [`cli.md`](cli.md).
 
+## Sans Rust : la démo en conteneur
+
+Pour voir tourner `pgated` tel qu'il est livré, sans le compiler sur le
+poste : le profil `demo` de `docker-compose.yml` construit l'image et la lance
+sur les mêmes services, aux mêmes adresses. Il remplace l'étape 2 (ne pas
+lancer les deux à la fois : mêmes ports).
+
+```sh
+./dev/gen-certs.sh                            # une fois
+docker compose --profile demo up -d --build   # première construction : quelques minutes
+docker compose --profile demo logs -f pgated
+```
+
+La configuration est celle de l'image
+([`deploy/application.yaml`](https://github.com/Plawn/pgate/blob/master/deploy/application.yaml)),
+complétée comme le ferait un site par un `application-site.yaml` :
+[`deploy/demo/application-site.yaml`](https://github.com/Plawn/pgate/blob/master/deploy/demo/application-site.yaml)
+(la base `demo`, la politique ci-dessus, les secrets du realm de
+développement, `log_queries` activé) et par les variables `PGATE_*` du service
+`pgated` dans `docker-compose.yml`. C'est le plus court exemple complet d'une
+configuration qui démarre ; rien n'y est à reprendre tel quel en production.
+
+La CA utilisateurs est créée au premier démarrage
+(`pgated ca init --if-missing`) et gardée dans le volume `pgated-demo` :
+`docker compose --profile demo down -v` la supprime, et les certificats déjà
+émis avec.
+
+Il reste à avoir la CLI : `cargo run -p pgate-cli -- …` comme à l'étape 3, ou
+un binaire publié ([`user-guide.md`](user-guide.md)).
+
 ## Ensuite
 
 - Verrouiller une identité, fermer une session : [`revocation.md`](revocation.md).

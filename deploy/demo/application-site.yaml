@@ -1,0 +1,42 @@
+# The demo: what `docker compose --profile demo up` lays over the
+# configuration of the image (deploy/application.yaml), as a site would with
+# its own application-site.yaml. Everything here is the development stack of
+# docker-compose.yml, with its development secrets: nothing to copy to a
+# real site, see deploy/swarm/application-site.yaml for that.
+
+pgate:
+  auth:
+    # The Keycloak of the demo speaks plain HTTP.
+    allow_insecure_jwks_url: true
+
+  databases:
+    demo:
+      host: postgres-target
+      port: 5432
+      dbname: demo
+      tls: verify-full
+      tls_ca: /tls/target-ca.crt
+      # Every statement goes to the audit trail (docs/audit.md).
+      log_queries: true
+      roles:
+        demo_ro:
+          password: demo_ro
+        demo_rw:
+          password: demo_rw
+
+  # Deny by default: a Keycloak group opens roles of one database.
+  policy:
+    rules:
+      - group: db-app-read
+        database: demo
+        roles: [demo_ro]
+      - group: db-app-write
+        database: demo
+        roles: [demo_ro, demo_rw]
+
+  keycloak_sync:
+    # The secret of the development realm (dev/keycloak/pgate-realm.json).
+    client_secret: pgate-sync-dev-secret
+
+  sync_webhook:
+    secret: pgate-webhook-dev-secret

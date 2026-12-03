@@ -5,6 +5,12 @@
 #   postgres-state   localhost:5442         pgate / pgate      pgated's own store (locks, sessions, audit)
 #
 # pgated itself runs on the host: `cd crates/pgate-proxy && cargo run`.
+#
+# Or from its image, without a Rust toolchain (docs/quickstart.md):
+#
+#   docker compose --profile demo up -d --build
+#
+#   pgated           http://localhost:8080, localhost:6432    deploy/demo/application-site.yaml
 name: pgate
 
 services:
@@ -54,3 +60,71 @@ services:
       interval: 2s
       timeout: 2s
       retries: 30
+
+  # ------------------------------------------------------------- the demo
+  # `--profile demo`: pgated as it is shipped, on the stack above.
+
+  # The image runs as nonroot (65532) and has no shell: the dev certificates
+  # are copied where it can read them, as dev/postgres-target does.
+  demo-certs:
+    profiles: [demo]
+    image: postgres:17-alpine
+    user: root
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        chown 65532:65532 /tls
+        install -o 65532 -g 65532 -m 600 /certs/pgated.key /tls/pgated.key
+        install -o 65532 -g 65532 -m 644 /certs/pgated.crt /certs/target-ca.crt /tls/
+    volumes:
+      - ./dev/certs:/certs:ro
+      - pgated-demo:/tls
+
+  # The user CA, created at the first start and kept in the volume.
+  demo-ca:
+    profiles: [demo]
+    image: pgated:demo
+    build: .
+    command: ["ca", "init", "--if-missing", "--cert", "/tls/user-ca.crt", "--key", "/tls/user-ca.key"]
+    volumes:
+      - pgated-demo:/tls
+    depends_on:
+      demo-certs:
+        condition: service_completed_successfully
+
+  pgated:
+    profiles: [demo]
+    image: pgated:demo
+    build: .
+    restart: on-failure
+    environment:
+      PGATE_LOG_FORMAT: pretty
+      # What the tokens say, since users reach Keycloak from the host; pgated
+      # itself reaches it by its service name.
+      PGATE_AUTH_ISSUER: http://localhost:8081/realms/pgate
+      PGATE_AUTH_JWKS_URL: http://keycloak:8080/realms/pgate/protocol/openid-connect/certs
+      PGATE_KEYCLOAK_ADMIN_URL: http://keycloak:8080/admin/realms/pgate
+      PGATE_PG_TLS_CERT: /tls/pgated.crt
+      PGATE_PG_TLS_KEY: /tls/pgated.key
+      PGATE_PG_TLS_CA: /tls/pgated.crt
+      PGATE_CA_CERT: /tls/user-ca.crt
+      PGATE_CA_KEY: /tls/user-ca.key
+      PGATE_STORE_URL: postgres://pgate:pgate@postgres-state:5432/pgate
+    ports:
+      - "8080:8080"
+      - "6432:6432"
+    volumes:
+      - ./deploy/demo/application-site.yaml:/etc/pgate/application-site.yaml:ro
+      - pgated-demo:/tls
+    depends_on:
+      demo-ca:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_started
+      postgres-target:
+        condition: service_healthy
+      postgres-state:
+        condition: service_healthy
+
+volumes:
+  pgated-demo:

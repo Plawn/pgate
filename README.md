@@ -63,6 +63,11 @@ cargo run -p pgate-cli -- db connect demo                # psql à travers pgate
 cargo run -p pgate-cli -- db proxy demo --port 5433      # tunnel local, sans TLS ni mot de passe
 ```
 
+Sans toolchain Rust, `docker compose --profile demo up -d --build` lance
+`pgated` depuis son image, configuré par
+[`deploy/demo/application-site.yaml`](deploy/demo/application-site.yaml)
+(voir [`docs/quickstart.md`](docs/quickstart.md)).
+
 ### Configuration
 
 `crates/pgate-proxy/application.yaml` porte les valeurs de développement. Les

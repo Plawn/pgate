@@ -55,6 +55,10 @@ enum CaCommand {
         /// Validity of the CA certificate, in days.
         #[arg(long, default_value_t = 3650, value_parser = clap::value_parser!(u32).range(1..))]
         validity_days: u32,
+        /// Exit 0 without writing when both files are already there: what a
+        /// job run at every start asks for.
+        #[arg(long)]
+        if_missing: bool,
     },
 }
 
@@ -82,18 +86,25 @@ pub fn dispatch() {
                     key,
                     common_name,
                     validity_days,
+                    if_missing,
                 },
-        }) => match ca_init(&cert, &key, &common_name, validity_days) {
-            Ok(()) => {
-                println!("CA certificate: {}", cert.display());
-                println!("CA private key: {} (keep it secret)", key.display());
+        }) => {
+            if if_missing && cert.exists() && key.exists() {
+                println!("CA already there: {}", cert.display());
                 std::process::exit(0);
             }
-            Err(message) => {
-                eprintln!("error: {message}");
-                std::process::exit(1);
+            match ca_init(&cert, &key, &common_name, validity_days) {
+                Ok(()) => {
+                    println!("CA certificate: {}", cert.display());
+                    println!("CA private key: {} (keep it secret)", key.display());
+                    std::process::exit(0);
+                }
+                Err(message) => {
+                    eprintln!("error: {message}");
+                    std::process::exit(1);
+                }
             }
-        },
+        }
     }
 }
 

@@ -19,6 +19,9 @@ pgated ca init --cert /etc/pgate/user-ca.crt --key /run/secrets/pgate-user-ca.ke
 - La clé est créée directement en mode `0600`. La commande refuse d'écraser un
   fichier existant et ne laisse pas de clé orpheline si l'écriture du
   certificat échoue.
+- `--if-missing` : sort en succès sans rien écrire quand les deux fichiers
+  sont déjà là, pour une tâche relancée à chaque démarrage (la démo de
+  `docker-compose.yml`).
 - La commande n'a besoin ni de configuration, ni de Keycloak, ni de base.
 
 Qui détient la clé peut fabriquer l'identité de n'importe qui : elle se monte

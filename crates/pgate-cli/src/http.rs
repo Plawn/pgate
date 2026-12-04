@@ -56,6 +56,8 @@ impl Http {
             .tls_config(
                 TlsConfig::builder()
                     .root_certs(RootCerts::PlatformVerifier)
+                    // The hybrid key exchange first, as on the tunnel.
+                    .unversioned_rustls_crypto_provider(crate::tls::provider())
                     .build(),
             )
             .build();

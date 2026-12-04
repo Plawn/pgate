@@ -57,6 +57,11 @@ fn the_tunnel_relays_plain_clients_with_the_login_certificate() {
     .map(|(name, value)| (name.to_owned(), value.to_owned()))
     .to_vec();
     assert_eq!(pgated.seen(1), [Seen::Startup(expected)]);
+    // The tunnel offers the hybrid post-quantum key exchange, and gets it.
+    assert_eq!(
+        *pgated.key_exchanges.lock().unwrap(),
+        [rustls::NamedGroup::X25519MLKEM768]
+    );
 
     // A cancel request travels to pgated too, on a connection of its own.
     let mut cancel = TcpStream::connect(&local).unwrap();

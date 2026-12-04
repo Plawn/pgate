@@ -32,10 +32,10 @@ ureq = { version = "3", features = ["json", "platform-verifier"] }
 url = "2"
 # `pgate db proxy` only: the tunnel relays many connections at once. Same TLS
 # stack and crypto provider as pgated.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-platform-verifier = "0.7"
 tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "signal"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 tokio-postgres = { version = "0.7.19", default-features = false }
 

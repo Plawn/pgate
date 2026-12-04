@@ -189,10 +189,9 @@ impl Tunnel {
 
         let tls =
             |e: rustls::Error| Refusal::new(CONNECTION_FAILURE, format!("cannot set up TLS: {e}"));
-        let builder =
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .map_err(tls)?;
+        let builder = ClientConfig::builder_with_provider(crate::tls::provider())
+            .with_safe_default_protocol_versions()
+            .map_err(tls)?;
         let builder = match self.dir.server_ca_path() {
             Some(path) => {
                 let mut roots = RootCertStore::empty();

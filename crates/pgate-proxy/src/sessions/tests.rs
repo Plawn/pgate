@@ -16,6 +16,7 @@ fn new(sub: &str) -> NewSession {
         expires_at: 2,
         granted_by: vec![GroupName::of("readers")],
         cert_issued_at: unix_now() - 60,
+        application_name: None,
     }
 }
 

@@ -159,7 +159,7 @@ fn a_cancelled_or_abandoned_login_says_so_and_stores_nothing() {
     assert_fails_with(&abandoned, "login timed out");
 
     assert!(!home.0.join("profiles").exists());
-    assert_fails_with(&home.run(&["status"]), "not logged in");
+    assert_fails_as(&home.run(&["status"]), 3, "not logged in");
 }
 
 #[test]
@@ -192,8 +192,8 @@ fn logout_revokes_the_session_and_removes_everything() {
     assert_success(&output);
     assert_eq!(stub.state().revoked, [token]);
     assert!(!profile.exists());
-    assert_fails_with(&home.run(&["status"]), "not logged in");
-    assert_fails_with(&home.run(&["logout"]), "not logged in");
+    assert_fails_as(&home.run(&["status"]), 3, "not logged in");
+    assert_fails_as(&home.run(&["logout"]), 3, "not logged in");
 }
 
 #[test]
@@ -232,7 +232,7 @@ fn errors_tell_the_user_what_happened() {
         .local_addr()
         .unwrap();
     let unreachable = home.run(&["login", "--server", &format!("http://{closed}")]);
-    assert_fails_with(&unreachable, &format!("cannot reach http://{closed}"));
+    assert_fails_as(&unreachable, 7, &format!("cannot reach http://{closed}"));
     assert_fails_with(&home.run(&["login"]), "which server?");
     assert_fails_with(
         &home.run(&["login", "--server", "pgate.example.com"]),
@@ -242,8 +242,9 @@ fn errors_tell_the_user_what_happened() {
     // A locked identity: the provider says yes, pgated says no.
     stub.state().locked = true;
     let locked = home.login(&stub, &[]);
-    assert_fails_with(
+    assert_fails_as(
         &locked,
+        5,
         "refused to issue a certificate: this identity is locked",
     );
     assert!(!home.0.join("profiles").exists(), "nothing must be stored");
@@ -259,7 +260,11 @@ fn errors_tell_the_user_what_happened() {
     profile["not_after"] = json!(1_700_000_000u64);
     std::fs::write(&path, profile.to_string()).unwrap();
     let status = home.run(&["status"]);
-    assert_fails_with(&status, "your certificate has expired: run `pgate login`");
+    assert_fails_as(
+        &status,
+        3,
+        "your certificate has expired: run `pgate login`",
+    );
     assert!(text(&status.stdout).contains("EXPIRED"));
 }
 
@@ -269,7 +274,7 @@ fn db_ls_lists_what_the_server_grants() {
     let home = Home::new("db-ls");
 
     // Before any login there is nobody to list for.
-    assert_fails_with(&home.run(&["db", "ls"]), "not logged in");
+    assert_fails_as(&home.run(&["db", "ls"]), 3, "not logged in");
 
     assert_success(&home.login(&stub, &[]));
     stub.state().databases = json!([
@@ -291,9 +296,9 @@ fn db_ls_lists_what_the_server_grants() {
     assert_eq!(text(&listed.stdout), "No database is open to you.\n");
 
     stub.state().locked = true;
-    assert_fails_with(&home.run(&["db", "ls"]), "this identity is locked");
+    assert_fails_as(&home.run(&["db", "ls"]), 5, "this identity is locked");
 
     // Session ended at the provider: say how to get a new one.
     stub.state().refresh_tokens.clear();
-    assert_fails_with(&home.run(&["db", "ls"]), "run `pgate login`");
+    assert_fails_as(&home.run(&["db", "ls"]), 3, "run `pgate login`");
 }

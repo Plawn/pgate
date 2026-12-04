@@ -194,15 +194,20 @@ async fn sessions_are_listed_and_closed_one_by_one(
     #[inject] sessions: Sessions,
 ) {
     let admin = admin(&jwt);
-    let mut alice = sessions.open(session_of("alice")).await;
+    let agent = NewSession {
+        application_name: Some("pgate-mcp/claude-code".into()),
+        ..session_of("alice")
+    };
+    let mut alice = sessions.open(agent).await;
     let _bob = sessions.open(session_of("bob")).await;
 
-    let listed: SessionsResponse = app
+    let raw: serde_json::Value = app
         .get("/api/v1/admin/sessions")
         .bearer(&admin)
         .send()
         .await
         .json();
+    let listed: SessionsResponse = serde_json::from_value(raw.clone()).unwrap();
     assert_eq!(listed.sessions.len(), 2);
     let target = listed
         .sessions
@@ -212,6 +217,14 @@ async fn sessions_are_listed_and_closed_one_by_one(
     assert_eq!(target.id, *alice.id());
     assert_eq!(target.database, "demo");
     assert_eq!(target.instance, sessions.instance());
+    assert_eq!(
+        target.application_name.as_deref(),
+        Some("pgate-mcp/claude-code")
+    );
+    // A client that stated no name: no field at all.
+    let bob = &raw["sessions"][usize::from(listed.sessions[0].username == "alice")];
+    assert_eq!(bob["username"], "bob");
+    assert!(bob.get("application_name").is_none(), "{bob}");
 
     app.delete(&format!("/api/v1/admin/sessions/{}", target.id))
         .bearer(&admin)

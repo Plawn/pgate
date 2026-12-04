@@ -14,6 +14,8 @@ export interface SessionInfo {
   started_at: number;
   expires_at: number;
   instance: string;
+  /** What the client said it is (`psql`, `pgate-mcp/claude-code`): a declaration, not a proof. */
+  application_name?: string;
 }
 
 export interface LockInfo {

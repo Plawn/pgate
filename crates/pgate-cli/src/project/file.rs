@@ -57,7 +57,7 @@ impl Project {
     pub fn parse(text: &str, path: PathBuf) -> Result<Self, String> {
         let written: Written = toml::from_str(text).map_err(|error| error.to_string())?;
         let (server, _) =
-            crate::commands::normalize_server(&written.server).map_err(|error| error.0)?;
+            crate::commands::normalize_server(&written.server).map_err(|error| error.message)?;
         let (databases, default) = match (written.database, written.databases) {
             (Some(_), Some(_)) => {
                 return Err(

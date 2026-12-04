@@ -82,9 +82,9 @@ fn a_realm_without_a_flow_for_the_level_is_said_so() {
     assert_success(&home.login(&stub, &[]));
 
     let output = home.login(&stub, &["--step-up", "vault"]);
-    assert_fails_with(&output, "you are logged in, but database `vault` asks");
-    assert_fails_with(&output, "(acr) 2; yours is 1");
-    assert_fails_with(&output, "did not authenticate you as asked");
+    assert_fails_as(&output, 6, "you are logged in, but database `vault` asks");
+    assert_fails_as(&output, 6, "(acr) 2; yours is 1");
+    assert_fails_as(&output, 6, "did not authenticate you as asked");
     // The login itself was made: the other databases stay open.
     assert_eq!(stub.state().certificates, 2);
     assert_success(&home.run(&["status"]));
@@ -121,7 +121,7 @@ fn a_database_that_asks_nothing_or_is_not_open_needs_no_provider() {
     );
 
     let output = home.run(&["login", "--no-browser", "--step-up", "payroll"]);
-    assert_fails_with(&output, "`payroll` is not a database open to you");
+    assert_fails_as(&output, 4, "`payroll` is not a database open to you");
     assert_eq!(stub.state().authorizations.len(), 1);
 
     let output = home.run(&["login", "--force", "--step-up", "vault"]);

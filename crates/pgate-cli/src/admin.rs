@@ -2,6 +2,8 @@
 //! administrator role;
 //! access requests, for who asks and who answers.
 
+mod audit;
+mod json;
 mod replay;
 pub mod requests;
 mod tables;
@@ -9,17 +11,18 @@ mod tables;
 use std::num::NonZeroU64;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub use self::audit::{AuditOptions, audit};
 pub use self::replay::replay;
 use self::tables::*;
 
 use pgate_common::api::{
-    AuditEvent, AuditQuery, AuditResponse, LockInfo, LockRequest, LockResponse, LockTarget,
-    LocksResponse, SessionInfo, SessionsResponse,
+    LockInfo, LockRequest, LockResponse, LockTarget, LocksResponse, SessionInfo, SessionsResponse,
 };
 
 use crate::commands::{human_duration, not_logged_in, selected_profile};
-use crate::error::{Result, fail};
+use crate::error::{Result, fail, refused};
 use crate::http::{Http, Reply};
+use crate::output::{self, Format};
 use crate::session;
 use crate::store::Home;
 
@@ -73,15 +76,21 @@ impl Admin {
 fn accepted(reply: Reply, action: &str) -> Result<Reply> {
     match reply.status {
         200..300 => Ok(reply),
-        401 => Err(fail(format!(
-            "pgated did not accept your identity token: {}",
-            reply.reason()
-        ))),
-        403 | 404 => Err(fail(format!("cannot {action}: {}", reply.reason()))),
-        status => Err(fail(format!(
-            "cannot {action} (HTTP {status}): {}",
-            reply.reason()
-        ))),
+        401 => Err(refused(
+            &reply,
+            format!(
+                "pgated did not accept your identity token: {}",
+                reply.reason()
+            ),
+        )),
+        403 | 404 => Err(refused(
+            &reply,
+            format!("cannot {action}: {}", reply.reason()),
+        )),
+        status => Err(refused(
+            &reply,
+            format!("cannot {action} (HTTP {status}): {}", reply.reason()),
+        )),
     }
 }
 
@@ -125,22 +134,30 @@ pub fn unlock(profile: Option<String>, user: String) -> Result<()> {
     Ok(())
 }
 
-pub fn locks(profile: Option<String>) -> Result<()> {
+pub fn locks(profile: Option<String>, format: Format) -> Result<()> {
     let admin = Admin::open(profile)?;
     let reply = admin.http.get_auth(&admin.url(&["locks"])?, &admin.token)?;
     let listed: LocksResponse = accepted(reply, "list the locks")?.json("list of locks")?;
-    print!("{}", locks_table(&listed.locks, now()));
+    output::show(
+        format,
+        || locks_table(&listed.locks, now()),
+        || json::locks(&listed.locks),
+    );
     Ok(())
 }
 
-pub fn sessions(profile: Option<String>) -> Result<()> {
+pub fn sessions(profile: Option<String>, format: Format) -> Result<()> {
     let admin = Admin::open(profile)?;
     let reply = admin
         .http
         .get_auth(&admin.url(&["sessions"])?, &admin.token)?;
     let listed: SessionsResponse =
         accepted(reply, "list the sessions")?.json("list of sessions")?;
-    print!("{}", sessions_table(&listed.sessions, now()));
+    output::show(
+        format,
+        || sessions_table(&listed.sessions, now()),
+        || json::sessions(&listed.sessions),
+    );
     Ok(())
 }
 
@@ -155,64 +172,6 @@ pub fn kill(profile: Option<String>, id: String) -> Result<()> {
         "Session {} closed ({} on {} as {}).",
         session.id, session.username, session.database, session.role
     );
-    Ok(())
-}
-
-pub struct AuditOptions {
-    pub profile: Option<String>,
-    pub query: AuditQuery,
-    /// How far back, in seconds.
-    pub since: Option<u64>,
-    /// One JSON object per line instead of a table, oldest first.
-    pub json: bool,
-}
-
-pub fn audit(options: AuditOptions) -> Result<()> {
-    let admin = Admin::open(options.profile)?;
-    let query = AuditQuery {
-        since: options.since.map(|back| now().saturating_sub(back)),
-        ..options.query
-    };
-    let mut url = url::Url::parse(&admin.url(&["audit"])?)
-        .map_err(|e| fail(format!("invalid server URL {}: {e}", admin.server)))?;
-    {
-        let mut pairs = url.query_pairs_mut();
-        let filters = [
-            ("user", &query.user),
-            ("sub", &query.sub),
-            ("event", &query.event),
-            ("database", &query.database),
-            ("session", &query.session),
-        ];
-        for (name, value) in filters {
-            if let Some(value) = value {
-                pairs.append_pair(name, value);
-            }
-        }
-        if let Some(since) = query.since {
-            pairs.append_pair("since", &since.to_string());
-        }
-        if let Some(limit) = query.limit {
-            pairs.append_pair("limit", &limit.to_string());
-        }
-    }
-    let reply = admin.http.get_auth(url.as_str(), &admin.token)?;
-    let found: AuditResponse = accepted(reply, "read the audit trail")?.json("audit events")?;
-    if options.json {
-        for event in found.events.iter().rev() {
-            let line = serde_json::to_string(event)
-                .map_err(|e| fail(format!("cannot print an audit event: {e}")))?;
-            println!("{line}");
-        }
-    } else {
-        print!("{}", audit_table(&found.events));
-    }
-    if !found.persisted {
-        eprintln!(
-            "This pgated does not keep its audit trail in the state store: these are the last \
-             events of the instance that answered. The complete trail is in the logs."
-        );
-    }
     Ok(())
 }
 

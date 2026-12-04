@@ -29,11 +29,13 @@ pub enum Seen {
 
 /// What the tunnel must reach: TLS after an `SSLRequest`, a client
 /// certificate signed by the user CA, then PostgreSQL. Greets every startup
-/// and echoes what follows.
+/// and echoes what follows, or refuses it ([`FakePgated::refuse`]).
 pub struct FakePgated {
     pub port: u16,
     pub cert_pem: String,
     pub seen: Arc<Mutex<Vec<Seen>>>,
+    /// What a startup is answered: [`WELCOME`], or an `ErrorResponse`.
+    pub greeting: Arc<Mutex<Vec<u8>>>,
 }
 
 impl FakePgated {
@@ -64,12 +66,14 @@ impl FakePgated {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let record = seen.clone();
+        let greeting = Arc::new(Mutex::new(WELCOME.to_vec()));
+        let (record, greet) = (seen.clone(), greeting.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let (config, record) = (config.clone(), record.clone());
+                let greeting = greet.lock().unwrap().clone();
                 std::thread::spawn(move || {
-                    let _ = Self::serve(stream, config, &record);
+                    let _ = Self::serve(stream, config, &record, &greeting);
                 });
             }
         });
@@ -77,13 +81,33 @@ impl FakePgated {
             port,
             cert_pem,
             seen,
+            greeting,
         }
+    }
+
+    /// From now on, startups are refused as pgated refuses them: FATAL,
+    /// with a SQLSTATE, a message and maybe a hint.
+    pub fn refuse(&self, code: &str, message: &str, hint: Option<&str>) {
+        let mut fields = Vec::new();
+        let hint = hint.map(|hint| ('H', hint));
+        let all = [('S', "FATAL"), ('V', "FATAL"), ('C', code), ('M', message)];
+        for (tag, value) in all.into_iter().chain(hint) {
+            fields.push(tag as u8);
+            fields.extend(value.bytes());
+            fields.push(0);
+        }
+        fields.push(0);
+        let mut message = vec![b'E'];
+        message.extend(((fields.len() + 4) as u32).to_be_bytes());
+        message.extend(fields);
+        *self.greeting.lock().unwrap() = message;
     }
 
     pub fn serve(
         mut tcp: TcpStream,
         config: Arc<ServerConfig>,
         seen: &Mutex<Vec<Seen>>,
+        greeting: &[u8],
     ) -> std::io::Result<()> {
         let mut request = [0u8; 8];
         tcp.read_exact(&mut request)?;
@@ -112,7 +136,11 @@ impl FakePgated {
             .collect();
         seen.lock().unwrap().push(Seen::Startup(parameters));
 
-        tls.write_all(WELCOME)?;
+        tls.write_all(greeting)?;
+        if greeting.first() == Some(&b'E') {
+            tls.flush()?;
+            return Ok(());
+        }
         let mut buffer = [0u8; 256];
         loop {
             let read = tls.read(&mut buffer)?;

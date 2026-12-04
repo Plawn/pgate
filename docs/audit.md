@@ -24,7 +24,7 @@ Chaque événement de sécurité est émis une fois et va à deux endroits :
 | `pg_step_up_required` | la base demande un niveau d'authentification ou un login plus récent ([`step-up.md`](step-up.md)) | `reason` (`acr`, `auth_age`), `peer`, `serial`, `role`, `required_acr`, `acr`, `max_auth_age_secs`, `auth_age_secs` |
 | `console_opened`, `console_refused`, `console_write_refused` | un administrateur ouvre la [console web](console.md) ; quelqu'un d'autre s'y connecte ; un jeton de la console demande autre chose qu'une lecture | `method`, `path`, `peer` pour le dernier |
 | `pg_upstream_failed` | la base cible ne répond pas ou refuse | `role`, `error` |
-| `pg_session_start` | une session est ouverte | `peer`, `serial`, `role`, `group`, `recorded` |
+| `pg_session_start` | une session est ouverte | `peer`, `serial`, `role`, `group`, `recorded`, `application_name` |
 | `pg_session_end` | elle se termine | `reason`, `started_at`, `duration_ms`, `bytes_from_client`, `bytes_to_client`, `peer`, `serial`, `role`, `group` |
 | `pg_query` | une requête passe ([si demandé](#journal-des-requêtes)) | `kind`, `statement`, `truncated`, `role` |
 | `identity_locked`, `identity_unlocked` | un verrou est posé ou levé | `reason`, `author` |
@@ -41,6 +41,20 @@ montre `pgate admin sessions` : il relie le début d'une session, sa fin et
 ses requêtes. `serial` relie une session au certificat qui l'a ouverte, donc
 au `cert_issued` et à l'adresse d'où il a été demandé.
 
+`application_name` de `pg_session_start` est ce que le client dit être dans
+son message de démarrage : `psql`, `DBeaver`, `pgate-cli/query`,
+`pgate-mcp/claude-code`… Il sert à distinguer les sessions d'un agent de
+celles d'une personne. C'est une **déclaration, pas une preuve** : le client
+l'écrit comme il veut, n'importe qui peut se dire `psql`. Il est coupé à 63
+octets (la limite de PostgreSQL), sur une frontière de caractère, et ses
+caractères de contrôle sont remplacés par `?`. Absent quand le client n'en
+donne pas. La base cible le reçoit tel que le client l'a envoyé.
+
+La CLI `pgate` met le sien devant celui du client : `pgate-cli/proxy DBeaver`
+pour une connexion par `pgate db proxy`, `pgate-cli/query` et
+`pgate-cli/schema` pour `pgate db query` et `pgate db schema`
+([`cli.md`](cli.md#interroger-depuis-un-script-ou-un-agent)).
+
 `reason` de `pg_session_end` : `closed` (un des deux côtés a fermé),
 `connection_lost`, `shutdown` (arrêt de l'instance), `revoked` (verrou),
 `killed`, `membership_changed`, `certificate_expired`, `access_expired`
@@ -52,12 +66,15 @@ au `cert_issued` et à l'adresse d'où il a été demandé.
 pgate admin audit --user alice --since 24h
 pgate admin audit --session 3f2a…            # une session et ses requêtes
 pgate admin audit --event pg_access_denied --database app --since 7d
-pgate admin audit --user alice --since 30d --limit 1000 --json > alice.jsonl
+pgate admin audit --user alice --since 30d --limit 1000 --json > alice.json
 ```
 
 Filtres : `--user`, `--sub`, `--event`, `--database`, `--session` (égalité
 exacte), `--since`. Les plus récents d'abord, 100 par défaut, 1000 au plus ;
-`--json` écrit un objet par ligne, du plus ancien au plus récent. Côté API :
+`--json` écrit un seul document, `{"version":1,"persisted":…,"events":[…]}`,
+les événements du plus ancien au plus récent (auparavant, un objet JSON par
+ligne)
+([`cli-json.md`](cli-json.md#pgate-admin-audit)). Côté API :
 `GET /api/v1/admin/audit` ([`api.md`](api.md#get-apiv1adminaudit)). Pour
 davantage, la table `pgate_audit` se lit en SQL.
 

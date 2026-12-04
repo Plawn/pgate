@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde::Serialize;
 use ureq::tls::{RootCerts, TlsConfig};
 
-use crate::error::{Result, fail};
+use crate::error::{ErrorKind, Result, fail, fail_as};
 
 pub struct Http {
     agent: ureq::Agent,
@@ -107,7 +107,10 @@ fn finish(
     url: &str,
     result: std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error>,
 ) -> Result<Reply> {
-    let unreachable = |e: ureq::Error| fail(format!("cannot reach {}: {e}", origin(url)));
+    let unreachable = |e: ureq::Error| {
+        let message = format!("cannot reach {}: {e}", origin(url));
+        fail_as(ErrorKind::Unreachable, message)
+    };
     let mut response = result.map_err(unreachable)?;
     let status = response.status().as_u16();
     let body = response.body_mut().read_to_string().map_err(unreachable)?;

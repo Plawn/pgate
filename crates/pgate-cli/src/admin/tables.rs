@@ -1,5 +1,7 @@
 //! How locks, sessions and audit events are printed.
 
+use pgate_common::api::AuditEvent;
+
 use super::*;
 
 pub(super) fn now() -> u64 {
@@ -110,6 +112,10 @@ pub(super) fn sessions_table(sessions: &[SessionInfo], now: u64) -> String {
                 session.database.to_string(),
                 session.role.to_string(),
                 session.client_addr.clone(),
+                session
+                    .application_name
+                    .clone()
+                    .unwrap_or_else(|| "-".to_owned()),
                 ago(session.started_at, now),
                 format!(
                     "in {}",
@@ -126,6 +132,7 @@ pub(super) fn sessions_table(sessions: &[SessionInfo], now: u64) -> String {
             "DATABASE",
             "ROLE",
             "CLIENT",
+            "APPLICATION",
             "OPENED",
             "CERT EXPIRES",
             "INSTANCE",

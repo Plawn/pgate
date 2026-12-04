@@ -103,7 +103,8 @@ pooling), sous le rôle PostgreSQL accordé :
 - **Startup** : `user` est le rôle accordé, `database` le `dbname` de la cible
   (par défaut le nom de l'entrée) ; les autres paramètres du client
   (`application_name`, `options`, `client_encoding`…) sont transmis tels
-  quels, dans la version de protocole du client.
+  quels, dans la version de protocole du client. Par le tunnel de la CLI,
+  `application_name` commence par `pgate-cli/<commande>` ([`audit.md`](audit.md)).
 - Le tout dans `connect_timeout_secs` (10 s par défaut).
 
 Le client reçoit ensuite `AuthenticationOk`, les `ParameterStatus` de la cible,
@@ -162,8 +163,8 @@ logs de `pgated` (`pg_upstream_failed`), jamais au client.
 ### Audit
 
 `pg_authenticated`, puis `pg_access_denied`, `pg_upstream_failed`, ou
-`pg_session_start` (avec le rôle accordé et `group`, le groupe dont la règle
-l'a ouvert) suivi de `pg_session_end` (`reason` : `closed`,
+`pg_session_start` (avec le rôle accordé, `group`, le groupe dont la règle
+l'a ouvert, et `application_name`, ce que le client dit être, sans preuve) suivi de `pg_session_end` (`reason` : `closed`,
 `connection_lost`, `shutdown`, `revoked`, `killed` ou `certificate_expired` ;
 octets dans chaque sens ; durée).
 

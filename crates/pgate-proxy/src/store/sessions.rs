@@ -6,8 +6,9 @@ impl Store {
     pub async fn session_opened(&self, session: &SessionInfo) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO pgate_sessions \
-                 (id, instance, sub, username, database, role, client_addr, started_at, expires_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8), to_timestamp($9)) \
+                 (id, instance, sub, username, database, role, client_addr, started_at, expires_at, \
+                  application_name) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8), to_timestamp($9), $10) \
              ON CONFLICT (id) DO NOTHING",
         )
         .bind(session.id.as_str())
@@ -19,6 +20,7 @@ impl Store {
         .bind(&session.client_addr)
         .bind(stamp(session.started_at) as f64)
         .bind(stamp(session.expires_at) as f64)
+        .bind(session.application_name.as_deref())
         .execute(self.pool()?)
         .await?;
         Ok(())
@@ -66,7 +68,7 @@ impl Store {
         let rows: Vec<SessionRow> = sqlx::query_as(
             "SELECT id, instance, sub, username, database, role, client_addr, \
                     extract(epoch FROM started_at)::bigint, \
-                    extract(epoch FROM expires_at)::bigint \
+                    extract(epoch FROM expires_at)::bigint, application_name \
              FROM pgate_sessions WHERE seen_at >= now() - make_interval(secs => $1) \
              ORDER BY started_at, id",
         )
@@ -85,6 +87,7 @@ impl Store {
                     client_addr,
                     started_at,
                     expires_at,
+                    application_name,
                 )| {
                     Ok(SessionInfo {
                         id: name(id)?,
@@ -96,6 +99,7 @@ impl Store {
                         started_at: secs(started_at),
                         expires_at: secs(expires_at),
                         instance,
+                        application_name,
                     })
                 },
             )

@@ -1,5 +1,6 @@
 //! `pgate login`, `pgate status`, `pgate logout`, `pgate db ls`.
 
+mod json;
 mod login;
 mod project;
 mod status;
@@ -15,9 +16,10 @@ pub use self::step_up::{before_connect, step_up};
 use pgate_common::api::DatabaseAccess;
 
 use crate::callback::Callback;
-use crate::error::{Result, fail};
+use crate::error::{ErrorKind, Result, fail, fail_as};
 use crate::http::Http;
 use crate::oidc::{self, Demand, Pkce, Provider, Tokens};
+use crate::output::{self, Format, Render};
 use crate::session::{self, Credentials};
 use crate::store::{
     Home, Profile, ProfileDir, TokenStore, TokenStorePreference, is_valid_profile_name,
@@ -42,7 +44,10 @@ pub(crate) fn selected_profile(
 }
 
 pub(crate) fn not_logged_in() -> crate::error::CliError {
-    fail("not logged in: run `pgate login --server <url>`")
+    fail_as(
+        ErrorKind::NotLoggedIn,
+        "not logged in: run `pgate login --server <url>`",
+    )
 }
 
 pub fn logout(profile: Option<String>) -> Result<()> {
@@ -124,18 +129,32 @@ fn utc(unix: u64) -> String {
 /// `pgate db ls`: what the policy of the server grants, asked to the server
 /// with a fresh access token. The groups of the local certificate may be up
 /// to its lifetime old; the answer is not.
-pub fn db_ls(profile: Option<String>) -> Result<()> {
+pub fn db_ls(profile: Option<String>, format: Format) -> Result<()> {
     let home = Home::locate()?;
     let (dir, profile) = selected_profile(&home, profile)?;
     let mut profile = profile.ok_or_else(not_logged_in)?;
     let http = Http::new();
     let token = session::access_token(&http, &dir, &mut profile)?;
     let databases = session::databases(&http, &profile.server, &token)?;
-    print!(
-        "{}",
-        databases_table(&databases, unix_secs(SystemTime::now()))
-    );
+    let now = unix_secs(SystemTime::now());
+    output::emit(&Databases { databases, now }, format);
     Ok(())
+}
+
+/// What `pgate db ls` prints.
+struct Databases {
+    databases: Vec<DatabaseAccess>,
+    now: u64,
+}
+
+impl Render for Databases {
+    fn human(&self) -> String {
+        databases_table(&self.databases, self.now)
+    }
+
+    fn json(&self) -> serde_json::Value {
+        json::databases(&self.databases)
+    }
 }
 
 /// The roles held, the ones held for a time saying how long is left; and,

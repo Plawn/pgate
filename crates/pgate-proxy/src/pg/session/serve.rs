@@ -24,6 +24,7 @@ use super::relay::{Traffic, relay};
 use super::{ClientSession, SessionContext};
 use crate::locks::unix_now;
 use crate::metrics::{self, ActiveSession, METRICS};
+use crate::pg::application_name;
 use crate::pg::protocol::{ErrorResponse, sqlstate};
 use crate::pg::query_log::QueryTap;
 use crate::pg::upstream::{self, Target, Upstream, UpstreamAuth, UpstreamError};
@@ -87,6 +88,8 @@ pub(super) async fn serve(
     let database = &session.startup.database;
     let (role, group) = (&grant.role, &grant.group);
     let granted_by = ctx.policy.granting_groups(&current, database, role);
+    // Chosen by the client: shown, never trusted.
+    let application_name = application_name::declared(&session.startup);
 
     // Registered before the last look at the locks: a lock written from now
     // on finds the session, one written before is seen below.
@@ -106,6 +109,7 @@ pub(super) async fn serve(
                 .map_or(cert_expires_at, |request| request.expires_at.min(cert_expires_at)),
             granted_by: granted_by.clone(),
             cert_issued_at,
+            application_name: application_name.clone(),
         })
         .await;
     if let Some((reason, refusal)) = lock_refusal(&ctx.locks, identity) {
@@ -155,6 +159,7 @@ pub(super) async fn serve(
         %group,
         request = grant.request.as_ref().map(|request| request.id.as_str()),
         recorded = target.recorded(),
+        application_name = application_name.as_deref(),
         "pg session opened"
     );
     let started = Instant::now();

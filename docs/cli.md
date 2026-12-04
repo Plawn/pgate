@@ -43,8 +43,8 @@ pgate status    # utilisateur, groupes, validité restante du certificat
 pgate logout    # révoque le refresh token, supprime clé, certificat et token
 ```
 
-`pgate status` sort en code 1 si le certificat a expiré ou si aucun login n'a
-eu lieu. `pgate logout` supprime toujours les fichiers locaux, même si
+`pgate status` sort en code 3 si le certificat a expiré ou si aucun login n'a
+eu lieu ([codes de sortie](#codes-de-sortie)). `pgate logout` supprime toujours les fichiers locaux, même si
 Keycloak est injoignable (un avertissement le signale).
 
 ## Profils
@@ -204,6 +204,39 @@ d'utilisateur quelconque, pas de mot de passe, SSL désactivé (ou « prefer »)
 - Un client configuré en `sslmode=require` échoue : le tunnel ne propose pas
   TLS (le chiffrement est entre le tunnel et `pgated`).
 
+## Interroger depuis un script ou un agent
+
+```console
+$ pgate db query demo 'select id, name from widgets order by id'   # un tableau
+$ pgate --json db query 'select count(*) from orders'      # base du contexte
+$ pgate db query demo "update orders set paid = true where id = 42" --role demo_rw --write
+$ pgate db schema demo            # tables, vues, colonnes, index, clés
+$ pgate db schema demo public.orders --json
+```
+
+Sans client PostgreSQL : `pgate` ouvre la session elle-même, par le tunnel de
+`db proxy` mais **en mémoire, sans port local** (aucun autre programme ne
+peut s'en servir), et s'annonce `pgate-cli/query` ou `pgate-cli/schema`
+(`application_name`, visible dans `pgate admin sessions` et l'audit).
+
+- **Une instruction par appel**, dans une transaction à elle :
+  `READ ONLY` et annulée par défaut, validée avec `--write`.
+- `--timeout <durée>` (`30s` par défaut) devient le `statement_timeout`.
+- `--limit <n>` (500 par défaut, 1 000 000 au plus) : lignes gardées ; une
+  de plus est lue pour savoir s'il y en avait d'autres, ce que la sortie dit
+  (`truncated` en JSON). La mémoire reste bornée quelle que soit la requête.
+- `--json` : colonnes typées et lignes ([`cli-json.md`](cli-json.md#pgate-db-query)).
+- `db schema [base] [table]` : avec un seul argument, c'est la base ; une
+  table s'écrit `nom` ou `schéma.nom`.
+- La base est facultative : sans elle, celle du contexte (`PGATE_DATABASE`,
+  puis la base par défaut du `.pgate.toml`), comme `pgate status` l'affiche.
+- **Rôle par défaut** : `--role`, `PGATE_ROLE` ou celui du `.pgate.toml` ;
+  sinon votre seul rôle sur la base ; sinon le seul dont le nom dit qu'il lit
+  (un mot `ro`, `read`, `readonly`, `reader` ou `readers`, séparé par `_`,
+  `-` ou `.` : `demo_ro`, `app-read`), un rôle permanent passant avant un
+  rôle tenu pour un temps. Plusieurs candidats : refus, code 2, avec la
+  liste des rôles. Une erreur de PostgreSQL sort en code 1, avec son SQLSTATE.
+
 ## Administration
 
 `pgate admin lock / unlock / locks / sessions` verrouillent une identité et
@@ -224,7 +257,9 @@ pgate admin audit --session <id> --json
 ```
 
 Filtres `--user`, `--sub`, `--event`, `--database`, `--session`, `--since`,
-`--limit`. Voir [`audit.md`](audit.md).
+`--limit`. `--json` écrit un seul document, et non plus une ligne JSON par
+événement ([`cli-json.md`](cli-json.md#pgate-admin-audit)). Voir
+[`audit.md`](audit.md).
 
 `pgate admin replay --session <id>` relit ce qu'une session enregistrée a
 exécuté, dans l'ordre, avec la durée et le résultat de chaque requête ;
@@ -251,5 +286,19 @@ exécuté, dans l'ordre, avec la durée et le résultat de chaque requête ;
 | `cannot …: this needs the pgate administrator role` | `pgate admin` sans le rôle `pgate-admin`. |
 | `FATAL: … is not allowed to connect to database …` | Refus de la politique ; l'indice liste vos rôles. |
 
-Codes de sortie : `0` succès, `1` erreur, `2` arguments invalides ;
-`db connect` rend celui de `psql`.
+## Codes de sortie
+
+| Code | Sens |
+|---|---|
+| 0 | succès |
+| 1 | erreur, dont l'échec d'une instruction de `db query` |
+| 2 | ligne de commande invalide |
+| 3 | pas de login, session SSO terminée ou certificat expiré : `pgate login` |
+| 4 | refus de la politique (base, rôle, action d'administration) |
+| 5 | identité verrouillée |
+| 6 | la base demande un login plus fort : `pgate login --step-up <base>` |
+| 7 | `pgated`, Keycloak ou la base injoignable |
+
+`db connect` rend celui de `psql`. Avec `--json` (option globale), l'erreur
+est un document sur stderr et les commandes qui le permettent écrivent un
+document sur stdout : [`cli-json.md`](cli-json.md).

@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use pgate_common::{DatabaseName, RoleName};
 
 use crate::commands::{human_duration, not_logged_in, selected_profile, unix_secs};
-use crate::error::{CliError, Result, fail};
+use crate::error::{CliError, ErrorKind, Result, fail, fail_as};
 use crate::http::Http;
 use crate::session;
 use crate::store::{Home, PgEndpoint, ProfileDir};
@@ -17,18 +17,18 @@ use crate::tunnel::{self, Tunnel};
 pub const CERTIFICATE_EXPIRED: &str = "your certificate has expired: run `pgate login`";
 
 /// One database of the current profile, ready to be connected to.
-struct Access {
-    dir: ProfileDir,
-    endpoint: PgEndpoint,
-    database: DatabaseName,
+pub(crate) struct Access {
+    pub(crate) dir: ProfileDir,
+    pub(crate) endpoint: PgEndpoint,
+    pub(crate) database: DatabaseName,
     /// What goes in the `user` of the startup message: the role asked for,
     /// else the user name, for which the server picks the role.
-    user: String,
+    pub(crate) user: String,
     /// Seconds of validity left on the certificate.
     remaining: u64,
 }
 
-fn access(
+pub(crate) fn access(
     profile: Option<String>,
     database: DatabaseName,
     role: Option<RoleName>,
@@ -39,7 +39,7 @@ fn access(
 
     let now = unix_secs(SystemTime::now());
     if profile.not_after <= now {
-        return Err(fail(CERTIFICATE_EXPIRED));
+        return Err(fail_as(ErrorKind::CertificateExpired, CERTIFICATE_EXPIRED));
     }
     for path in [dir.key_path(), dir.cert_path()] {
         if !path.is_file() {
@@ -201,6 +201,7 @@ pub fn proxy(options: ProxyOptions) -> Result<()> {
         port: endpoint.port,
         database: access.database.into_string(),
         user: access.user,
+        application: tunnel::ApplicationName::cli("proxy"),
     };
     tunnel::run(
         tunnel,

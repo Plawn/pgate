@@ -6,9 +6,12 @@ mod cli;
 mod commands;
 mod db;
 mod error;
+mod exit;
 mod http;
 mod oidc;
+mod output;
 mod project;
+mod query;
 mod resolve;
 mod session;
 mod store;
@@ -21,18 +24,21 @@ use clap::Parser;
 
 use self::admin::requests;
 use self::cli::{AdminCommand, Cli, Command, DbCommand, RequestCommand, SessionsCommand};
+use self::output::Format;
 
 fn main() -> ExitCode {
-    match run(Cli::parse()) {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => return exit::usage(error, Format::of_arguments(std::env::args())),
+    };
+    let format = Format::new(cli.json);
+    match run(cli, format) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("pgate: {error}");
-            ExitCode::FAILURE
-        }
+        Err(error) => exit::report(&error, format),
     }
 }
 
-fn run(cli: Cli) -> error::Result<()> {
+fn run(cli: Cli, format: Format) -> error::Result<()> {
     let context = resolve::Context::load(cli.profile)?;
     // `login` and `status` say themselves what they make of a project whose
     // server has no login; every other command needs the profile.
@@ -63,7 +69,7 @@ fn run(cli: Cli) -> error::Result<()> {
                 None => commands::login(options),
             }
         }
-        Command::Status => commands::status(&context),
+        Command::Status => commands::status(&context, format),
         Command::Logout => commands::logout(profile),
         Command::Admin(AdminCommand::Lock {
             user,
@@ -79,8 +85,8 @@ fn run(cli: Cli) -> error::Result<()> {
             })
         }),
         Command::Admin(AdminCommand::Unlock { user }) => admin::unlock(profile, user),
-        Command::Admin(AdminCommand::Locks) => admin::locks(profile),
-        Command::Admin(AdminCommand::Sessions { action: None }) => admin::sessions(profile),
+        Command::Admin(AdminCommand::Locks) => admin::locks(profile, format),
+        Command::Admin(AdminCommand::Sessions { action: None }) => admin::sessions(profile, format),
         Command::Admin(AdminCommand::Audit {
             user,
             sub,
@@ -89,7 +95,6 @@ fn run(cli: Cli) -> error::Result<()> {
             session,
             since,
             limit,
-            json,
         }) => admin::audit(admin::AuditOptions {
             profile,
             query: pgate_common::api::AuditQuery {
@@ -102,10 +107,10 @@ fn run(cli: Cli) -> error::Result<()> {
                 limit,
             },
             since,
-            json,
+            format,
         }),
-        Command::Admin(AdminCommand::Replay { session, json }) => {
-            admin::replay(profile, &session, json)
+        Command::Admin(AdminCommand::Replay { session }) => {
+            admin::replay(profile, &session, format == Format::Json)
         }
         Command::Admin(AdminCommand::Sessions {
             action: Some(SessionsCommand::Kill { id }),
@@ -121,12 +126,13 @@ fn run(cli: Cli) -> error::Result<()> {
             role,
             reason,
             ttl_secs: ttl,
+            format,
         }),
-        Command::Request(RequestCommand::Ls) => requests::mine(profile),
-        Command::Admin(AdminCommand::Requests { all }) => requests::to_answer(profile, all),
+        Command::Request(RequestCommand::Ls) => requests::mine(profile, format),
+        Command::Admin(AdminCommand::Requests { all }) => requests::to_answer(profile, all, format),
         Command::Admin(AdminCommand::Approve { id }) => requests::approve(profile, id),
         Command::Admin(AdminCommand::Deny { id, reason }) => requests::deny(profile, id, reason),
-        Command::Db(DbCommand::Ls) => commands::db_ls(profile),
+        Command::Db(DbCommand::Ls) => commands::db_ls(profile, format),
         Command::Db(DbCommand::Connect {
             database,
             role,
@@ -161,7 +167,49 @@ fn run(cli: Cli) -> error::Result<()> {
                 allow_remote,
             })
         }
+        Command::Db(DbCommand::Query {
+            arguments,
+            role,
+            write,
+            timeout,
+            limit,
+        }) => {
+            let (database, sql) = cli::database_and_sql(arguments);
+            let limits = query::Limits {
+                mode: if write {
+                    query::Mode::Write
+                } else {
+                    query::Mode::ReadOnly
+                },
+                timeout: Duration::from_secs(timeout.get()),
+                rows: limit,
+            };
+            let target = query_target(&context, profile, database, role)?;
+            query::query(target, &sql, limits, format)
+        }
+        Command::Db(DbCommand::Schema {
+            database,
+            table,
+            role,
+        }) => {
+            let target = query_target(&context, profile, database, role)?;
+            query::schema(target, table.as_deref(), format)
+        }
     }
+}
+
+fn query_target(
+    context: &resolve::Context,
+    profile: Option<String>,
+    database: Option<String>,
+    role: Option<String>,
+) -> error::Result<query::Target> {
+    let target = context.target(database, role)?;
+    Ok(query::Target {
+        profile,
+        database: target.database.value,
+        role: target.role.map(|role| role.value),
+    })
 }
 
 #[cfg(test)]

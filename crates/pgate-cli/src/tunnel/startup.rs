@@ -5,9 +5,9 @@ use super::*;
 /// Why a local connection got nowhere: said to the client as a PostgreSQL
 /// error, and to the terminal of the tunnel.
 #[derive(Debug)]
-pub(super) struct Refusal {
+pub struct Refusal {
     pub(super) code: &'static str,
-    pub(super) message: String,
+    pub message: String,
 }
 
 impl Refusal {
@@ -52,15 +52,27 @@ pub(super) struct Startup {
 }
 
 impl Startup {
-    /// The message, with `user` and `database` replaced. Everything else the
-    /// client asked for (`application_name`, `options`, …) is kept.
-    pub(super) fn encode_as(&self, user: &str, database: &str) -> Vec<u8> {
+    /// The message, with `user` and `database` replaced and our
+    /// `application_name` before the client's. Everything else the client
+    /// asked for (`options`, …) is kept.
+    pub(super) fn encode_as(
+        &self,
+        user: &str,
+        database: &str,
+        application: &ApplicationName,
+    ) -> Vec<u8> {
         let mut body = self.protocol.to_be_bytes().to_vec();
-        let forced = [("user", user), ("database", database)];
+        let client = self.parameter("application_name");
+        let application = application.with_client(client);
+        let forced = [
+            ("user", user),
+            ("database", database),
+            ("application_name", application.as_str()),
+        ];
         let kept = self
             .parameters
             .iter()
-            .filter(|(name, _)| name != "user" && name != "database")
+            .filter(|(name, _)| !forced.iter().any(|(forced, _)| name == forced))
             .map(|(name, value)| (name.as_str(), value.as_str()));
         for (name, value) in forced.into_iter().chain(kept) {
             body.extend(name.bytes());
@@ -72,6 +84,11 @@ impl Startup {
         let mut message = ((body.len() + 4) as u32).to_be_bytes().to_vec();
         message.extend(body);
         message
+    }
+
+    fn parameter(&self, name: &str) -> Option<&str> {
+        let found = self.parameters.iter().find(|(given, _)| given == name);
+        found.map(|(_, value)| value.as_str())
     }
 }
 

@@ -120,12 +120,14 @@ fn a_request_is_denied_with_a_reason() {
     let (stub, home) = signed_in("request-deny");
     assert_success(&home.run(&ASK));
     // Not an approver: neither the list nor the answer.
-    assert_fails_with(
+    assert_fails_as(
         &home.run(&["admin", "requests"]),
+        4,
         "cannot list the requests: this needs the pgate administrator role, or to be an approver",
     );
-    assert_fails_with(
+    assert_fails_as(
         &home.run(&["admin", "deny", "req1"]),
+        4,
         "cannot deny request req1: you are not an approver",
     );
 
@@ -238,5 +240,5 @@ fn what_is_asked_is_checked_before_pgated_is() {
         assert!(text(&output.stderr).contains(problem), "{output:?}");
     }
     // Nobody is signed in: said before anything is sent.
-    assert_fails_with(&home.run(&ASK), "not logged in");
+    assert_fails_as(&home.run(&ASK), 3, "not logged in");
 }

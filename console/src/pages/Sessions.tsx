@@ -1,19 +1,27 @@
 import { type TableColumn } from "glass-ui-solid";
-import { createResource } from "solid-js";
+import { createResource, createSignal } from "solid-js";
 import { sessions, type SessionInfo } from "../api";
 import { DataTable } from "../components/DataTable";
 import Listing, { RefreshButton } from "../components/Listing";
 import PageHeader from "../components/PageHeader";
-import { relative, when } from "../format";
+import { byApplication, relative, when } from "../format";
 
 export default function Sessions() {
   const [open, { refetch }] = createResource(sessions);
+  // Read on the page, not by pgated: the rows are all here already.
+  const [application, setApplication] = createSignal("");
   const now = () => Math.floor(Date.now() / 1000);
 
   const columns: TableColumn<SessionInfo>[] = [
     { key: "username", header: "User", sortable: true },
     { key: "database", header: "Database", sortable: true },
     { key: "role", header: "Role", sortable: true },
+    {
+      key: "application_name",
+      header: "Application",
+      sortable: true,
+      render: (_, row) => <span class="mono">{row.application_name ?? ""}</span>,
+    },
     { key: "client_addr", header: "From", render: (_, row) => <span class="mono">{row.client_addr}</span> },
     {
       key: "started_at",
@@ -36,20 +44,34 @@ export default function Sessions() {
       <PageHeader
         eyebrow="Now"
         title="Open sessions"
-        description="Every PostgreSQL session open through pgated, on all its instances. The same as `pgate admin sessions`."
+        description="Every PostgreSQL session open through pgated, on all its instances. The same as `pgate admin sessions`. The application is what the client says it is, not a proof."
         actions={<RefreshButton onClick={() => void refetch()} busy={open.loading} />}
       />
+      <div class="filter-bar">
+        <label class="field">
+          <span class="field-label">Application</span>
+          <input
+            class="control w-48"
+            name="application"
+            value={application()}
+            placeholder="pgate-mcp"
+            autocomplete="off"
+            spellcheck={false}
+            onInput={(event) => setApplication(event.currentTarget.value)}
+          />
+        </label>
+      </div>
       <Listing of={open}>
         {(rows) => (
           <div class="table-wrap">
             <DataTable<SessionInfo>
               columns={columns}
-              data={rows}
+              data={byApplication(rows, application())}
               sortable
               hoverable
               size="sm"
               getRowKey={(row) => row.id}
-              emptyMessage="No session is open."
+              emptyMessage={application().trim() ? "No session matches." : "No session is open."}
             />
           </div>
         )}

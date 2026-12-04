@@ -170,7 +170,10 @@ base et le rôle y sont déjà renseignés : `pgate login`, `pgate status`,
 fonctionnent alors sans argument. Voir [`project-file.md`](project-file.md).
 
 Un agent de code (Claude Code…) lit vos bases par `pgate mcp`, en lecture
-seule et sous votre identité : [`mcp.md`](mcp.md).
+seule et sous votre identité : [`mcp.md`](mcp.md). Avec Claude Code, le
+plugin `pgate` lui apprend en plus à lancer l'application par `pgate run` et
+à vous demander le login plutôt qu'un mot de passe :
+[`claude-code.md`](claude-code.md).
 
 ## Quand ça ne marche pas
 

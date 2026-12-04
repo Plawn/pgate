@@ -9,6 +9,7 @@
   - [Fichier projet `.pgate.toml`](project-file.md)
   - [`pgate run`](cli-run.md)
   - [`pgate mcp` : un agent de code](mcp.md)
+  - [Claude Code avec pgate](claude-code.md)
   - [Sorties JSON](cli-json.md)
   - [Administration](cli-admin.md)
 - [Compatibilité des clients](compatibility.md)

@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod answering;
+pub mod fake_backend;
 pub mod fake_pg;
 pub mod fake_s3;
 pub mod pg;
@@ -12,6 +13,7 @@ pub mod real_pg;
 pub mod recorded;
 pub mod relay;
 pub mod requests;
+pub mod tls_client;
 pub mod trail;
 
 use std::time::Duration;

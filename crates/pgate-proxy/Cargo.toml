@@ -23,7 +23,7 @@ pgate-ca = { workspace = true }
 r2e = { workspace = true }
 # Same versions as the ones r2e already brings. aws-lc-rs: the provider with
 # the hybrid post-quantum key exchange (ML-KEM), see `pg/kx.rs`.
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = "0.9"
@@ -33,16 +33,16 @@ tracing = { workspace = true }
 postgres-protocol = "0.6"
 tokio = { version = "1", default-features = false, features = ["io-util", "net", "signal", "sync", "time"] }
 # The state store. No query macros: nothing to check against a live database at build time.
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "migrate", "macros"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "migrate", "macros"] }
 getrandom = "0.4"
 # The Keycloak admin API. Already in the tree through r2e, same TLS stack.
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "form"] }
 # `auth: rds-iam`: the standard AWS credential chain and the SigV4 signature of
-# the token. No default HTTP client: the one built here uses ring, like the rest.
+# the token. No default HTTP client: the one built here uses aws-lc-rs, like the rest.
 aws-config = { version = "1", default-features = false, features = ["rt-tokio"] }
 aws-credential-types = "1"
 aws-sigv4 = { version = "1", default-features = false, features = ["sign-http", "http1"] }
-aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-ring"] }
+aws-smithy-http-client = { version = "1", default-features = false, features = ["rustls-aws-lc"] }
 http = "1"
 # Session recordings: gzip segments, and the digest and dates S3 Object Lock
 # asks for. All four already in the tree through the crates above.

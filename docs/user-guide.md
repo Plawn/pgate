@@ -169,6 +169,9 @@ base et le rôle y sont déjà renseignés : `pgate login`, `pgate status`,
 `pgate db connect`, `pgate db env`, `pgate db proxy` et `pgate run`
 fonctionnent alors sans argument. Voir [`project-file.md`](project-file.md).
 
+Un agent de code (Claude Code…) lit vos bases par `pgate mcp`, en lecture
+seule et sous votre identité : [`mcp.md`](mcp.md).
+
 ## Quand ça ne marche pas
 
 | Ce que vous voyez | Ce que ça veut dire | Quoi faire |

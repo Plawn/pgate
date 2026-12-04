@@ -248,6 +248,9 @@ peut s'en servir), et s'annonce `pgate-cli/query` ou `pgate-cli/schema`
   rôle tenu pour un temps. Plusieurs candidats : refus, code 2, avec la
   liste des rôles. Une erreur de PostgreSQL sort en code 1, avec son SQLSTATE.
 
+Pour un agent de code (Claude Code…), `pgate mcp` sert ces lectures comme
+des outils du Model Context Protocol, sans `--write` : [`mcp.md`](mcp.md).
+
 ## Administration
 
 `pgate admin` : verrous, sessions, demandes d'accès, audit et relecture des

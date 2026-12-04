@@ -10,25 +10,32 @@ première requête. Les raisons des choix sont dans
  poste de l'utilisateur                     serveur                         dépendances
 ┌──────────────────────┐          ┌───────────────────────────┐
 │ navigateur ──────────┼── OIDC ──┼──────────────────────────►│ Keycloak
-│                      │          │         pgated            │   ▲ JWKS, suivi des comptes
+│   console web ───────┼─ HTTPS ─►│         pgated            │   ▲ JWKS, suivi des comptes
 │ pgate (CLI) ─────────┼─ HTTPS ─►│ API de contrôle  :8080 ───┼───┘
-│   ~/.pgate           │  jeton   │   certificats, admin      │
-│   clé + certificat   │          │                           ├──► base d'état (PostgreSQL)
+│   ~/.pgate           │  jeton   │   certificats, admin,     │
+│   clé + certificat   │          │   demandes, /console      ├──► base d'état (PostgreSQL)
 │                      │          │   CA · politique ·        │    verrous, sessions, audit,
-│ psql, DBeaver, ──────┼─ mTLS ──►│   verrous · sessions      │    limites de débit
-│ application          │ certif.  │                           │
+│ psql, DBeaver, ──────┼─ mTLS ──►│   verrous · sessions      │    demandes, limites de débit
+│ application, agent   │ certif.  │                           │
 │                      │          │ port PostgreSQL  :6432 ───┼──► bases cibles
-└──────────────────────┘          └───────────────────────────┘    TLS, rôle accordé
+│                      │          │                           │    TLS, rôle accordé
+└──────────────────────┘          └────────────┬──────────────┘
+                                               └──► bucket S3 (enregistrements, facultatif)
 ```
 
 ## Le dépôt
 
 | Crate | Binaire | Rôle |
 |---|---|---|
-| `crates/pgate-common` | — | types partagés (identité, erreurs, lignes d'un enregistrement) |
+| `crates/pgate-common` | — | types partagés (identité, noms, erreurs, documents de l'API, lignes d'un enregistrement) |
 | `crates/pgate-ca` | — | CA interne et format des certificats |
 | `crates/pgate-proxy` | `pgated` | port PostgreSQL et API de contrôle |
-| `crates/pgate-cli` | `pgate` | login, `db ls / connect / env / proxy`, `admin` |
+| `crates/pgate-cli` | `pgate` | login, `db`, `run`, `mcp`, `request`, `admin` ([`cli.md`](cli.md)) |
+
+Hors des crates : `console/`, la console web (SolidJS), construite avec Bun
+et embarquée dans `pgated` à la compilation ([`console.md`](console.md)) ;
+`integrations/claude-code/`, le plugin Claude Code
+([`claude-code.md`](claude-code.md)).
 
 ## Un processus, deux ports
 
@@ -62,16 +69,21 @@ le démarrage.
 | `UserCa` | la CA qui signe, et les CA acceptées en vérification | [`certificates.md`](certificates.md) |
 | `PgTls` | le certificat serveur du port PostgreSQL | [`configuration.md`](configuration.md#pgatelistener--port-postgresql) |
 | `Targets` | le catalogue des bases cibles et la façon de s'y authentifier | [`proxy.md`](proxy.md#connexion-à-la-base-cible) |
-| `Policy` | les règles *groupe → (base, rôles)* | [`policy.md`](policy.md) |
+| `Policy` | les règles *groupe → (base, rôles)* et les rôles ouverts sur demande | [`policy.md`](policy.md) |
+| `Grants`, `AccessRequests` | les accès temporaires en cours et les demandes | [`access-requests.md`](access-requests.md) |
 | Limiteurs de débit | les budgets de l'API | [`rate-limits.md`](rate-limits.md) |
 | `Audit` | l'émission des événements, vers les logs et la base d'état | [`audit.md`](audit.md) |
+| `Recordings` | l'archive S3 des sessions enregistrées | [`session-recording.md`](session-recording.md) |
+| `Console` | le client de la console web et ce que son jeton peut lire | [`console.md`](console.md) |
 | `Readiness` | l'état de la base d'état et de Keycloak pour `/readyz` | [`audit.md`](audit.md#sondes) |
 
 Autour d'eux, deux plugins : `PgListener`, qui sert le port PostgreSQL, et
 `DirectorySyncPlugin`, qui interroge l'annuaire (Keycloak) à intervalle régulier
 ([`keycloak-sync.md`](keycloak-sync.md)). L'API est faite de contrôleurs :
-certificats, bases, adresse du port, administration, webhook de l'annuaire
-([`sync-webhook.md`](sync-webhook.md)), santé, information.
+certificats, bases, adresse du port, administration, console, enregistrements,
+demandes d'accès, webhook de l'annuaire ([`sync-webhook.md`](sync-webhook.md)),
+santé, information ([`api.md`](api.md)). La console elle-même est servie sous
+`/console`, hors de `/api/`.
 
 Les sessions PostgreSQL tournent sur leur propre pool, de taille
 `pgate.listener.max_sessions` et sans file d'attente : une session vit des
@@ -87,7 +99,8 @@ tables au démarrage. Elle porte :
 |---|---|
 | Verrous d'identité, groupes retirés | couper un accès partout ([`revocation.md`](revocation.md)) |
 | Identités connues et certificats en cours | verrouiller par nom, savoir qui suivre dans Keycloak |
-| Sessions ouvertes | `pgate admin sessions`, `sessions kill` depuis n'importe quelle instance |
+| Sessions ouvertes, avec l'`application_name` déclaré | `pgate admin sessions`, `sessions kill` depuis n'importe quelle instance |
+| Demandes d'accès et accès temporaires | ouvrir un rôle pour un temps ([`access-requests.md`](access-requests.md)) |
 | Bail du suivi de Keycloak | une seule instance interroge Keycloak à la fois |
 | Piste d'audit | `pgate admin audit` ([`audit.md`](audit.md)) |
 | Fenêtres des limites de débit | une limite commune aux instances ([`rate-limits.md`](rate-limits.md)) |
@@ -121,14 +134,18 @@ développement. Quand elle tombe, `pgated` échoue fermé
 client ── TLS + certificat ──► pgated
                                  1. vérifie le certificat contre les CA utilisateurs
                                  2. refuse une identité verrouillée
-                                 3. politique : groupes → (base, rôle)
-                                 4. ouvre une connexion à la cible sous le rôle accordé
-                                 5. relaie les octets dans les deux sens
-client ◄────────────────────── pgated ◄──── TLS, SCRAM ou certificat ──── base cible
+                                 3. politique : groupes → (base, rôle),
+                                    ou un accès temporaire approuvé
+                                 4. niveau et âge du login, si la base en demande
+                                 5. ouvre une connexion à la cible sous le rôle accordé
+                                 6. relaie les octets dans les deux sens,
+                                    et les enregistre si la base le demande
+client ◄────────────────────── pgated ◄──── TLS ; SCRAM, certificat ou jeton IAM ──── base cible
 ```
 
 Le client est `psql` lancé par `pgate db connect`, le tunnel de
-`pgate db proxy`, ou tout client qui présente lui-même le certificat. Chaque
+`pgate db proxy`, de `pgate run`, de `pgate db query` ou de `pgate mcp`, ou
+tout client qui présente lui-même le certificat. Chaque
 étape est détaillée dans [`proxy.md`](proxy.md). Une session cliente fait une
 connexion à la cible : il n'y a pas de mise en commun.
 
@@ -136,7 +153,7 @@ connexion à la cible : il n'y a pas de mise en commun.
 
 Une session se termine quand un côté ferme, quand l'identité est verrouillée
 ou perd le groupe qui lui ouvrait la base, quand un administrateur la ferme,
-quand son certificat expire, ou à l'arrêt de l'instance
+quand son certificat ou son accès temporaire expire, ou à l'arrêt de l'instance
 ([`proxy.md`](proxy.md#fin-de-session)). Chaque étape laisse un événement
 dans la piste d'audit.
 

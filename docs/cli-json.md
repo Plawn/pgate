@@ -70,6 +70,8 @@ document sur stdout, puis l'erreur `certificate_expired` sur stderr, sortie 3.
             "databases":[{"alias":"app","database":"demo","role":null,"variable":"DATABASE_URL","default":true}]}}
 ```
 
+Un `role` choisi a la forme de `database` : `{"name":"demo_ro","source":{…}}`.
+
 `source.type` dit d'où vient le choix : `option`, `variable` (avec `name`),
 `file` (avec `path`) ou `profile`. `database`, `role` et `project` sont
 `null` quand rien ne les fixe.
@@ -108,7 +110,7 @@ Les valeurs, par type :
 | Type PostgreSQL | Valeur JSON |
 |---|---|
 | `bool` | booléen |
-| `int2`, `int4`, `int8`, `oid` | nombre entier |
+| `int2`, `int4`, `int8`, `oid`, `xid`, `cid`, `regclass`, `regtype`, `regproc` | nombre entier (un type `reg*` rend son `oid`, pas le nom) |
 | `float4`, `float8` | nombre ; `"NaN"`, `"Infinity"`, `"-Infinity"` en chaîne |
 | `numeric` | **chaîne** (`"12.50"`) : un nombre JSON perdrait des chiffres |
 | `money` | chaîne, deux décimales, **sans symbole monétaire** (`"1234.50"`) |

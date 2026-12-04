@@ -88,7 +88,9 @@ faire avant toute diffusion hors de l'organisation.
   `clientAuth`, via `rustls-webpki`. Un certificat utilisateur ne peut pas en
   signer un autre.
 - Une fois le certificat vérifié, on en tire
-  `{ identity { sub, username, groups, is_admin }, serial, not_after }`.
+  `{ identity { sub, username, groups, is_admin }, serial, not_after,
+  issued_at }` ; `issued_at` distingue un certificat signé avant un retrait
+  de groupe d'un certificat signé après.
 
 Avant expiration, un accès se coupe en verrouillant l'identité
 ([`revocation.md`](revocation.md)) ; il n'y a pas de révocation par numéro de

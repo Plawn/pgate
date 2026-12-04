@@ -22,6 +22,10 @@ base ; s'il n'y en a aucun, il renvoie à `pgate db ls` et ne dit rien de la
 base. La base cible n'est pas contactée, et l'audit reçoit `pg_access_denied`.
 Être admin de pgate n'ouvre aucune base.
 
+Quand le refus vient d'un groupe retiré dans Keycloak depuis la signature du
+certificat ([`keycloak-sync.md`](keycloak-sync.md)), le message le dit :
+`You are no longer a member of: …`, et renvoie à `pgate login`.
+
 Le port PostgreSQL (`Policy::authorize`) et `GET /api/v1/databases`
 (`Policy::accesses`, donc `pgate db ls`) lisent les règles par la même
 fonction : ce que la liste montre est ce que la connexion accepte, et un test
@@ -51,7 +55,7 @@ Le fichier a la même forme (une liste `rules:`) ; ses règles s'ajoutent à
 celles de la configuration. Au chargement, tout est vérifié et toutes les
 erreurs sont rapportées ensemble : base absente de `pgate.databases`, rôle non
 déclaré dans `pgate.databases.<base>.roles`, groupe vide, liste de rôles vide,
-couple (groupe, base) répété. `pgated` ne démarre pas sur une politique
+couple (groupe, base) répété, clé inconnue. `pgated` ne démarre pas sur une politique
 invalide.
 
 Une liste `requestable:`, à côté de `rules:`, dit quels rôles un groupe peut

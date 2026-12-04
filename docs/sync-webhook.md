@@ -42,7 +42,8 @@ Réponse `200` :
 {"known": true, "locked": true, "unlocked": false, "groups_withdrawn": false, "sessions_closed": 1}
 ```
 
-`known: false` : l'identité n'a ni certificat en cours, ni session, ni verrou
+`locked`, `unlocked` et `groups_withdrawn` disent ce que cet appel a
+changé : un compte déjà verrouillé rend `locked: false`. `known: false` : l'identité n'a ni certificat en cours, ni session, ni verrou
 de la synchronisation ; il n'y avait rien à appliquer, et rien n'est noté
 pour plus tard (un compte désactivé n'obtiendra pas de jeton de son
 fournisseur d'identité). `sessions_closed` compte les sessions de l'instance
@@ -51,9 +52,9 @@ pour tout verrou.
 
 | Code | Cas |
 |---|---|
-| `401` | secret absent ou faux ; compte dans la limite des échecs d'authentification ([`rate-limits.md`](rate-limits.md)) |
+| `401` | secret absent ou faux (`the directory webhook needs its secret as a bearer token`) ; compte dans la limite des échecs d'authentification ([`rate-limits.md`](rate-limits.md)) |
 | `404` | `pgate.sync_webhook.secret` n'est pas défini : la route n'existe pas |
-| `422` | corps illisible : `sub` vide, `state` inconnu, nom de groupe vide |
+| `422` | corps illisible : `sub` vide, `state` inconnu, nom de groupe vide. Le corps est lu avant le secret : un corps illisible répond `422` même sans secret |
 | `503` | base d'état injoignable : rien n'a été décidé, rappeler |
 
 ## Configuration

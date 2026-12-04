@@ -53,7 +53,14 @@ Le fichier projet et le login sont **relus à chaque appel** : un
 | `describe_schema` | tables et vues d'une base : colonnes et types, clé primaire, index, clés étrangères. `table` (`nom` ou `schéma.nom`) pour une seule |
 | `query` | les lignes d'**une** instruction SQL, colonnes typées |
 | `list_requests` | vos demandes d'accès et leur état |
-| `request_access` | demande un rôle pour une durée (`database`, `role`, `reason`, `ttl`) ; un approbateur doit l'accepter |
+| `request_access` | demande un rôle pour une durée ; un approbateur doit l'accepter. Rend `{ "request", "next" }` : la demande, et ce qui doit se passer ensuite |
+
+| Outil | Arguments |
+|---|---|
+| `list_databases`, `list_requests` | aucun |
+| `describe_schema` | `database`, `table`, `role` : tous facultatifs |
+| `query` | `sql` ; facultatifs : `database`, `role`, `limit` (1 à 1000), `timeout_secs` (1 à 300), ramenés dans ces bornes |
+| `request_access` | `database`, `role`, `reason`, `ttl` (`30m`, `2h`) : tous obligatoires |
 
 `database` est un nom de base ou un alias du fichier projet ; sans lui, la
 base par défaut du projet. `role` est facultatif : celui du fichier projet,
@@ -129,9 +136,11 @@ la session : le navigateur s'ouvre, et l'agent reprend.
   port local, rien qu'un autre programme puisse utiliser.
 - Elles s'annoncent `pgate-mcp/<client>`, le nom que l'agent donne en
   arrivant (`pgate-mcp/claude-code`) : c'est l'`application_name` de
-  `pgate admin sessions` et de l'événement `pg_session_start`. Le filtre
-  `application` de l'audit et de la console retrouve tout ce qu'un agent a
-  ouvert ([`audit.md`](audit.md)) : `?application=pgate-mcp/`.
+  `pgate admin sessions` et de l'événement `pg_session_start`. Un client
+  qui ne se nomme pas donne `pgate-mcp/unknown` ; le nom est réduit aux
+  caractères sûrs et à 53 caractères. Le filtre `application` de l'API
+  d'audit et de la console (pas de `pgate admin audit`) retrouve tout ce
+  qu'un agent a ouvert ([`audit.md`](audit.md)) : `?application=pgate-mcp/`.
 - Une base enregistrée ([`session-recording.md`](session-recording.md))
   garde les instructions de l'agent comme les vôtres.
 
@@ -141,5 +150,7 @@ JSON-RPC 2.0, un message par ligne, sur l'entrée et la sortie standard ;
 rien d'autre n'est écrit sur la sortie standard. Versions du protocole
 acceptées : `2025-06-18`, `2025-03-26`, `2024-11-05`. Le serveur ne déclare
 que des outils (ni ressources, ni prompts) et s'arrête quand son entrée est
-fermée. Un outil inconnu ou des arguments invalides sont une erreur
-`-32602` ; un argument que l'outil ne déclare pas est refusé.
+fermée. Un appel sans nom d'outil ou vers un outil inconnu est une erreur
+`-32602`, une méthode inconnue `-32601` ; des arguments invalides, dont un
+argument que l'outil ne déclare pas, sont un résultat `isError: true`,
+comme tout échec d'un outil.

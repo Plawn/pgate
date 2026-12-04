@@ -6,15 +6,25 @@ de courte durée.
 
 | Route | Authentification | Rôle |
 |---|---|---|
-| `POST /api/v1/certs` | `Authorization: Bearer <access token>` | Signe un CSR pour l'identité du token. |
-| `GET /api/v1/databases` | `Authorization: Bearer <access token>` | Bases et rôles ouverts à l'identité du token. |
-| `POST`, `GET /api/v1/requests` | `Authorization: Bearer <access token>` | Demander un rôle pour un temps, suivre ses demandes : [`access-requests.md`](access-requests.md#api). |
-| `/api/v1/admin/requests…` | token d'un approbateur ou d'un administrateur | Répondre aux demandes : [`access-requests.md`](access-requests.md#api). |
-| `/api/v1/admin/*` | token d'un administrateur (`pgate-admin`) | Verrous et sessions : [`revocation.md`](revocation.md). |
-| `GET /api/v1/ca` | aucune | Certificats des CA utilisateurs acceptées (PEM). |
+| `POST /api/v1/certs` | jeton | Signe un CSR pour l'identité du token ([plus bas](#post-apiv1certs)). |
+| `GET /api/v1/databases` | jeton | Bases et rôles ouverts à l'identité du token ([plus bas](#get-apiv1databases)). |
+| `POST`, `GET /api/v1/requests` | jeton | Demander un rôle pour un temps, suivre ses demandes : [`access-requests.md`](access-requests.md#api). |
+| `GET /api/v1/admin/requests`, `POST …/requests/{id}/approve`, `…/deny` | jeton d'un approbateur (lister : ou d'un administrateur) | Répondre aux demandes : [`access-requests.md`](access-requests.md#api). |
+| `GET`, `POST /api/v1/admin/locks`, `DELETE …/locks/{user}` | jeton d'un administrateur (`pgate-admin`) | Verrous : [`revocation.md`](revocation.md). |
+| `GET /api/v1/admin/sessions`, `DELETE …/sessions/{id}` | administrateur | Sessions ouvertes, en fermer une : [`revocation.md`](revocation.md). |
+| `GET /api/v1/admin/audit` | administrateur | Piste d'audit ([plus bas](#get-apiv1adminaudit)). |
+| `GET /api/v1/admin/sessions/{id}/recording` | administrateur | Une session enregistrée ([plus bas](#get-apiv1adminsessionsidrecording)). |
+| `GET /api/v1/admin/console` | administrateur | Entrée de la console web ([plus bas](#get-apiv1console-get-apiv1adminconsole)). |
+| `POST /api/v1/sync/users` | le secret du webhook | L'annuaire signale un compte modifié : [`sync-webhook.md`](sync-webhook.md). |
+| `GET /api/v1/ca` | aucune | CA utilisateurs acceptées : `{ "ca_chain": "<PEM>" }`. |
 | `GET /api/v1/auth` | aucune | Où la CLI doit se connecter : `{ "issuer", "client_id" }`. |
-| `GET /api/v1/info` | aucune | Nom et version du service. |
-| `GET /health`, `GET /metrics` | aucune | Sonde et métriques Prometheus. |
+| `GET /api/v1/proxy` | aucune | Adresse du port PostgreSQL et CA de son certificat ([plus bas](#get-apiv1proxy)). |
+| `GET /api/v1/console` | aucune | Client et issuer de la console web. |
+| `GET /api/v1/info` | aucune | `{ "name", "version", "pg_listen" }` ; `pg_listen` est l'adresse où le port PostgreSQL écoute, `null` tant qu'il ne sert pas. |
+| `GET /health`, `/healthz`, `/readyz`, `/metrics` | aucune | Sondes et métriques Prometheus ([`audit.md`](audit.md#sondes)). |
+
+« Jeton » : `Authorization: Bearer <access token>` du realm. La console web
+(`/console/`) est servie hors de `/api/` ([`console.md`](console.md)).
 
 Les routes sans authentification ne servent que ce qu'un client doit savoir
 avant d'avoir un jeton (où se connecter, quelles CA accepter) ; aucune ne
@@ -79,21 +89,27 @@ Réponse `200` :
 | `401` | token absent ou invalide |
 | `403` | identité verrouillée, ou identité trop volumineuse (plus de 128 groupes) |
 | `429` | trop d'émissions pour cette identité ; en-tête `Retry-After` |
+| `500` | la signature a échoué (`certificate signing failed`, détail dans les logs) |
+| `503` | les verrous ne sont plus connus : la base d'état ne répond pas depuis trop longtemps |
 
 ### Limite de débit
 
 Trois budgets bornent l'API : certificats par identité, requêtes par identité
-sur les routes d'administration et la liste des bases, jetons refusés par
+sur les routes d'administration, la liste des bases et les demandes d'accès,
+jetons refusés par
 adresse. Une fois un budget dépensé, la réponse est `429` avec `Retry-After`.
 Réglages, comptage entre instances et cas du répartiteur :
 [`rate-limits.md`](rate-limits.md).
 
 ### Journal d'audit
 
-Chaque émission et chaque refus produit une ligne de log sur la cible
-`pgate::audit` (`event` = `cert_issued` ou `cert_refused`) avec `sub`,
-`username`, `serial`, `not_after` et `client_ip`. Ni le token ni le CSR ne sont
-journalisés.
+Une émission produit sur la cible `pgate::audit` un `cert_issued` avec `sub`,
+`username`, `serial`, `not_after`, `client_ip`, et l'`acr` et l'`auth_time` du
+token. Un refus pour identité verrouillée ou verrous inconnus produit un
+`cert_refused` (`reason`, `sub`, `username`, `client_ip`) ; un `429`, un
+`cert_rate_limited` (`sub`, `retry_after_secs`). Les `400` et le `403` d'une
+identité trop volumineuse ne laissent pas d'événement. Ni le token ni le CSR
+ne sont journalisés.
 
 `client_ip` est l'adresse du pair TCP. Derrière un reverse proxy de confiance,
 `pgate.api.trust_forwarded_for: true` fait lire `X-Forwarded-For` ; ne pas
@@ -183,7 +199,7 @@ d'authentification (`acr`, les niveaux acceptés) ou un login récent
 Une base sans rôle utilisable ni rôle à demander n'apparaît pas, et rien n'est dit des hôtes ou
 des ports des cibles. La liste vide est une réponse normale (`200`). `401` sans
 token valide, `403` si l'identité est verrouillée. La décision est celle du
-port PostgreSQL (voir [`proxy.md`](policy.md#autorisation)), à ceci près que les
+port PostgreSQL (voir [`policy.md`](policy.md#autorisation)), à ceci près que les
 groupes viennent ici du token, donc de Keycloak à l'instant, et là-bas du
 certificat.
 

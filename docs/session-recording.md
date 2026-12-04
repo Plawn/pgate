@@ -86,7 +86,8 @@ La région est `recording.region`, sinon celle de l'environnement
 
 Au démarrage, `pgated` refuse de partir si une base demande
 `record_sessions` sans `recording.bucket`, si le nom du bucket ou le préfixe
-ne sont pas valides, ou si aucune région n'est connue. Un bucket sans Object
+ne sont pas valides, ou si aucune région n'est connue et qu'il n'y a pas
+d'`endpoint` (avec un `endpoint`, la région par défaut est `us-east-1`). Un bucket sans Object
 Lock, ou qu'on ne peut pas interroger, n'est qu'un avertissement dans les
 logs : les segments perdus seront comptés ensuite.
 
@@ -145,8 +146,9 @@ session. Chaque segment est du JSON Lines compressé en gzip, lisible sans
 {"type":"end","ended_at_ms":1796289310000,"reason":"closed","statements":7,"lost":4}
 ```
 
-`reason` de `end` est celui de `pg_session_end`. Les lignes d'une session
-sont dans l'ordre où la base a répondu.
+`reason` de `end` est celui de `pg_session_end`, ou `abandoned` quand
+`pgated` s'est arrêté sans que la session ait pu finir. Les lignes d'une
+session sont dans l'ordre où la base a répondu.
 
 ## Ce qui peut manquer
 
@@ -157,7 +159,7 @@ même si le bucket est injoignable. Ce choix a un prix, toujours visible :
 | `reason` | Cause | Trace |
 |---|---|---|
 | `queue_full` | la session produit plus vite que l'archive n'écrit : plus de `queue_statements` (4096) requêtes en attente | ligne `lost` dans l'enregistrement, `recording_lost`, `pgate_recording_dropped_total{reason="queue_full"}` |
-| `archive` | un segment n'a pas pu être écrit : après deux nouveaux essais (1 s, 4 s) si l'archive ne répondait pas ou répondait 5xx, tout de suite si elle a refusé (403, bucket absent) | les mêmes, avec `error` ; la ligne `lost` est dans le segment suivant |
+| `archive` | un segment n'a pas pu être écrit : après deux nouveaux essais (1 s, 4 s) si l'archive ne répondait pas (30 s par appel) ou répondait 5xx, 408 ou 429, tout de suite si elle a refusé (403, bucket absent) | les mêmes, avec `detail` ; la ligne `lost` est dans le segment suivant |
 | `not_followed` | `pgated` a perdu le fil du protocole (flux incohérent, client qui empile sans fin sans lire) : la suite de la session n'est pas enregistrée | ligne `lost` avec `statements: 0`, `recording_lost`, `pgate_recording_unfollowed_total` |
 
 À la fin d'une session, `recording_stored` donne `segments`, `statements`,

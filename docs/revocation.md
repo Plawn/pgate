@@ -78,6 +78,9 @@ Une session ne survit jamais à son certificat : un minuteur aligné sur son
   le schéma est migré au démarrage (`crates/pgate-proxy/migrations/`) :
   `pgate_locks`, `pgate_identities` (nom → `sub`, certificats en cours),
   `pgate_sessions`, `pgate_withdrawals` (groupes retirés) et `pgate_leases`.
+  La même base porte `pgate_audit` ([`audit.md`](audit.md)),
+  `pgate_rate_limits` ([`rate-limits.md`](rate-limits.md)) et
+  `pgate_access_requests` ([`access-requests.md`](access-requests.md)).
 - Un verrou écrit par une instance est annoncé par `NOTIFY` ; les autres le
   reçoivent sur `LISTEN`, relisent les verrous et ferment les sessions
   concernées. En pratique : moins d'une seconde.
@@ -129,13 +132,27 @@ administrateur.
 Les dates sont des secondes Unix. Verrouiller une identité déjà verrouillée
 remplace le verrou (raison, auteur, échéance).
 
+| Code | Cas |
+|---|---|
+| `400` | `POST /locks` : `a reason is required`, `the reason is limited to 500 characters`, ``give either `user` or `sub` `` (aucun des deux, ou les deux), `ttl_secs must be greater than 0` |
+| `403` | le jeton n'est pas celui d'un administrateur : `this needs the pgate administrator role` |
+| `404` | nom jamais vu, verrou ou session absents |
+| `503` | base d'état injoignable : `the state store is unreachable, try again later` ; rien n'a été écrit |
+
 ## Audit
 
-Sur la cible de log `pgate::audit` : `identity_locked` (`sub`, `username`,
-`reason`, `author`, `expires_at`, `sessions_closed`), `identity_unlocked`,
-`session_killed`, et `pg_session_end` avec `reason` = `revoked`, `killed`,
-`membership_changed` ou `certificate_expired`. Les verrous posés par la
-synchronisation Keycloak ont `author = directory-sync`.
+Sur la cible de log `pgate::audit` :
+
+| Événement | Champs |
+|---|---|
+| `identity_locked` | `sub`, `username`, `reason`, `author`, `expires_at` ; `sessions_closed` quand un administrateur le pose |
+| `identity_unlocked` | `sub`, `username`, `author` |
+| `session_killed` | `session`, `sub`, `username`, `author` |
+| `session_withdrawn` | une session fermée parce qu'un groupe a été retiré ([`keycloak-sync.md`](keycloak-sync.md)) |
+| `pg_session_end` | `reason` = `revoked`, `killed`, `membership_changed`, `access_expired` ou `certificate_expired` |
+
+Les verrous posés par la synchronisation Keycloak ont
+`author = directory-sync`.
 
 ## Configuration (`pgate.store`)
 

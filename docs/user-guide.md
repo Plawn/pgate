@@ -31,6 +31,7 @@ au `PATH`). Relancer la même commande met à jour.
 |---|---|
 | `PGATE_VERSION` | une version précise (`v0.1.0`) au lieu de la dernière |
 | `PGATE_INSTALL_DIR` | un autre répertoire d'installation |
+| `PGATE_REPO` | un autre dépôt GitHub (`propriétaire/nom`), pour un fork |
 
 À la main : télécharger l'archive de votre système depuis la
 [page des versions](https://github.com/Plawn/pgate/releases), la comparer à
@@ -139,7 +140,8 @@ relancé.
 ### Depuis une application ou un script
 
 En local, pendant le développement, `pgate run` lance la commande avec un
-tunnel et `DATABASE_URL` dans son environnement, sans `.env` ni secret :
+tunnel et `DATABASE_URL` (ou la variable que le fichier projet donne à la
+base) dans son environnement, sans `.env` ni secret :
 
 ```sh
 pgate run app -- ./mon-application
@@ -179,7 +181,7 @@ plugin `pgate` lui apprend en plus à lancer l'application par `pgate run` et
 
 | Ce que vous voyez | Ce que ça veut dire | Quoi faire |
 |---|---|---|
-| `your certificate has expired: run pgate login` | le certificat a plus de quelques heures | `pgate login` |
+| ``your certificate has expired: run `pgate login` `` | le certificat a plus de quelques heures | `pgate login` |
 | `FATAL: … is not allowed to connect to database …` | vos groupes n'ouvrent pas cette base ou ce rôle ; l'indice liste ce que vous avez | `--role` avec un rôle de la liste, ou demander le groupe |
 | `FATAL: database "…" asks for a stronger authentication than yours` (ou `a more recent authentication`) | cette base demande un second facteur ou un login récent | `pgate login --step-up <base>`, puis se reconnecter ; `pgate db connect` le propose de lui-même |
 | `FATAL: this pgate instance is shutting down` | pgate est en cours de mise à jour | se reconnecter : cela fonctionne tout de suite, sans nouveau login |
@@ -189,7 +191,7 @@ plugin `pgate` lui apprend en plus à lancer l'application par `pgate run` et
 | `FATAL: pgate could not reach database "…"` | la base elle-même ne répond pas | prévenir l'équipe de la base |
 | `cannot reach https://…` | pgate ou le SSO est injoignable (VPN ?) | vérifier le réseau |
 | `psql was not found in your PATH` | `db connect` a besoin de `psql` | l'installer, ou utiliser `db proxy` |
-| `127.0.0.1:5433 is already in use` | un autre tunnel ou un PostgreSQL local | `--port` avec un autre port |
+| `127.0.0.1:5433 is already in use: pick another port with --port` | un autre tunnel ou un PostgreSQL local | `--port` avec un autre port |
 | Le client demande un mot de passe | il n'est pas connecté au tunnel, ou le tunnel est arrêté | vérifier l'hôte `127.0.0.1`, le port, et que `pgate db proxy` tourne |
 | Le client échoue en `sslmode=require` | le tunnel ne parle pas TLS côté poste | SSL désactivé dans le client |
 

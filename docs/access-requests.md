@@ -169,7 +169,7 @@ pgate admin audit --event access_approved --since 7d
 | Route | Qui | Rôle |
 |---|---|---|
 | `POST /api/v1/requests` | tout utilisateur | Crée une demande : `{ "database", "role", "reason", "ttl_secs" }`. Rend la demande. |
-| `GET /api/v1/requests` | tout utilisateur | Ses demandes, les plus récentes d'abord. |
+| `GET /api/v1/requests` | tout utilisateur | Ses demandes, les plus récentes d'abord (200 au plus, comme la liste suivante). |
 | `GET /api/v1/admin/requests` | approbateur ou administrateur | Demandes en attente auxquelles l'appelant peut répondre ; `?all=true` : toutes. |
 | `POST /api/v1/admin/requests/{id}/approve` | approbateur | Approuve. Corps `{}`. |
 | `POST /api/v1/admin/requests/{id}/deny` | approbateur | Refuse. Corps `{ "reason": "…" }`, facultatif. |
@@ -193,7 +193,7 @@ approbation, `note` avec un refus motivé.
 | Code | Cas |
 |---|---|
 | `400` | corps invalide : raison vide ou de plus de 500 caractères, `ttl_secs` nul, nom vide ; durée au-delà de `max_ttl_secs` |
-| `403` | rôle qui ne peut pas être demandé (une seule réponse, que la base ou le rôle existe ou non) ; répondre à sa propre demande ; ne pas être approbateur ; identité verrouillée |
+| `403` | rôle qui ne peut pas être demandé (une seule réponse, que la base ou le rôle existe ou non) ; répondre à sa propre demande ; identité verrouillée ; lire les demandes des autres sans être administrateur ni approbateur (`this needs the pgate administrator role, or to be an approver`, vérifié avant le `501`) |
 | `404` | demande inconnue |
 | `409` | rôle déjà tenu par une règle ; demande déjà en attente pour ce rôle ; demande qui a déjà reçu sa réponse |
 | `501` | pas de base d'état : la fonction est désactivée |
@@ -209,8 +209,8 @@ Une demande attend une réponse qui vient d'une autre personne, souvent sur
 une autre instance : il lui faut la base d'état (`pgate.store.url`). Sans
 elle la fonction est désactivée, et le dit :
 
-- les routes répondent `501` : `access requests are disabled: they need a
-  state store (pgate.store.url)`, que la CLI affiche tel quel ;
+- les routes répondent `501` : `access requests are disabled: pgated runs
+  without a state store (pgate.store.url)`, que la CLI affiche tel quel ;
 - `pgate db ls` montre toujours ce que la politique permettrait de
   demander : c'est la demande qui est refusée, avec la raison ;
 - au démarrage, une politique qui contient `requestable` produit un

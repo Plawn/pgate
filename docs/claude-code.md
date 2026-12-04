@@ -130,8 +130,9 @@ Toutes les sessions sont à **votre** nom dans la piste d'audit
 | `pgate run` | `pgate-cli/run` |
 | `pgate db query`, `pgate db schema` | `pgate-cli/query`, `pgate-cli/schema` |
 
-Le filtre `application` de l'audit et de la console retrouve ce qu'un agent a
-ouvert (`?application=pgate-mcp/`). Une base enregistrée
+Le filtre `application` de l'API d'audit et de la console retrouve ce qu'un
+agent a ouvert (`?application=pgate-mcp/`) ; `pgate admin audit` n'a pas
+d'option pour lui. Une base enregistrée
 ([`session-recording.md`](session-recording.md)) garde ses instructions comme
 les vôtres. Les demandes d'accès gardent la raison donnée.
 

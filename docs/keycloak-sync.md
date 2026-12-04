@@ -33,7 +33,8 @@ Seulement les identités qui ont quelque chose à perdre :
 Le realm n'est jamais parcouru : le coût suit le nombre de personnes actives
 sur pgate, pas la taille de l'annuaire. Chaque identité coûte deux requêtes
 par cycle (`GET users/{id}`, `GET users/{id}/groups`), faites l'une après
-l'autre.
+l'autre. Un `404` sur la première en coûte une troisième, `GET users/count` :
+« compte supprimé » n'est cru que d'un realm qui répond.
 
 Avec plusieurs instances, **une seule** interroge Keycloak à la fois : elle
 tient un bail dans la base d'état (`pgate_leases`), renouvelé à chaque cycle.
@@ -85,7 +86,7 @@ Exposées sur `/metrics` quand la synchronisation est configurée :
 
 | Métrique | Sens |
 |---|---|
-| `pgate_directory_sync_up` | `0` si le dernier cycle de cette instance a échoué, `1` sinon (y compris quand une autre instance tient le bail) |
+| `pgate_directory_sync_up` | `0` si le dernier cycle de cette instance a échoué, `1` sinon (y compris quand une autre instance tient le bail). Un bail qui n'a pas pu être pris (base d'état injoignable) saute le cycle avec un avertissement, sans toucher à cette métrique ni à la suivante |
 | `pgate_directory_sync_failures_total` | cycles interrompus |
 | `pgate_directory_sync_last_success_timestamp_seconds` | fin du dernier cycle complet de cette instance ; `0` : aucun |
 
@@ -126,9 +127,10 @@ n'est pas suivi), `interval_secs`, `timeout_secs` et `admin_url` : voir
 
 Sur `pgate::audit` :
 
-- `identity_locked` / `identity_unlocked` avec `author = directory-sync` et
-  `reason` = `disabled in Keycloak` ou `deleted from Keycloak` ;
-- `groups_withdrawn` (`sub`, `username`, `groups`) ;
+- `identity_locked` avec `author = directory-sync` et `reason` =
+  `disabled in Keycloak` ou `deleted from Keycloak` ; `identity_unlocked`
+  (`sub`, `username`, `author`) au retour du compte ;
+- `groups_withdrawn` (`sub`, `username`, `groups`, `author`) ;
 - `session_withdrawn` pour chaque session fermée, puis `pg_session_end` avec
   `reason = membership_changed` ;
 - `pg_access_denied` porte `withdrawn` quand le refus vient d'un groupe retiré.
@@ -163,8 +165,8 @@ la connexion d'un compte désactivé.
 - Les requêtes sont séquentielles : un cycle dure environ
   2 × (identités actives) × (latence de Keycloak). Au-delà de quelques milliers
   d'identités actives, allonger `interval_secs`.
-- Plus de 1000 groupes directs pour un utilisateur : le cycle échoue plutôt que
-  de lire une liste tronquée.
+- 1000 groupes directs ou plus pour un utilisateur : le cycle échoue plutôt
+  que de lire une liste tronquée.
 
 ## Alternative étudiée : certificats très courts
 

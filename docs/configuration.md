@@ -80,10 +80,11 @@ Ce que Keycloak doit contenir : [`keycloak.md`](keycloak.md).
 |---|---|---|
 | `trust_forwarded_for` | `false` | `true` seulement si l'API n'est joignable que par un reverse proxy qui écrase `X-Forwarded-For` : l'adresse du client vient alors de l'en-tête. |
 | `cert_rate_limit.max`, `.window_secs` | 10, 60 | Certificats qu'une identité peut demander par fenêtre. |
-| `rate_limit.max`, `.window_secs` | 300, 60 | Requêtes d'une identité sur les routes d'administration et la liste des bases. |
+| `rate_limit.max`, `.window_secs` | 300, 60 | Requêtes d'une identité sur les routes d'administration, la liste des bases et les demandes d'accès. |
 | `auth_failure_rate_limit.max`, `.window_secs` | 30, 60 | Jetons refusés par adresse de client. |
 
-`max: 0` désactive une limite. Leur fonctionnement est dans
+`max: 0` désactive une limite ; `window_secs: 0` avec un `max` non nul est
+refusé au démarrage. Leur fonctionnement est dans
 [`rate-limits.md`](rate-limits.md). L'adresse et le port de l'API sont ceux
 du serveur HTTP : voir [Hors de `pgate`](#hors-de-pgate).
 
@@ -219,6 +220,12 @@ fichier.
 
 Voir [`session-recording.md`](session-recording.md).
 
+Sont refusées à la lecture, avec la clé en cause : une valeur nulle pour une
+durée de vie de certificat, `max_auth_age_secs`, `webhook_timeout_secs`,
+`retention_days`, `queue_statements`, `segment_bytes` ou `flush_secs` ; un
+`console.client_id` vide ; `require_acr: []`. `resync_secs`,
+`interval_secs` et `timeout_secs` à `0` valent `1`.
+
 ## Hors de `pgate`
 
 Clés du socle r2e, dans les mêmes fichiers :
@@ -232,7 +239,8 @@ Clés du socle r2e, dans les mêmes fichiers :
 
 ## Variables d'environnement
 
-Les variables n'existent que par les `${…}` des deux fichiers livrés. La
+Les variables n'existent que par les `${…}` des deux fichiers livrés, sauf
+`R2E_SERVER_PORT`, que le socle r2e lit lui-même par-dessus `server.port`. La
 colonne « Image » donne le défaut de `deploy/application.yaml`, la colonne
 « Développement » celui de `crates/pgate-proxy/application.yaml`.
 

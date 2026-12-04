@@ -112,6 +112,22 @@ fn the_databases_come_with_those_of_the_project() {
     );
     assert_success(&agent.leave());
 
+    // Started elsewhere, as a Claude Code plugin starts it, and told where
+    // the project is.
+    let root = repository.below();
+    let args = ["mcp", "--project-dir", root.to_str().unwrap()];
+    let mut agent = Agent::start_with(&home, "tester", &args, None);
+    let document = agent.document("list_databases", json!({}));
+    assert_eq!(document["project"]["default"], "main");
+    assert_success(&agent.leave());
+
+    // A directory that is not there is a mistake of the command line.
+    let output = home
+        .pgate(&["mcp", "--project-dir", "/nonexistent/pgate"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+
     // Outside a project there is none to speak of.
     let mut agent = Agent::start(&home, "tester");
     assert_eq!(

@@ -36,6 +36,12 @@ projet, leurs alias et leurs rôles. Sans fichier projet, il sert le profil
 de votre dernier login ; `pgate --profile <nom> mcp` ou `PGATE_PROFILE` en
 choisissent un autre.
 
+`--project-dir <répertoire>` fait chercher le fichier projet à partir de ce
+répertoire plutôt que du répertoire courant : c'est ce que fait le
+[plugin Claude Code](claude-code.md), avec `${CLAUDE_PROJECT_DIR}`, puisque
+Claude Code ne dit pas dans quel répertoire il lance le serveur d'un plugin.
+Un répertoire absent est une erreur d'usage (code 2).
+
 Le fichier projet et le login sont **relus à chaque appel** : un
 `pgate login` fait pendant que l'agent travaille suffit, sans le relancer.
 

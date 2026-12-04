@@ -156,6 +156,13 @@ pg_dump --schema-only > schema.sql
 pgate donne accès à des **personnes**. Une application déployée ne doit pas
 passer par le certificat de quelqu'un : elle a son propre compte sur la base.
 
+### Dans un dépôt
+
+Si un fichier `.pgate.toml` est présent à la racine du dépôt, le serveur, la
+base et le rôle y sont déjà renseignés : `pgate login`, `pgate status`,
+`pgate db connect`, `pgate db env` et `pgate db proxy` fonctionnent alors sans
+argument. Voir [`project-file.md`](project-file.md).
+
 ## Quand ça ne marche pas
 
 | Ce que vous voyez | Ce que ça veut dire | Quoi faire |

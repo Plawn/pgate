@@ -6,6 +6,7 @@
 
 - [Guide utilisateur](user-guide.md)
 - [CLI `pgate`](cli.md)
+  - [Fichier projet `.pgate.toml`](project-file.md)
 - [Compatibilité des clients](compatibility.md)
 
 # Déployer et exploiter

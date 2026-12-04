@@ -1,0 +1,14 @@
+{
+  "name": "pgate",
+  "description": "Claude Code plugins of pgate, PostgreSQL access through your SSO identity",
+  "owner": {
+    "name": "pgate"
+  },
+  "plugins": [
+    {
+      "name": "pgate",
+      "source": "./integrations/claude-code",
+      "description": "Reach the team's PostgreSQL databases through pgate: read-only MCP tools, pgate run for the app and its migrations, access requests instead of passwords"
+    }
+  ]
+}

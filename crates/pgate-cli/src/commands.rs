@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub(crate) use self::login::normalize_server;
 pub use self::login::{LoginOptions, login};
 pub use self::status::status;
+pub(crate) use self::step_up::check as unmet_step_up;
 pub use self::step_up::{before_connect, step_up};
 
 use pgate_common::api::DatabaseAccess;

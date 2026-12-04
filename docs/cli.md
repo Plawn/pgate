@@ -204,6 +204,17 @@ d'utilisateur quelconque, pas de mot de passe, SSL désactivé (ou « prefer »)
 - Un client configuré en `sslmode=require` échoue : le tunnel ne propose pas
   TLS (le chiffrement est entre le tunnel et `pgated`).
 
+## Lancer une commande avec ses bases
+
+```console
+$ pgate run -- npm run dev            # les bases du .pgate.toml
+$ pgate run app -- cargo sqlx migrate run
+```
+
+`pgate run [base…] -- <commande>` ouvre un tunnel par base le temps de la
+commande et lui donne `DATABASE_URL` (et les variables du fichier projet),
+sans secret dans l'environnement : [`cli-run.md`](cli-run.md).
+
 ## Interroger depuis un script ou un agent
 
 ```console
@@ -239,32 +250,8 @@ peut s'en servir), et s'annonce `pgate-cli/query` ou `pgate-cli/schema`
 
 ## Administration
 
-`pgate admin lock / unlock / locks / sessions` verrouillent une identité et
-ferment des sessions ; réservé au rôle `pgate-admin`. Voir
-[`revocation.md`](revocation.md).
-
-`pgate admin requests / approve <id> / deny <id> [--reason …]` répondent aux
-demandes d'accès temporaire ; il faut être d'un groupe approbateur, le rôle
-`pgate-admin` seul ne fait que les lister (`--all` : celles déjà traitées
-aussi). Voir [`access-requests.md`](access-requests.md#qui-répond).
-
-`pgate admin audit` lit la piste d'audit : qui s'est connecté à quoi, sous
-quel rôle, quand.
-
-```sh
-pgate admin audit --user alice --since 24h
-pgate admin audit --session <id> --json
-```
-
-Filtres `--user`, `--sub`, `--event`, `--database`, `--session`, `--since`,
-`--limit`. `--json` écrit un seul document, et non plus une ligne JSON par
-événement ([`cli-json.md`](cli-json.md#pgate-admin-audit)). Voir
-[`audit.md`](audit.md).
-
-`pgate admin replay --session <id>` relit ce qu'une session enregistrée a
-exécuté, dans l'ordre, avec la durée et le résultat de chaque requête ;
-`--json` donne une ligne JSON par ligne d'enregistrement. Voir
-[`session-recording.md`](session-recording.md#relire).
+`pgate admin` : verrous, sessions, demandes d'accès, audit et relecture des
+sessions, dans [`cli-admin.md`](cli-admin.md).
 
 ## Erreurs courantes
 
@@ -299,6 +286,6 @@ exécuté, dans l'ordre, avec la durée et le résultat de chaque requête ;
 | 6 | la base demande un login plus fort : `pgate login --step-up <base>` |
 | 7 | `pgated`, Keycloak ou la base injoignable |
 
-`db connect` rend celui de `psql`. Avec `--json` (option globale), l'erreur
+`db connect` rend celui de `psql`, `run` celui de la commande lancée. Avec `--json` (option globale), l'erreur
 est un document sur stderr et les commandes qui le permettent écrivent un
 document sur stdout : [`cli-json.md`](cli-json.md).

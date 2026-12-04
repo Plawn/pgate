@@ -8,6 +8,8 @@ use clap::{Parser, Subcommand};
 use pgate_common::{DatabaseName, RequestId, RoleName, SessionId};
 
 use crate::admin;
+use crate::project::EnvName;
+use crate::run::Rename;
 
 #[derive(Parser)]
 #[command(
@@ -59,6 +61,26 @@ pub enum Command {
     /// Database access.
     #[command(subcommand)]
     Db(DbCommand),
+    /// Run a command with a tunnel to each of its databases, their URLs in
+    /// its environment: `pgate run -- npm run dev`.
+    Run {
+        /// Aliases of the project file or database names. Without one, the
+        /// database of PGATE_DATABASE, else every database of the project.
+        databases: Vec<String>,
+        /// Role to connect as, with one database. Defaults to PGATE_ROLE,
+        /// then to the role of the project file.
+        #[arg(long)]
+        role: Option<String>,
+        /// The variable that receives the URL of one database, for this run.
+        #[arg(long = "env", value_name = "DATABASE=VARIABLE")]
+        env: Vec<Rename>,
+        /// The variable that receives the URL, with one database.
+        #[arg(long, value_name = "VARIABLE", conflicts_with = "env", value_parser = env_name)]
+        env_name: Option<EnvName>,
+        /// The command and its arguments, after `--`.
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
     /// Temporary access to a role, on request.
     #[command(subcommand)]
     Request(RequestCommand),
@@ -263,4 +285,8 @@ fn parse_limit(text: &str) -> Result<NonZeroU32, String> {
         Ok(limit) if limit.get() <= 1_000_000 => Ok(limit),
         _ => Err("expected a number of rows from 1 to 1000000".to_owned()),
     }
+}
+
+fn env_name(text: &str) -> Result<EnvName, String> {
+    EnvName::new(text)
 }

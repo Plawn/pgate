@@ -2636,6 +2636,7 @@ dependencies = [
  "pgate-ca",
  "pgate-common",
  "rcgen",
+ "rustix",
  "rustls",
  "rustls-platform-verifier",
  "serde",

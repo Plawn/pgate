@@ -1,0 +1,132 @@
+//! `pgate db proxy`.
+
+use std::net::{IpAddr, SocketAddr};
+
+use pgate_common::{DatabaseName, RoleName};
+
+use super::access::access;
+use crate::commands::human_duration;
+use crate::error::{Result, fail};
+use crate::tunnel::{self, Tunnel};
+
+pub struct ProxyOptions {
+    pub profile: Option<String>,
+    pub database: DatabaseName,
+    pub role: Option<RoleName>,
+    pub bind: IpAddr,
+    pub port: u16,
+    pub allow_remote: bool,
+}
+
+/// `pgate db proxy`: a local port any PostgreSQL client can use, without TLS
+/// or password. Runs until interrupted.
+pub fn proxy(options: ProxyOptions) -> Result<()> {
+    if !options.bind.is_loopback() && !options.allow_remote {
+        return Err(fail(format!(
+            "refusing to listen on {}: whoever reaches that address would use the database as \
+             you, without a password. Add --allow-remote if that is what you want",
+            options.bind
+        )));
+    }
+    let access = access(options.profile, options.database, options.role)?;
+    let endpoint = access.endpoint.clone();
+    let (database, user, remaining) = (
+        access.database.to_string(),
+        access.user.clone(),
+        access.remaining,
+    );
+    let exposed = !options.bind.is_loopback();
+    let tunnel = Tunnel {
+        dir: access.dir,
+        host: endpoint.host.clone(),
+        port: endpoint.port,
+        database: access.database.into_string(),
+        user: access.user,
+        application: tunnel::ApplicationName::cli("proxy"),
+    };
+    tunnel::run(
+        tunnel,
+        SocketAddr::new(options.bind, options.port),
+        move |local| {
+            // Clients on this machine are told the loopback address even when
+            // the tunnel listens more widely.
+            let shown = if local.ip().is_unspecified() || local.ip().is_loopback() {
+                SocketAddr::new(
+                    if local.is_ipv4() {
+                        IpAddr::from([127, 0, 0, 1])
+                    } else {
+                        local.ip()
+                    },
+                    local.port(),
+                )
+            } else {
+                local
+            };
+            println!(
+                "Tunnel open on {local}: database {database} as {user}, through {}:{}.",
+                endpoint.host, endpoint.port
+            );
+            println!(
+                "Certificate valid for {}; after a `pgate login` the tunnel uses the new one.",
+                human_duration(remaining)
+            );
+            println!();
+            println!("{}", connection_urls(shown, &database, &user));
+            println!();
+            println!(
+                "No TLS, no password: the tunnel authenticates for you. Database and role are \
+                 the ones above, whatever the client asks for."
+            );
+            if exposed {
+                println!(
+                    "WARNING: listening on {local}: every machine that reaches it uses the \
+                     database as you."
+                );
+            } else {
+                println!("Any program on this machine can connect while it runs.");
+            }
+            println!("Ctrl-C closes it.");
+            // Scripts wait for these lines on a pipe.
+            let _ = std::io::Write::flush(&mut std::io::stdout());
+        },
+    )
+}
+
+/// What to paste in an application, in DBeaver or in DataGrip.
+fn connection_urls(local: SocketAddr, database: &str, user: &str) -> String {
+    let (database, user) = (percent_encode(database), percent_encode(user));
+    format!(
+        "  URL   postgresql://{user}@{local}/{database}?sslmode=disable\n  \
+           JDBC  jdbc:postgresql://{local}/{database}?user={user}&sslmode=disable"
+    )
+}
+
+pub(crate) fn percent_encode(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connection_urls_escape_names() {
+        let local: SocketAddr = "127.0.0.1:5433".parse().unwrap();
+        assert_eq!(
+            connection_urls(local, "demo", "alice"),
+            "  URL   postgresql://alice@127.0.0.1:5433/demo?sslmode=disable\n  \
+               JDBC  jdbc:postgresql://127.0.0.1:5433/demo?user=alice&sslmode=disable"
+        );
+        let odd = connection_urls(local, "my db", "a@b");
+        assert!(odd.contains("postgresql://a%40b@127.0.0.1:5433/my%20db?"));
+        assert!(odd.contains("/my%20db?user=a%40b&"));
+    }
+}

@@ -20,6 +20,9 @@ pgate:
     # What `pgate db connect` verifies the port against (GET /api/v1/proxy).
     # Set it empty when tls_cert comes from a CA the client machines trust.
     tls_ca: ${PGATE_PG_TLS_CA:../../dev/certs/pgated.crt}
+    # Key exchange of the port: prefer-pq (hybrid X25519MLKEM768 first,
+    # classical otherwise), require-pq or classical (docs/post-quantum.md).
+    # tls_key_exchange: prefer-pq
     # Where clients reach the port, when it is not the host of the API.
     public_host: ${PGATE_PG_PUBLIC_HOST:}
     # true behind a TCP load balancer that sends the PROXY protocol (v1/v2):
@@ -81,6 +84,8 @@ pgate:
       dbname: demo
       tls: verify-full
       tls_ca: ${PGATE_DEMO_TLS_CA:../../dev/certs/target-ca.crt}
+      # Key exchange towards the target, as on the port.
+      # tls_key_exchange: prefer-pq
       # true: every statement goes to the audit trail (docs/audit.md).
       log_queries: ${PGATE_DEMO_LOG_QUERIES:false}
       # true: what each session runs and how the target answers is kept in

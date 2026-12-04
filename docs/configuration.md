@@ -39,6 +39,7 @@ valeur prise quand la clé est absente du fichier.
 | `listen` | `0.0.0.0:6432` | Adresse d'écoute. |
 | `tls_cert`, `tls_key` | — (obligatoires) | Certificat serveur (chaîne PEM, feuille en premier) et sa clé. `pgated` refuse de démarrer sans. |
 | `tls_ca` | — | CA (PEM) à laquelle remonte `tls_cert`. Distribuée aux clients par `GET /api/v1/proxy` : `pgate db connect` et le tunnel vérifient le port avec elle. Vide quand le certificat vient d'une CA que les postes connaissent : ils utilisent alors le magasin de leur système. |
+| `tls_key_exchange` | `prefer-pq` | Échange de clés TLS du port : `prefer-pq` (hybride `X25519MLKEM768` d'abord, classique sinon), `require-pq` (hybride seul, TLS 1.3 seul) ou `classical`. Voir [`post-quantum.md`](post-quantum.md). |
 | `public_host`, `public_port` | hôte de l'API, port de `listen` | Adresse à laquelle les clients atteignent le port, si ce n'est pas celle-là (autre nom DNS, répartiteur TCP). |
 | `proxy_protocol` | `false` | `true` derrière un répartiteur TCP qui envoie le PROXY protocol (v1 ou v2). L'en-tête devient obligatoire et il est cru tel quel : voir [`deployment.md`](deployment.md#adresse-du-client). |
 | `max_sessions` | 512 | Sessions authentifiées simultanées, par instance ; au-delà, erreur `53300`. |
@@ -120,6 +121,7 @@ la politique cite. Lu au démarrage seulement.
 | `dbname` | le nom de l'entrée | Base sur la cible. |
 | `tls` | `verify-full` | `verify-full` ou `disable`. `disable` n'a de sens que pour une base sur la même machine. |
 | `tls_ca` | — | Bundle PEM des CA de la cible ; obligatoire en `verify-full`. |
+| `tls_key_exchange` | `prefer-pq` | Échange de clés TLS vers la cible, mêmes valeurs que sur le port ([`post-quantum.md`](post-quantum.md)). `require-pq` demande `tls: verify-full` et une cible qui connaît l'hybride. |
 | `auth` | `scram` | `scram` (mot de passe par rôle), `cert` (certificat signé par `pgated` à chaque session, [`upstream-cert-auth.md`](upstream-cert-auth.md)) ou `rds-iam` (jeton IAM signé à chaque session pour Amazon RDS et Aurora, [`upstream-rds-iam.md`](upstream-rds-iam.md)). Vaut pour tous les rôles de la base. `cert` et `rds-iam` demandent `tls: verify-full`. |
 | `aws_region` | la région de l'environnement (`AWS_REGION`…) | Région AWS de l'instance, pour `auth: rds-iam` seulement ; refusée avec une autre méthode. Sans région nulle part, `pgated` ne démarre pas. Les identifiants AWS viennent de la chaîne standard, jamais de ce fichier. |
 | `roles.<rôle>.password` | — | Mot de passe SCRAM du rôle partagé (`auth: scram`). Interdit en `auth: cert` et en `auth: rds-iam`. |

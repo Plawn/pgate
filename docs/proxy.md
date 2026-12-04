@@ -24,6 +24,9 @@ TLS ─► StartupMessage ─► certificat client ─► identité ─► autor
 - TLS 1.2 ou 1.3 (rustls). Les deux négociations de PostgreSQL sont acceptées :
   la classique (`SSLRequest`) et la directe de PostgreSQL 17
   (`sslnegotiation=direct`).
+- L'échange de clés hybride post-quantique `X25519MLKEM768` est préféré, avec
+  repli sur les groupes classiques ; `tls_key_exchange` l'impose ou l'écarte
+  ([`post-quantum.md`](post-quantum.md)).
 - Après `SSLRequest`, `pgated` ne lit que les 8 octets de la demande : rien de
   ce qu'un attaquant injecterait en clair avant le handshake n'est interprété
   dans la session chiffrée.

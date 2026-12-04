@@ -106,6 +106,11 @@ ligne et l'encadrement. `pgate.console.enabled: false` la retire.
   ([`deployment.md`](deployment.md#répartiteur)).
 - **Il ne chiffre pas l'API.** Elle est servie en HTTP : TLS se termine sur
   le reverse proxy placé devant.
+- **Il ne résiste à un ordinateur quantique que pour l'échange de clés.** Le
+  trafic du port PostgreSQL et celui vers les cibles sont protégés par un
+  échange hybride quand les deux bouts le connaissent ; les signatures (CA,
+  certificats, jetons) restent classiques
+  ([`post-quantum.md`](post-quantum.md)).
 - **Il ne journalise pas les requêtes par défaut.** Activé par base, le
   journal contient le texte SQL, littéraux compris, mais jamais les valeurs
   des paramètres liés ni les résultats

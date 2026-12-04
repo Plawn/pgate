@@ -28,6 +28,9 @@ pgate:
     # The CA of tls_cert, handed to the clients. Empty: a CA their machines
     # already trust.
     tls_ca: ${PGATE_PG_TLS_CA:}
+    # Key exchange of the port: prefer-pq (hybrid X25519MLKEM768 first,
+    # classical otherwise), require-pq or classical (docs/post-quantum.md).
+    # tls_key_exchange: prefer-pq
     # Where clients reach the port: the name of the load balancer.
     public_host: ${PGATE_PG_PUBLIC_HOST:}
     # true behind a balancer that sends the PROXY protocol, and only then.

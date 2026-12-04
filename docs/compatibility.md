@@ -101,6 +101,12 @@ ou si une transaction échoue, pas sur un seuil de latence.
   (`pgate login`) avant de le lancer.
 - **Pas de mise en commun ni de répartition** : une session cliente, une
   connexion à la base.
+- **Aucun client de la suite ne négocie l'échange de clés hybride en
+  direct** avec les versions testées : ils passent en classique, ce que le
+  défaut `prefer-pq` accepte. Seul le CLI `pgate` (tunnel compris) négocie
+  `X25519MLKEM768`. Sous `tls_key_exchange: require-pq`, un client en direct
+  doit être lié à OpenSSL 3.5 ou plus récent
+  ([`post-quantum.md`](post-quantum.md)).
 - **Non testés** : le protocole de réplication (`replication=database`),
   GSSAPI, SCRAM avec `channel_binding=require` (le client ne s'authentifie
   pas par mot de passe auprès de `pgated`), la négociation TLS directe de

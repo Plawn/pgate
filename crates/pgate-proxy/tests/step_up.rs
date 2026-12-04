@@ -61,9 +61,14 @@ async fn a_weaker_or_older_authentication_is_refused_and_told_what_to_run() {
         refusal.message,
         "database \"demo\" asks for a more recent authentication than yours"
     );
-    assert_eq!(
-        refusal.detail.as_deref(),
-        Some("Asked: at most 10m ago. Yours: 1h ago.")
+    // The age is read at the connection: a second or two may have gone by
+    // since the login was dated.
+    let detail = refusal.detail.unwrap_or_default();
+    assert!(
+        ["1h", "1h1s", "1h2s"]
+            .map(|yours| format!("Asked: at most 10m ago. Yours: {yours} ago."))
+            .contains(&detail),
+        "{detail}"
     );
     assert_eq!(refusal.hint.as_deref(), Some(HINT));
 

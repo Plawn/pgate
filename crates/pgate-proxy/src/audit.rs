@@ -145,17 +145,30 @@ impl Audit {
 
     /// The events `query` asks for, most recent first.
     pub async fn search(&self, query: &AuditQuery) -> Result<Vec<AuditEvent>, StoreError> {
+        self.search_by(query, None).await
+    }
+
+    /// The same, and with an `application`, only the events whose
+    /// `application_name` (`pg_session_start`) holds it, case aside.
+    pub async fn search_by(
+        &self,
+        query: &AuditQuery,
+        application: Option<&str>,
+    ) -> Result<Vec<AuditEvent>, StoreError> {
         let limit = query.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+        let application = application.map(str::trim).filter(|text| !text.is_empty());
         if self.inner.persisted {
             // What this instance has just seen is part of the answer.
             self.flush().await?;
-            return self.inner.store.audit_search(query, limit).await;
+            return self.inner.store.audit_search(query, application, limit).await;
         }
+        let application = application.map(str::to_lowercase);
         let recent = self.inner.recent.lock().unwrap_or_else(|e| e.into_inner());
         Ok(recent
             .iter()
             .rev()
             .filter(|event| matches(event, query))
+            .filter(|event| application.as_deref().is_none_or(|wanted| declares(event, wanted)))
             .take(limit as usize)
             .cloned()
             .collect())
@@ -216,6 +229,15 @@ fn matches(event: &AuditEvent, query: &AuditQuery) -> bool {
         && query
             .since
             .is_none_or(|since| event.at_ms >= since.saturating_mul(1000))
+}
+
+/// Whether the `application_name` of `event` holds `wanted`, in lower case.
+fn declares(event: &AuditEvent, wanted: &str) -> bool {
+    event
+        .detail
+        .get("application_name")
+        .and_then(|name| name.as_str())
+        .is_some_and(|name| name.to_lowercase().contains(wanted))
 }
 
 #[producer]

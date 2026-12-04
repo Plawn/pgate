@@ -14,6 +14,14 @@ use crate::security::PgateIdentity;
 use crate::sessions::{CloseReason, Sessions};
 use crate::store::StoreError;
 
+/// The filter of the audit trail that the console has and `AuditQuery`, which
+/// `pgate admin audit` builds, does not: read from the same query string.
+#[derive(serde::Deserialize)]
+struct ApplicationFilter {
+    #[serde(default)]
+    application: Option<String>,
+}
+
 /// Longest reason kept with a lock.
 const MAX_REASON: usize = 500;
 
@@ -33,12 +41,21 @@ pub struct AdminController {
 
 #[routes]
 impl AdminController {
-    /// The audit trail, newest first. Every filter is an exact match.
+    /// The audit trail, newest first. Every filter is an exact match but
+    /// `application`, a part of the `application_name`, case aside.
     #[get("/audit")]
     #[guard(ApiRateLimit::spec())]
-    async fn audit(&self, Query(query): Query<AuditQuery>) -> Result<Json<AuditResponse>, HttpError> {
+    async fn audit(
+        &self,
+        Query(query): Query<AuditQuery>,
+        Query(by): Query<ApplicationFilter>,
+    ) -> Result<Json<AuditResponse>, HttpError> {
         admin(&self.user, &self.locks)?;
-        let events = self.audit.search(&query).await.map_err(store_error)?;
+        let events = self
+            .audit
+            .search_by(&query, by.application.as_deref())
+            .await
+            .map_err(store_error)?;
         Ok(Json(AuditResponse {
             events,
             persisted: self.audit.is_persisted(),

@@ -305,7 +305,7 @@ async fn the_audit_trail_is_kept_searched_and_purged() {
 
     let by = |query: AuditQuery| {
         let store = store.clone();
-        async move { store.audit_search(&query, 100).await.unwrap() }
+        async move { store.audit_search(&query, None, 100).await.unwrap() }
     };
     let of_sub = || AuditQuery {
         sub: Some(sub.clone()),
@@ -333,7 +333,10 @@ async fn the_audit_trail_is_kept_searched_and_purged() {
     })
     .await;
     assert_eq!(recent.len(), 2);
-    assert_eq!(store.audit_search(&of_sub(), 1).await.unwrap().len(), 1);
+    assert_eq!(
+        store.audit_search(&of_sub(), None, 1).await.unwrap().len(),
+        1
+    );
 
     // An instance writes what it saw before answering a search.
     let audit = Audit::new(store.clone(), true, None, "pgated-test");

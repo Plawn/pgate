@@ -13,6 +13,7 @@ const FIELDS: { key: keyof AuditFilters; label: string; placeholder: string; wid
   { key: "event", label: "Event", placeholder: "pg_session_start", width: "w-48" },
   { key: "database", label: "Database", placeholder: "prod", width: "w-36" },
   { key: "session", label: "Session", placeholder: "session id", width: "w-44" },
+  { key: "application", label: "Application", placeholder: "pgate-mcp/", width: "w-44" },
   { key: "since", label: "Since", placeholder: "24h", width: "w-24" },
   { key: "limit", label: "Limit", placeholder: "100", width: "w-24" },
 ];

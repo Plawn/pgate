@@ -74,8 +74,8 @@ env = "WAREHOUSE_URL"
   base par défaut).
 - Un alias contient uniquement des lettres ASCII, chiffres, `_`, `-` et `.`,
   commence par une lettre ou un chiffre, et fait 63 caractères au plus.
-- `env` nomme la variable d'environnement dans laquelle `pgate run` (à venir)
-  passera l'URL de connexion de la base. Par défaut : `DATABASE_URL` pour la
+- `env` nomme la variable d'environnement dans laquelle [`pgate run`](cli-run.md)
+  passe l'URL de connexion de la base. Par défaut : `DATABASE_URL` pour la
   base par défaut, `<ALIAS>_DATABASE_URL` pour les autres (alias en
   majuscules, `-` et `.` remplacés par `_` ; par exemple `wh-2` donne
   `WH_2_DATABASE_URL`).

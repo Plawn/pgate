@@ -138,12 +138,18 @@ relancé.
 
 ### Depuis une application ou un script
 
-En local, pendant le développement, le même tunnel :
+En local, pendant le développement, `pgate run` lance la commande avec un
+tunnel et `DATABASE_URL` dans son environnement, sans `.env` ni secret :
 
 ```sh
-pgate db proxy app --port 5433 &
-DATABASE_URL='postgresql://alice@127.0.0.1:5433/app?sslmode=disable' ./mon-application
+pgate run app -- ./mon-application
+pgate run -- npx prisma migrate dev     # dans un dépôt doté d'un .pgate.toml
+pgate run -- npx drizzle-kit push
+pgate run -- cargo sqlx migrate run
 ```
+
+Le tunnel disparaît avec la commande. Variables, plusieurs bases, codes de
+sortie : [`cli-run.md`](cli-run.md).
 
 Pour les outils PostgreSQL (`pg_dump`, `pgbench`, un script `psql`), sans
 tunnel :
@@ -160,8 +166,8 @@ passer par le certificat de quelqu'un : elle a son propre compte sur la base.
 
 Si un fichier `.pgate.toml` est présent à la racine du dépôt, le serveur, la
 base et le rôle y sont déjà renseignés : `pgate login`, `pgate status`,
-`pgate db connect`, `pgate db env` et `pgate db proxy` fonctionnent alors sans
-argument. Voir [`project-file.md`](project-file.md).
+`pgate db connect`, `pgate db env`, `pgate db proxy` et `pgate run`
+fonctionnent alors sans argument. Voir [`project-file.md`](project-file.md).
 
 ## Quand ça ne marche pas
 

@@ -7,6 +7,7 @@
 - [Guide utilisateur](user-guide.md)
 - [CLI `pgate`](cli.md)
   - [Fichier projet `.pgate.toml`](project-file.md)
+  - [`pgate run`](cli-run.md)
   - [Sorties JSON](cli-json.md)
   - [Administration](cli-admin.md)
 - [Compatibilité des clients](compatibility.md)

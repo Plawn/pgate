@@ -204,6 +204,17 @@ d'utilisateur quelconque, pas de mot de passe, SSL désactivé (ou « prefer »)
 - Un client configuré en `sslmode=require` échoue : le tunnel ne propose pas
   TLS (le chiffrement est entre le tunnel et `pgated`).
 
+## Lancer une commande avec ses bases
+
+```console
+$ pgate run -- npm run dev            # les bases du .pgate.toml
+$ pgate run app -- cargo sqlx migrate run
+```
+
+`pgate run [base…] -- <commande>` ouvre un tunnel par base le temps de la
+commande et lui donne `DATABASE_URL` (et les variables du fichier projet),
+sans secret dans l'environnement : [`cli-run.md`](cli-run.md).
+
 ## Interroger depuis un script ou un agent
 
 ```console
@@ -275,6 +286,6 @@ sessions, dans [`cli-admin.md`](cli-admin.md).
 | 6 | la base demande un login plus fort : `pgate login --step-up <base>` |
 | 7 | `pgated`, Keycloak ou la base injoignable |
 
-`db connect` rend celui de `psql`. Avec `--json` (option globale), l'erreur
+`db connect` rend celui de `psql`, `run` celui de la commande lancée. Avec `--json` (option globale), l'erreur
 est un document sur stderr et les commandes qui le permettent écrivent un
 document sur stdout : [`cli-json.md`](cli-json.md).

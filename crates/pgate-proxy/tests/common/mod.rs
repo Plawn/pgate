@@ -22,7 +22,7 @@ use pgate_ca::CertificateAuthority;
 use pgate_common::api::LockInfo;
 use pgate_common::{Sub, Username};
 use pgate_proxy::ca::UserCa;
-use pgate_proxy::config::{DatabaseSettings, RoleSettings};
+use pgate_proxy::config::{DatabaseSettings, KeyExchange, RoleSettings};
 use pgate_proxy::pg::tls::PgTls;
 use pgate_proxy::pg::upstream::{Target, Targets};
 use pgate_proxy::store::Store;
@@ -56,7 +56,7 @@ pub fn server_cert() -> (String, String) {
 /// TLS for the PostgreSQL port, with a throwaway server certificate.
 pub fn pg_tls() -> PgTls {
     let (cert, key) = server_cert();
-    PgTls::from_pem(&cert, &key)
+    PgTls::from_pem(&cert, &key, KeyExchange::default())
         .unwrap()
         .with_ca(&cert)
         .unwrap()

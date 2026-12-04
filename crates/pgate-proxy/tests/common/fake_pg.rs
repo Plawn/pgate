@@ -6,7 +6,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use pgate_proxy::config::{DatabaseSettings, RoleSettings, UpstreamTls};
+use pgate_proxy::config::{DatabaseSettings, KeyExchange, RoleSettings, UpstreamTls};
+use pgate_proxy::pg::kx;
 use pgate_proxy::pg::upstream::Target;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -66,20 +67,29 @@ impl FakePostgres {
         Self::start_with(script, false).await
     }
 
+    /// `tls`: speaks TLS, the way a target that does not know the hybrid
+    /// key exchange does.
     pub async fn start_with(script: Script, tls: bool) -> Self {
-        let (cert_pem, acceptor) = if tls {
+        Self::start_on(script, tls.then_some(KeyExchange::Classical)).await
+    }
+
+    /// Speaks TLS, with `key_exchange` as its key exchange.
+    pub async fn start_tls(script: Script, key_exchange: KeyExchange) -> Self {
+        Self::start_on(script, Some(key_exchange)).await
+    }
+
+    async fn start_on(script: Script, tls: Option<KeyExchange>) -> Self {
+        let (cert_pem, acceptor) = if let Some(key_exchange) = tls {
             let (cert, key) = super::server_cert();
-            let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-                rustls::crypto::ring::default_provider(),
-            ))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(
-                vec![CertificateDer::from_pem_slice(cert.as_bytes()).unwrap()],
-                PrivateKeyDer::from_pem_slice(key.as_bytes()).unwrap(),
-            )
-            .unwrap();
+            let config = rustls::ServerConfig::builder_with_provider(kx::provider(key_exchange))
+                .with_protocol_versions(kx::versions(key_exchange))
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![CertificateDer::from_pem_slice(cert.as_bytes()).unwrap()],
+                    PrivateKeyDer::from_pem_slice(key.as_bytes()).unwrap(),
+                )
+                .unwrap();
             (Some(cert), Some(TlsAcceptor::from(Arc::new(config))))
         } else {
             (None, None)

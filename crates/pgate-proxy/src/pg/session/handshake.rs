@@ -51,6 +51,8 @@ pub(super) async fn handshake(
             return Handshake::Closed;
         }
     };
+    let key_exchange = stream.get_ref().1.negotiated_key_exchange_group();
+    tracing::debug!(%peer, key_exchange = ?key_exchange.map(|group| group.name()), "TLS on the PostgreSQL port");
     // Without the ALPN check a direct-TLS port answers any TLS client, which
     // is what cross-protocol attacks need.
     if matches!(negotiation, Negotiation::Direct)

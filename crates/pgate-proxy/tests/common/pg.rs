@@ -70,7 +70,7 @@ impl Server {
         recordings: Recordings,
     ) -> Self {
         let (server_cert, server_key) = super::server_cert();
-        let tls = PgTls::from_pem(&server_cert, &server_key).unwrap();
+        let tls = PgTls::from_pem(&server_cert, &server_key, settings.tls_key_exchange).unwrap();
         let ca = super::user_ca();
         let context = Arc::new(
             SessionContext::new(

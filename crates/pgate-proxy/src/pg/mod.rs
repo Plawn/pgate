@@ -3,6 +3,7 @@
 pub mod application_name;
 pub mod cancel;
 pub mod exchange;
+pub mod kx;
 pub mod listener;
 pub mod protocol;
 pub mod proxy_protocol;

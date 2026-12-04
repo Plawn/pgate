@@ -17,7 +17,8 @@ use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::{DigitallySignedStruct, DistinguishedName, ServerConfig, SignatureScheme};
 use tokio_rustls::TlsAcceptor;
 
-use crate::config::PgateSettings;
+use crate::config::{KeyExchange, PgateSettings};
+use crate::pg::kx;
 
 /// ALPN protocol of PostgreSQL, mandatory for direct TLS (PostgreSQL 17+).
 pub const ALPN_POSTGRESQL: &[u8] = b"postgresql";
@@ -33,7 +34,11 @@ pub struct PgTls {
 
 impl PgTls {
     /// `cert_chain_pem`: the server certificate first, then its intermediates.
-    pub fn from_pem(cert_chain_pem: &str, key_pem: &str) -> Result<Self, String> {
+    pub fn from_pem(
+        cert_chain_pem: &str,
+        key_pem: &str,
+        key_exchange: KeyExchange,
+    ) -> Result<Self, String> {
         let chain = CertificateDer::pem_slice_iter(cert_chain_pem.as_bytes())
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("server certificate: {e}"))?;
@@ -43,14 +48,12 @@ impl PgTls {
         let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes())
             .map_err(|e| format!("server private key: {e}"))?;
 
-        // Named explicitly: with several crypto backends in the dependency
-        // tree rustls has no default provider.
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = kx::provider(key_exchange);
         let verifier = Arc::new(DeferredClientAuth {
             algorithms: provider.signature_verification_algorithms,
         });
         let mut config = ServerConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
+            .with_protocol_versions(kx::versions(key_exchange))
             .map_err(|e| e.to_string())?
             .with_client_cert_verifier(verifier)
             .with_single_cert(chain, key)
@@ -154,6 +157,7 @@ pub async fn load_pg_tls(settings: PgateSettings) -> Result<PgTls, BootError> {
     let tls = PgTls::from_pem(
         &read(cert, "server certificate")?,
         &read(key, "server private key")?,
+        listener.tls_key_exchange,
     )
     .map_err(|e| format!("PostgreSQL port TLS ({cert}): {e}"))?;
     match &listener.tls_ca {

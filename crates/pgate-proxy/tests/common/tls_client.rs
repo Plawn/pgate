@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use pgate_proxy::config::KeyExchange;
+use pgate_proxy::pg::kx;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
@@ -26,21 +28,43 @@ impl Server {
         self.tls_over(tcp, cert, true).await.unwrap()
     }
 
+    /// The same, by a client whose key exchange is `key_exchange`: one that
+    /// does not know the hybrid exchange is `KeyExchange::Classical`.
+    pub async fn tls_with(
+        &self,
+        cert: Option<&ClientCert>,
+        key_exchange: KeyExchange,
+    ) -> std::io::Result<TlsStream<TcpStream>> {
+        let mut tcp = self.tcp().await;
+        tcp.write_all(&SSL_REQUEST).await.unwrap();
+        assert_eq!(tcp.read_u8().await.unwrap(), b'S');
+        self.tls_as(tcp, cert, true, key_exchange).await
+    }
+
     pub async fn tls_over(
         &self,
         tcp: TcpStream,
         cert: Option<&ClientCert>,
         alpn: bool,
     ) -> std::io::Result<TlsStream<TcpStream>> {
+        self.tls_as(tcp, cert, alpn, KeyExchange::PreferPq).await
+    }
+
+    async fn tls_as(
+        &self,
+        tcp: TcpStream,
+        cert: Option<&ClientCert>,
+        alpn: bool,
+        key_exchange: KeyExchange,
+    ) -> std::io::Result<TlsStream<TcpStream>> {
         let mut roots = RootCertStore::empty();
         roots
             .add(CertificateDer::from_pem_slice(self.server_cert.as_bytes()).unwrap())
             .unwrap();
-        let builder =
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .unwrap()
-                .with_root_certificates(roots);
+        let builder = ClientConfig::builder_with_provider(kx::provider(key_exchange))
+            .with_protocol_versions(kx::versions(key_exchange))
+            .unwrap()
+            .with_root_certificates(roots);
         let mut config = match cert {
             Some(cert) => builder
                 .with_client_auth_cert(

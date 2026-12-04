@@ -50,6 +50,11 @@ octets (la limite de PostgreSQL), sur une frontière de caractère, et ses
 caractères de contrôle sont remplacés par `?`. Absent quand le client n'en
 donne pas. La base cible le reçoit tel que le client l'a envoyé.
 
+La CLI `pgate` met le sien devant celui du client : `pgate-cli/proxy DBeaver`
+pour une connexion par `pgate db proxy`, `pgate-cli/query` et
+`pgate-cli/schema` pour `pgate db query` et `pgate db schema`
+([`cli.md`](cli.md#interroger-depuis-un-script-ou-un-agent)).
+
 `reason` de `pg_session_end` : `closed` (un des deux côtés a fermé),
 `connection_lost`, `shutdown` (arrêt de l'instance), `revoked` (verrou),
 `killed`, `membership_changed`, `certificate_expired`, `access_expired`
@@ -67,7 +72,8 @@ pgate admin audit --user alice --since 30d --limit 1000 --json > alice.json
 Filtres : `--user`, `--sub`, `--event`, `--database`, `--session` (égalité
 exacte), `--since`. Les plus récents d'abord, 100 par défaut, 1000 au plus ;
 `--json` écrit un seul document, `{"version":1,"persisted":…,"events":[…]}`,
-les événements du plus ancien au plus récent
+les événements du plus ancien au plus récent (auparavant, un objet JSON par
+ligne)
 ([`cli-json.md`](cli-json.md#pgate-admin-audit)). Côté API :
 `GET /api/v1/admin/audit` ([`api.md`](api.md#get-apiv1adminaudit)). Pour
 davantage, la table `pgate_audit` se lit en SQL.

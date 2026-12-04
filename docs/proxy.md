@@ -103,7 +103,8 @@ pooling), sous le rôle PostgreSQL accordé :
 - **Startup** : `user` est le rôle accordé, `database` le `dbname` de la cible
   (par défaut le nom de l'entrée) ; les autres paramètres du client
   (`application_name`, `options`, `client_encoding`…) sont transmis tels
-  quels, dans la version de protocole du client.
+  quels, dans la version de protocole du client. Par le tunnel de la CLI,
+  `application_name` commence par `pgate-cli/<commande>` ([`audit.md`](audit.md)).
 - Le tout dans `connect_timeout_secs` (10 s par défaut).
 
 Le client reçoit ensuite `AuthenticationOk`, les `ParameterStatus` de la cible,

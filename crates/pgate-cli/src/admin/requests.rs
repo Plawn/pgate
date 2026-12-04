@@ -46,18 +46,34 @@ fn answered(reply: Reply, action: &str) -> Result<Reply> {
     }
 }
 
+/// Sends one request and gives back what pgated recorded.
+pub(crate) fn ask(profile: Option<String>, new: &NewAccessRequest) -> Result<AccessRequest> {
+    let client = Admin::open(profile)?;
+    let url = client.api(&["requests"])?;
+    let reply = client.http.post_json(&url, &client.token, new)?;
+    let action = format!("ask for role {} on database {}", new.role, new.database);
+    answered(reply, &action)?.json("the request")
+}
+
+/// The requests of the caller, newest first.
+pub(crate) fn asked(profile: Option<String>) -> Result<Vec<AccessRequest>> {
+    let client = Admin::open(profile)?;
+    let reply = client
+        .http
+        .get_auth(&client.api(&["requests"])?, &client.token)?;
+    let listed: AccessRequestsResponse =
+        answered(reply, "list your requests")?.json("list of requests")?;
+    Ok(listed.requests)
+}
+
 pub fn create(options: CreateOptions) -> Result<()> {
-    let client = Admin::open(options.profile)?;
     let new = NewAccessRequest {
         database: options.database,
         role: options.role,
         reason: options.reason,
         ttl_secs: options.ttl_secs,
     };
-    let url = client.api(&["requests"])?;
-    let reply = client.http.post_json(&url, &client.token, &new)?;
-    let action = format!("ask for role {} on database {}", new.role, new.database);
-    let asked: AccessRequest = answered(reply, &action)?.json("the request")?;
+    let asked = ask(options.profile, &new)?;
     if options.format == Format::Json {
         let document = serde_json::json!({ "request": super::json::request(&asked) });
         println!("{}", output::versioned(document));
@@ -75,17 +91,12 @@ pub fn create(options: CreateOptions) -> Result<()> {
 }
 
 pub fn mine(profile: Option<String>, format: Format) -> Result<()> {
-    let client = Admin::open(profile)?;
-    let reply = client
-        .http
-        .get_auth(&client.api(&["requests"])?, &client.token)?;
-    let listed: AccessRequestsResponse =
-        answered(reply, "list your requests")?.json("list of requests")?;
-    let text = || match listed.requests.is_empty() {
+    let requests = asked(profile)?;
+    let text = || match requests.is_empty() {
         true => "You have asked for nothing.\n".to_owned(),
-        false => requests_table(&listed.requests, false, now()),
+        false => requests_table(&requests, false, now()),
     };
-    output::show(format, text, || super::json::requests(&listed.requests));
+    output::show(format, text, || super::json::requests(&requests));
     Ok(())
 }
 

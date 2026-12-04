@@ -84,6 +84,9 @@ pub enum Command {
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
+    /// Serve the databases to a coding agent, read only, over the Model
+    /// Context Protocol on stdin and stdout (docs/mcp.md).
+    Mcp,
     /// Temporary access to a role, on request.
     #[command(subcommand)]
     Request(RequestCommand),

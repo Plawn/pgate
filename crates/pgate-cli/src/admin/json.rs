@@ -43,13 +43,13 @@ pub(super) fn sessions(sessions: &[SessionInfo]) -> Value {
     json!({ "sessions": sessions })
 }
 
-pub(super) fn requests(requests: &[AccessRequest]) -> Value {
+pub(crate) fn requests(requests: &[AccessRequest]) -> Value {
     json!({ "requests": requests.iter().map(request).collect::<Vec<_>>() })
 }
 
 /// One access request; `status` is `pending`, `approved`, `denied` or
 /// `expired`, the answer's keys `null` while there is none.
-pub(super) fn request(request: &AccessRequest) -> Value {
+pub(crate) fn request(request: &AccessRequest) -> Value {
     let (decided_by, decided_at, expires_at, note) = match &request.state {
         RequestState::Pending => (None, None, None, None),
         RequestState::Approved {

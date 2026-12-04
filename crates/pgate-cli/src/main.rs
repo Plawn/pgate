@@ -8,6 +8,7 @@ mod db;
 mod error;
 mod exit;
 mod http;
+mod mcp;
 mod oidc;
 mod output;
 mod project;
@@ -40,6 +41,11 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli, format: Format) -> error::Result<()> {
+    // Started by an agent, maybe before any login: it reads the project and
+    // the login at each call, and says what is missing to the agent.
+    if matches!(cli.command, Command::Mcp) {
+        return mcp::serve(cli.profile);
+    }
     let context = resolve::Context::load(cli.profile)?;
     // `login` and `status` say themselves what they make of a project whose
     // server has no login; every other command needs the profile.
@@ -70,6 +76,7 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
                 None => commands::login(options),
             }
         }
+        Command::Mcp => mcp::serve(context.asked_profile()),
         Command::Status => commands::status(&context, format),
         Command::Logout => commands::logout(profile),
         Command::Admin(AdminCommand::Lock {

@@ -4,7 +4,7 @@
 
 use tokio_postgres::Row;
 
-use super::session::{Session, failure};
+use super::session::Session;
 use crate::error::Result;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -145,9 +145,8 @@ ORDER BY 1, 2";
 impl Session {
     /// The tables and views, by schema; only `table` when it is given.
     pub async fn schema(&mut self, table: Option<&TableFilter>) -> Result<Vec<Schema>> {
-        self.catalog(table)
-            .await
-            .map_err(|error| failure(&error, false))
+        let found = self.catalog(table).await;
+        found.map_err(|error| self.failed(&error))
     }
 
     async fn catalog(

@@ -290,3 +290,6 @@ fn parse_limit(text: &str) -> Result<NonZeroU32, String> {
 fn env_name(text: &str) -> Result<EnvName, String> {
     EnvName::new(text)
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,11 @@
+{
+  "name": "pgate-claude-code-example",
+  "private": true,
+  "description": "A tiny app that reads DATABASE_URL, started with pgate run (docs/claude-code.md)",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "pg": "^8.13.0"
+  }
+}

@@ -86,7 +86,12 @@ pub enum Command {
     },
     /// Serve the databases to a coding agent, read only, over the Model
     /// Context Protocol on stdin and stdout (docs/mcp.md).
-    Mcp,
+    Mcp {
+        /// Look for the project file from this directory rather than the
+        /// current one: `${CLAUDE_PROJECT_DIR}` in a Claude Code plugin.
+        #[arg(long, value_name = "DIRECTORY")]
+        project_dir: Option<std::path::PathBuf>,
+    },
     /// Temporary access to a role, on request.
     #[command(subcommand)]
     Request(RequestCommand),

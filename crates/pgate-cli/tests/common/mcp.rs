@@ -21,7 +21,12 @@ impl Agent {
     }
 
     pub fn start_in(home: &Home, name: &str, directory: Option<&Path>) -> Self {
-        let mut agent = Self::spawn(home, directory);
+        Self::start_with(home, name, &["mcp"], directory)
+    }
+
+    /// Started as `pgate <args>`, in `directory` when there is one.
+    pub fn start_with(home: &Home, name: &str, args: &[&str], directory: Option<&Path>) -> Self {
+        let mut agent = Self::spawn_with(home, args, directory);
         let hello = agent.request(
             "initialize",
             json!({
@@ -37,7 +42,11 @@ impl Agent {
 
     /// The server alone: nothing said yet.
     pub fn spawn(home: &Home, directory: Option<&Path>) -> Self {
-        let mut command = home.pgate(&["mcp"]);
+        Self::spawn_with(home, &["mcp"], directory)
+    }
+
+    fn spawn_with(home: &Home, args: &[&str], directory: Option<&Path>) -> Self {
+        let mut command = home.pgate(args);
         command.stdin(Stdio::piped());
         if let Some(directory) = directory {
             command.current_dir(directory);

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pgate": {
+      "command": "pgate",
+      "args": ["mcp", "--project-dir", "${CLAUDE_PROJECT_DIR}"]
+    }
+  }
+}

@@ -4,3 +4,4 @@
 /.claude/
 /console/node_modules/
 /console/dist/
+/examples/*/node_modules/

@@ -21,6 +21,7 @@ Les choix d'architecture sont dans [`docs/adr/`](docs/adr/0001-socle-r2e.md).
 | Pour | Lire |
 |---|---|
 | utiliser pgate (installer la CLI, se connecter, DBeaver) | [`docs/user-guide.md`](docs/user-guide.md) |
+| développer avec Claude Code (plugin `pgate` : `/plugin install pgate --marketplace Plawn/pgate`) | [`docs/claude-code.md`](docs/claude-code.md) |
 | déployer `pgated` (image, répartiteur, plusieurs instances, rotation de la CA) | [`docs/deployment.md`](docs/deployment.md) |
 | réagir à une panne ou à un incident de sécurité | [`docs/runbook.md`](docs/runbook.md) |
 | savoir quels clients PostgreSQL sont vérifiés | [`docs/compatibility.md`](docs/compatibility.md) |

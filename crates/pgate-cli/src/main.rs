@@ -43,7 +43,17 @@ fn main() -> ExitCode {
 fn run(cli: Cli, format: Format) -> error::Result<()> {
     // Started by an agent, maybe before any login: it reads the project and
     // the login at each call, and says what is missing to the agent.
-    if matches!(cli.command, Command::Mcp) {
+    if let Command::Mcp { project_dir } = &cli.command {
+        // The project file is looked for from the current directory, at
+        // each call: the server moves there once, before the first.
+        if let Some(directory) = project_dir {
+            std::env::set_current_dir(directory).map_err(|error| {
+                error::fail_as(
+                    error::ErrorKind::Usage,
+                    format!("--project-dir {}: {error}", directory.display()),
+                )
+            })?;
+        }
         return mcp::serve(cli.profile);
     }
     let context = resolve::Context::load(cli.profile)?;
@@ -76,7 +86,7 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
                 None => commands::login(options),
             }
         }
-        Command::Mcp => mcp::serve(context.asked_profile()),
+        Command::Mcp { .. } => mcp::serve(context.asked_profile()),
         Command::Status => commands::status(&context, format),
         Command::Logout => commands::logout(profile),
         Command::Admin(AdminCommand::Lock {

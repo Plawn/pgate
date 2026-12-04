@@ -2,6 +2,7 @@
 //! and a `~/.pgate` of their own.
 #![allow(dead_code)]
 
+pub mod closed;
 pub mod json;
 pub mod mcp;
 pub mod project;

@@ -9,6 +9,7 @@ use std::net::{TcpListener, TcpStream};
 
 use serde_json::json;
 
+use common::closed::ClosedPort;
 use common::tunnel::*;
 use common::*;
 
@@ -99,11 +100,8 @@ fn the_tunnel_says_when_pgated_cannot_be_reached_or_trusted() {
     let home = Home::new("db-proxy-errors");
 
     // Nothing listens on the advertised port.
-    let closed = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let closed_port = ClosedPort::new();
+    let closed = closed_port.addr.port();
     stub.state().proxy = json!({ "host": null, "port": closed, "ca": null });
     assert_success(&home.login(&stub, &[]));
     let tunnel = Tunnel::open(&home, &["demo"]);

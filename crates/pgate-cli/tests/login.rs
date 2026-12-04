@@ -4,13 +4,13 @@
 
 mod common;
 
-use std::net::TcpListener;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
 use pgate_ca::TrustStore;
 use serde_json::{Value, json};
 
+use common::closed::ClosedPort;
 use common::*;
 
 #[test]
@@ -227,10 +227,8 @@ fn errors_tell_the_user_what_happened() {
     let home = Home::new("errors");
 
     // Nothing listens there.
-    let closed = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    let closed_port = ClosedPort::new();
+    let closed = closed_port.addr;
     let unreachable = home.run(&["login", "--server", &format!("http://{closed}")]);
     assert_fails_as(&unreachable, 7, &format!("cannot reach http://{closed}"));
     assert_fails_with(&home.run(&["login"]), "which server?");

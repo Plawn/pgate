@@ -62,6 +62,11 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
 
       - name: Build
+        env:
+          # aws-lc, the TLS provider of the CLI (docs/post-quantum.md), has
+          # assembly that NASM builds on Windows: the runner has none, the
+          # crate ships the objects.
+          AWS_LC_SYS_PREBUILT_NASM: "1"
         run: cargo build --release --locked -p pgate-cli --target ${{ matrix.target }}
 
       - name: Package

@@ -183,3 +183,33 @@ fn the_console_is_on_unless_said_and_its_client_has_a_name() {
     let error = refusal("console: { path: /ui }\n");
     assert!(error.contains("path"), "{error}");
 }
+
+#[test]
+fn a_key_exchange_is_one_of_three_policies() {
+    use pgate_proxy::config::KeyExchange;
+
+    let settings = read("databases:\n  app: { host: db.internal }\n").unwrap();
+    assert_eq!(settings.listener.tls_key_exchange, KeyExchange::PreferPq);
+    assert_eq!(
+        settings.databases["app"].tls_key_exchange,
+        KeyExchange::PreferPq
+    );
+
+    for (written, policy) in [
+        ("prefer-pq", KeyExchange::PreferPq),
+        ("require-pq", KeyExchange::RequirePq),
+        ("classical", KeyExchange::Classical),
+    ] {
+        let settings = read(&format!(
+            "listener: {{ tls_key_exchange: {written} }}\n\
+             databases:\n  app: {{ host: db.internal, tls_key_exchange: {written} }}\n"
+        ))
+        .unwrap();
+        assert_eq!(settings.listener.tls_key_exchange, policy);
+        assert_eq!(settings.databases["app"].tls_key_exchange, policy);
+        assert_eq!(policy.as_str(), written);
+    }
+
+    let error = refusal("listener: { tls_key_exchange: X25519 }\n");
+    assert!(error.contains("prefer-pq"), "{error}");
+}

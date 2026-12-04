@@ -15,7 +15,8 @@ use rustls::{ClientConfig, RootCertStore};
 use tokio_rustls::TlsConnector;
 
 use super::{DatabaseCa, Io, Issuers, UpstreamAuth, UpstreamError};
-use crate::config::{DatabaseSettings, UpstreamTls};
+use crate::config::{DatabaseSettings, KeyExchange, UpstreamTls};
+use crate::pg::kx;
 use crate::pg::tls::ALPN_POSTGRESQL;
 
 const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
@@ -24,6 +25,7 @@ struct TargetTls {
     connector: TlsConnector,
     /// Kept to build the connector of a handshake with a client certificate.
     roots: Arc<RootCertStore>,
+    key_exchange: KeyExchange,
     server_name: ServerName<'static>,
 }
 
@@ -89,7 +91,15 @@ impl Target {
         issuers: &Issuers,
     ) -> Result<Self, String> {
         let passwordless = issuers.passwordless(settings)?;
+        let key_exchange = settings.tls_key_exchange;
         let tls = match settings.tls {
+            UpstreamTls::Disable if key_exchange == KeyExchange::RequirePq => {
+                return Err(
+                    "tls_key_exchange is `require-pq` and tls is `disable`: a key exchange \
+                     needs TLS, set `tls: verify-full`"
+                        .into(),
+                );
+            }
             UpstreamTls::Disable => None,
             UpstreamTls::VerifyFull => {
                 let pem = tls_ca_pem.ok_or(
@@ -105,12 +115,14 @@ impl Target {
                     return Err("tls_ca: no certificate found".into());
                 }
                 let roots = Arc::new(roots);
-                let config = client_config(roots.clone(), None).map_err(|e| e.to_string())?;
+                let config =
+                    client_config(roots.clone(), key_exchange, None).map_err(|e| e.to_string())?;
                 let server_name = ServerName::try_from(settings.host.clone())
                     .map_err(|e| format!("host `{}`: {e}", settings.host))?;
                 Some(TargetTls {
                     connector: TlsConnector::from(Arc::new(config)),
                     roots,
+                    key_exchange,
                     server_name,
                 })
             }
@@ -211,7 +223,8 @@ impl Target {
         }
         let connector = match certificate {
             Some((role, ca)) => {
-                let config = client_config(tls.roots.clone(), Some(ca.credentials(role)?))
+                let credentials = Some(ca.credentials(role)?);
+                let config = client_config(tls.roots.clone(), tls.key_exchange, credentials)
                     .map_err(|e| UpstreamError::Tls(e.to_string()))?;
                 TlsConnector::from(Arc::new(config))
             }
@@ -229,11 +242,11 @@ type ClientCertificate = (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>);
 
 fn client_config(
     roots: Arc<RootCertStore>,
+    key_exchange: KeyExchange,
     certificate: Option<ClientCertificate>,
 ) -> Result<ClientConfig, rustls::Error> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let builder = ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()?
+    let builder = ClientConfig::builder_with_provider(kx::provider(key_exchange))
+        .with_protocol_versions(kx::versions(key_exchange))?
         .with_root_certificates(roots);
     let mut config = match certificate {
         Some((chain, key)) => builder.with_client_auth_cert(chain, key)?,

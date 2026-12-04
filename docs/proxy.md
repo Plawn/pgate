@@ -24,6 +24,9 @@ TLS ─► StartupMessage ─► certificat client ─► identité ─► autor
 - TLS 1.2 ou 1.3 (rustls). Les deux négociations de PostgreSQL sont acceptées :
   la classique (`SSLRequest`) et la directe de PostgreSQL 17
   (`sslnegotiation=direct`).
+- L'échange de clés hybride post-quantique `X25519MLKEM768` est préféré, avec
+  repli sur les groupes classiques ; `tls_key_exchange` l'impose ou l'écarte
+  ([`post-quantum.md`](post-quantum.md)).
 - Après `SSLRequest`, `pgated` ne lit que les 8 octets de la demande : rien de
   ce qu'un attaquant injecterait en clair avant le handshake n'est interprété
   dans la session chiffrée.
@@ -31,7 +34,7 @@ TLS ─► StartupMessage ─► certificat client ─► identité ─► autor
   défaut le rôle) demandés. Ce ne sont que des **demandes** : l'identité vient
   du certificat, jamais du startup.
 - Une fois le certificat vérifié, la session porte
-  `{ identity { sub, username, groups, is_admin }, cert_serial, cert_not_after, startup, peer }`
+  `{ identity { sub, username, groups, is_admin }, cert_serial, cert_issued_at, cert_not_after, startup, peer }`
   (`pg::session::ClientSession`), l'entrée de l'étape d'autorisation.
 
 ## Vérification du certificat client
@@ -52,15 +55,20 @@ affiche, et non une alerte TLS illisible.
 | Certificat d'une autre CA | `28000` | `the client certificate was not issued by this pgate` |
 | Certificat invalide (pas un certificat utilisateur) | `28000` | `the client certificate is not a valid pgate certificate` |
 | Identité verrouillée | `28000` | `this identity is locked` (+ raison) |
+| Groupe retiré dans Keycloak depuis l'émission du certificat | `28000` | `your access to this database was withdrawn` (indice : `pgate login`) |
 | Base d'état injoignable depuis plus de `max_staleness_secs` | `57P03` | `pgate cannot check revocations right now, try again later` |
 | Limite de sessions atteinte | `53300` | `pgate has reached its session limit, try again later` |
 | Startup malformé | `08P01` | selon le défaut |
 | Protocole autre que 3.x | `0A000` | `unsupported frontend protocol …` |
 
-Chaque refus et chaque authentification réussie produit une ligne d'audit
-(cible de log `pgate::audit`, événements `pg_auth_failed` avec `reason`, et
+Un refus qui tient au certificat, à un verrou ou à la limite de sessions, et
+chaque authentification réussie, produisent une ligne d'audit (cible de log
+`pgate::audit`, événements `pg_auth_failed` avec `reason`, et
 `pg_authenticated` avec `sub`, `username`, `serial`, `database`, `role`,
-`peer`).
+`peer`). Un startup malformé, un protocole non géré, une poignée de main TLS
+ratée ou trop lente ne sont que des logs de débogage : il n'y a pas encore
+d'identité à nommer. Le délai dépassé est compté
+(`pgate_pg_connections_refused_total{reason="handshake_timeout"}`).
 
 ## Autorisation
 
@@ -72,7 +80,8 @@ pas contactée et l'audit reçoit `pg_access_denied`.
 Une base peut demander en plus un niveau d'authentification ou un login
 récent (`require_acr`, `max_auth_age_secs`) : la politique passée, un
 certificat qui ne les a pas reçoit `28000 … asks for a stronger
-authentication than yours` avec la commande à lancer, et l'audit
+authentication than yours` (ou `… a more recent authentication than yours`)
+avec la commande à lancer, et l'audit
 `pg_step_up_required` ([`step-up.md`](step-up.md)).
 
 Il n'y a qu'un port, quel que soit le nombre de bases : c'est le paramètre
@@ -146,8 +155,10 @@ reconnecte arrive sur une autre instance) puis sont fermées des deux côtés ;
 la dernière session est partie, sans attendre l'échéance.
 
 Une session est aussi fermée, avec une erreur `57P01`, quand son identité est
-verrouillée, quand un administrateur la ferme, ou quand son certificat expire :
-voir [`revocation.md`](revocation.md).
+verrouillée ou perd dans Keycloak le groupe qui lui ouvrait la base, quand un
+administrateur la ferme, quand son certificat expire ou quand l'accès
+temporaire qui l'a ouverte arrive à son terme : voir
+[`revocation.md`](revocation.md) et [`access-requests.md`](access-requests.md).
 
 ### Ce que le client voit en cas d'échec
 
@@ -165,7 +176,8 @@ logs de `pgated` (`pg_upstream_failed`), jamais au client.
 `pg_authenticated`, puis `pg_access_denied`, `pg_upstream_failed`, ou
 `pg_session_start` (avec le rôle accordé, `group`, le groupe dont la règle
 l'a ouvert, et `application_name`, ce que le client dit être, sans preuve) suivi de `pg_session_end` (`reason` : `closed`,
-`connection_lost`, `shutdown`, `revoked`, `killed` ou `certificate_expired` ;
+`connection_lost`, `shutdown`, `revoked`, `killed`, `membership_changed`,
+`certificate_expired` ou `access_expired` ;
 octets dans chaque sens ; durée).
 
 ## Configuration

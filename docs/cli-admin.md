@@ -4,10 +4,19 @@
 ferment des sessions ; réservé au rôle `pgate-admin`. Voir
 [`revocation.md`](revocation.md).
 
+| Commande | Effet |
+|---|---|
+| `pgate admin lock <nom> --reason "…" [--ttl 8h] [--sub]` | verrouille ; `--reason` est obligatoire, `--ttl` (`30m`, `8h`, `7d`) lève le verrou tout seul, `--sub` dit que `<nom>` est un identifiant Keycloak, pour quelqu'un que pgate n'a jamais vu |
+| `pgate admin unlock <nom ou sub>` | lève le verrou |
+| `pgate admin locks` | les verrous en vigueur |
+| `pgate admin sessions` | les sessions ouvertes, toutes instances confondues |
+| `pgate admin sessions kill <id>` | ferme une session |
+
 `pgate admin requests / approve <id> / deny <id> [--reason …]` répondent aux
 demandes d'accès temporaire ; il faut être d'un groupe approbateur, le rôle
 `pgate-admin` seul ne fait que les lister (`--all` : celles déjà traitées
-aussi). Voir [`access-requests.md`](access-requests.md#qui-répond).
+aussi). `approve` et `deny` écrivent une phrase, avec ou sans `--json`. Voir
+[`access-requests.md`](access-requests.md#qui-répond).
 
 `pgate admin audit` lit la piste d'audit : qui s'est connecté à quoi, sous
 quel rôle, quand.
@@ -17,8 +26,10 @@ pgate admin audit --user alice --since 24h
 pgate admin audit --session <id> --json
 ```
 
-Filtres `--user`, `--sub`, `--event`, `--database`, `--session`, `--since`,
-`--limit`. `--json` écrit un seul document, et non plus une ligne JSON par
+Filtres `--user`, `--sub`, `--event`, `--database`, `--session`, `--since`
+(`30m`, `8h`, `7d`) et `--limit` (100 par défaut, 1000 au plus, les plus
+récents d'abord). Le filtre `application` de l'API et de la console n'a pas
+d'option ici. `--json` écrit un seul document, et non plus une ligne JSON par
 événement ([`cli-json.md`](cli-json.md#pgate-admin-audit)). Voir
 [`audit.md`](audit.md).
 

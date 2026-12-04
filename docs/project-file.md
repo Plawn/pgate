@@ -2,8 +2,9 @@
 
 Un fichier `.pgate.toml` versionné à la racine d'un dépôt indique le serveur
 `pgated`, les bases et les rôles utilisés par ce projet. À l'intérieur du
-dépôt, `pgate db connect`, `pgate db env`, `pgate db proxy`, `pgate status` et
-`pgate login` fonctionnent sans argument :
+dépôt, `pgate db connect`, `pgate db env`, `pgate db proxy`, `pgate db query`,
+`pgate db schema`, `pgate run`, `pgate mcp`, `pgate status` et `pgate login`
+fonctionnent sans nom de serveur ni de base :
 
 ```sh
 pgate login
@@ -89,7 +90,8 @@ env = "WAREHOUSE_URL"
 
 ## Nommer une base
 
-L'argument passé à `db connect`, `db env` ou `db proxy` (ou la valeur de
+L'argument passé à `db connect`, `db env`, `db proxy`, `db query`,
+`db schema` ou `run` (ou la valeur de
 `PGATE_DATABASE`) est interprété dans cet ordre :
 
 1. Un **alias** déclaré dans `.pgate.toml` : `pgate` utilise la base de cette
@@ -159,7 +161,8 @@ utilisées : elles appartiennent à un autre serveur. `pgate status` l'indique :
 Project file: /home/alice/app/.pgate.toml (not used: it is for https://pgate.example.com, another server than this profile's)
 ```
 
-Dans ce cas, `db connect`, `db env` et `db proxy` exigent un nom de base. Si
+Dans ce cas, `db connect`, `db env`, `db proxy`, `db query` et `db schema`
+exigent un nom de base. Si
 le profil demandé pointe vers le même serveur que `.pgate.toml`, le fichier
 reste utilisé.
 
@@ -192,7 +195,8 @@ pgate: /home/alice/app/.pgate.toml asks for the pgate server https://pgate.examp
 ```
 
 Toutes les autres commandes (`status`, `db ls`, `db connect`, `db env`,
-`db proxy`, `request`, `admin`, `logout`) échouent sans rien contacter et sans
+`db proxy`, `db query`, `db schema`, `run`, `request`, `admin`, `logout`)
+échouent sans rien contacter et sans
 se rabattre sur un autre profil :
 
 ```text

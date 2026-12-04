@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
-use rustls::{RootCertStore, ServerConfig, ServerConnection, StreamOwned};
+use rustls::{NamedGroup, RootCertStore, ServerConfig, ServerConnection, StreamOwned};
 use serde_json::{Value, json};
 
 use super::*;
@@ -34,6 +34,8 @@ pub struct FakePgated {
     pub port: u16,
     pub cert_pem: String,
     pub seen: Arc<Mutex<Vec<Seen>>>,
+    /// The key exchange of each TLS connection, in the order they came.
+    pub key_exchanges: Arc<Mutex<Vec<NamedGroup>>>,
     /// What a startup is answered: [`WELCOME`], or an `ErrorResponse`.
     pub greeting: Arc<Mutex<Vec<u8>>>,
 }
@@ -48,7 +50,7 @@ impl FakePgated {
         for ca in CertificateDer::pem_slice_iter(user_ca_pem.as_bytes()) {
             roots.add(ca.unwrap()).unwrap();
         }
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let verifier = WebPkiClientVerifier::builder_with_provider(roots.into(), provider.clone())
             .build()
             .unwrap();
@@ -67,13 +69,14 @@ impl FakePgated {
         let port = listener.local_addr().unwrap().port();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let greeting = Arc::new(Mutex::new(WELCOME.to_vec()));
-        let (record, greet) = (seen.clone(), greeting.clone());
+        let key_exchanges = Arc::new(Mutex::new(Vec::new()));
+        let (record, greet, groups) = (seen.clone(), greeting.clone(), key_exchanges.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let (config, record) = (config.clone(), record.clone());
+                let (config, record, groups) = (config.clone(), record.clone(), groups.clone());
                 let greeting = greet.lock().unwrap().clone();
                 std::thread::spawn(move || {
-                    let _ = Self::serve(stream, config, &record, &greeting);
+                    let _ = Self::serve(stream, config, &record, &groups, &greeting);
                 });
             }
         });
@@ -81,6 +84,7 @@ impl FakePgated {
             port,
             cert_pem,
             seen,
+            key_exchanges,
             greeting,
         }
     }
@@ -107,6 +111,7 @@ impl FakePgated {
         mut tcp: TcpStream,
         config: Arc<ServerConfig>,
         seen: &Mutex<Vec<Seen>>,
+        key_exchanges: &Mutex<Vec<NamedGroup>>,
         greeting: &[u8],
     ) -> std::io::Result<()> {
         let mut request = [0u8; 8];
@@ -117,6 +122,9 @@ impl FakePgated {
 
         let mut length = [0u8; 4];
         tls.read_exact(&mut length)?;
+        if let Some(group) = tls.conn.negotiated_key_exchange_group() {
+            key_exchanges.lock().unwrap().push(group.name());
+        }
         let mut body = vec![0u8; u32::from_be_bytes(length) as usize - 4];
         tls.read_exact(&mut body)?;
         if body[..4] == CANCEL_REQUEST[4..8] {

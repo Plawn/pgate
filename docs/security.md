@@ -31,6 +31,9 @@ sont dans le [runbook](runbook.md#incident-de-sécurité).
 | Mots de passe des rôles partagés (`auth: scram`) | la base cible | l'accès de `pgated` aux bases en `scram` | accès direct à la base, sans pgate, pour qui peut la joindre |
 | URL de la base d'état | la base d'état | verrous, sessions, piste d'audit | lever des verrous, fermer des sessions |
 | Secret du client `pgate-sync` | Keycloak | le compte de service qui suit Keycloak | lecture des utilisateurs du realm |
+| Secret du webhook de l'annuaire | l'annuaire | `POST /api/v1/sync/users` | faire vérifier un compte tout de suite : rien n'est verrouillé que Keycloak ne confirme ([`sync-webhook.md`](sync-webhook.md)) |
+| Identité AWS de `pgated` (enregistrement) | AWS | l'écriture et la lecture de l'archive | lire le texte SQL des sessions enregistrées ; Object Lock empêche d'effacer ([`session-recording.md`](session-recording.md)) |
+| URL du webhook des demandes d'accès | le service appelé | l'annonce d'une demande | de fausses annonces chez qui la reçoit ; aucune demande n'est approuvée par là ([`access-requests.md`](access-requests.md)) |
 | Clé du certificat serveur | la PKI | l'authenticité du port PostgreSQL | se faire passer pour le port PostgreSQL |
 
 Comment les monter : [`deployment.md`](deployment.md#secrets). La CA
@@ -53,7 +56,8 @@ Keycloak ([runbook](runbook.md#un-poste-ou-un-compte-est-compromis)).
 |---|---|---|
 | Un certificat utilisateur et sa clé | ouvrir les bases de cette identité | expiration du certificat ; verrou d'identité (quelques secondes) |
 | Un jeton d'accès Keycloak | demander des certificats pour cette identité, lister ses bases | durée du jeton ; verrou d'identité ; limite de débit par identité |
-| Le jeton d'un administrateur | poser et lever des verrous, fermer des sessions, lire la piste d'audit — aucune base | durée du jeton ; être admin de pgate n'ouvre aucune base |
+| Le jeton d'un administrateur | poser et lever des verrous, fermer des sessions, lire la piste d'audit, les sessions enregistrées (leur texte SQL) et les demandes d'accès — aucune base | durée du jeton ; être admin de pgate n'ouvre aucune base et ne suffit pas à approuver une demande |
+| Le jeton d'un approbateur | approuver ou refuser les demandes des rôles dont son groupe est approbateur | durée du jeton ; jamais sa propre demande ; durée maximale fixée par la politique ([`access-requests.md`](access-requests.md)) |
 | Un accès réseau au port PostgreSQL, sans certificat | rien : refus `28000` avant toute autre étape | limites de sessions et de poignées de main |
 | Un accès réseau au port PostgreSQL, PROXY protocol activé | choisir l'adresse qui figurera dans l'audit — pas son identité | le port ne doit être joignable que par le répartiteur |
 | Un accès réseau direct à l'API, `trust_forwarded_for` activé | falsifier son adresse (`X-Forwarded-For`) dans l'audit et les limites par adresse | l'API ne doit être joignable que par le reverse proxy |
@@ -70,6 +74,7 @@ même réponse : on n'apprend pas quelles bases existent.
 |---|---|---|
 | `pgate admin lock` | plus de certificat, plus de connexion, sessions fermées | moins de 5 s sur toutes les instances ([`revocation.md`](revocation.md#fonctionnement)) |
 | Compte désactivé ou groupe retiré dans Keycloak | verrou ou retrait du groupe | `interval_secs` (30 s) plus quelques secondes ([`keycloak-sync.md`](keycloak-sync.md)) |
+| Accès temporaire arrivé à son terme | la session ouverte par cet accès est fermée, le rôle refusé | à l'échéance ([`access-requests.md`](access-requests.md)) |
 | Rien de tout cela | le certificat expire | `cert_ttl_secs` (8 h) |
 | Base d'état injoignable | nouvelles connexions et certificats refusés | après `max_staleness_secs` (15 s) |
 
@@ -94,18 +99,25 @@ ligne et l'encadrement. `pgate.console.enabled: false` la retire.
   `pgated`.
 - **Il ne révoque pas un certificat précis.** Pas de révocation par numéro de
   série : le verrou porte sur l'identité entière.
-- **Il ne ferme pas les sessions sur un changement de politique.** La
-  politique n'est consultée qu'à la connexion.
+- **Il ne ferme pas les sessions sur un changement de politique.** Le
+  fichier de politique n'est consulté qu'à la connexion. Ce qui ferme une
+  session ouverte : un verrou, un groupe retiré dans Keycloak, la fin d'un
+  accès temporaire, l'expiration du certificat.
 - **Il ne suit pas Keycloak sans le client `pgate-sync`.** Secret vide : un
   compte désactivé garde ses accès jusqu'à l'expiration de son certificat.
 - **Il ne protège pas une base joignable sans lui.** Le mot de passe partagé
   suffit alors à le contourner : c'est `pg_hba.conf` et le réseau qui
   l'empêchent.
 - **Il n'authentifie ni `/metrics` ni `/health`.** Ces routes restent sur le
-  réseau interne ; seul `/api/` est publié
+  réseau interne ; seuls `/api/` et `/console` sont publiés
   ([`deployment.md`](deployment.md#répartiteur)).
 - **Il ne chiffre pas l'API.** Elle est servie en HTTP : TLS se termine sur
   le reverse proxy placé devant.
+- **Il ne résiste à un ordinateur quantique que pour l'échange de clés.** Le
+  trafic du port PostgreSQL et celui vers les cibles sont protégés par un
+  échange hybride quand les deux bouts le connaissent ; les signatures (CA,
+  certificats, jetons) restent classiques
+  ([`post-quantum.md`](post-quantum.md)).
 - **Il ne journalise pas les requêtes par défaut.** Activé par base, le
   journal contient le texte SQL, littéraux compris, mais jamais les valeurs
   des paramètres liés ni les résultats
@@ -130,5 +142,6 @@ Les limites de chaque fonction sont listées dans sa page :
 [`revocation.md`](revocation.md#limites-connues),
 [`keycloak-sync.md`](keycloak-sync.md#limites-connues),
 [`upstream-cert-auth.md`](upstream-cert-auth.md#limites),
+[`upstream-rds-iam.md`](upstream-rds-iam.md#limites),
 [`session-recording.md`](session-recording.md#limites),
 [`step-up.md`](step-up.md#limites).

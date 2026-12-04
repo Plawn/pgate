@@ -17,6 +17,7 @@ mod resolve;
 mod run;
 mod session;
 mod store;
+mod tls;
 mod tunnel;
 
 use std::process::ExitCode;

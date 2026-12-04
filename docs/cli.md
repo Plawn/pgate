@@ -187,15 +187,17 @@ d'utilisateur quelconque, pas de mot de passe, SSL désactivé (ou « prefer »)
 
 - **La base et le rôle sont ceux de la ligne de commande**, quoi que demande le
   client : le tunnel réécrit `user` et `database` du message de démarrage. Un
-  tunnel par base (ports différents).
+  tunnel par base (ports différents ; `--port` vaut 5433 par défaut).
 - Le certificat est relu à chaque connexion : `pgate login` dans un autre
   terminal le renouvelle sans relancer le tunnel. Une fois expiré, les
   nouvelles connexions reçoivent une erreur PostgreSQL en clair
-  (`your pgate certificate has expired: run \`pgate login\``) ; les sessions
-  déjà ouvertes continuent.
+  (`your pgate certificate has expired: run \`pgate login\` (the tunnel can
+  stay open)`) ; les sessions déjà ouvertes continuent.
 - L'annulation de requête (Ctrl-C dans psql, « Cancel » d'un IDE, JDBC
   `Statement.cancel()`) traverse le tunnel.
 - `--port 0` prend un port libre et l'affiche.
+- Les sessions s'annoncent `pgate-cli/proxy`, suivi du nom que donne le
+  client (`pgate-cli/proxy DBeaver`).
 - **Tout programme de la machine peut utiliser le tunnel tant qu'il tourne**,
   sans mot de passe, avec vos droits. Il n'écoute que sur `127.0.0.1` ;
   `--bind <adresse>` hors boucle locale est refusé sans `--allow-remote`, qui
@@ -212,7 +214,7 @@ $ pgate run app -- cargo sqlx migrate run
 ```
 
 `pgate run [base…] -- <commande>` ouvre un tunnel par base le temps de la
-commande et lui donne `DATABASE_URL` (et les variables du fichier projet),
+commande et lui donne `DATABASE_URL` ou les variables du fichier projet,
 sans secret dans l'environnement : [`cli-run.md`](cli-run.md).
 
 ## Interroger depuis un script ou un agent
@@ -268,7 +270,7 @@ sessions, dans [`cli-admin.md`](cli-admin.md).
 | `your certificate has expired: run \`pgate login\`` | Certificat expiré (8 h par défaut). `db connect`, `db env` et `db proxy` le vérifient avant toute connexion. |
 | `you are logged in, but database … asks for …: the identity provider did not authenticate you as asked` | `--step-up` : Keycloak a connecté sans le niveau demandé ; le realm n'a pas de flux pour lui ([`keycloak.md`](keycloak.md#authentification-renforcée-step-up)). |
 | `psql was not found in your PATH` | `db connect` a besoin du client PostgreSQL ; sinon `db proxy` et un autre client. |
-| `127.0.0.1:5433 is already in use` | Un autre tunnel ou un PostgreSQL local occupe le port : `--port`. |
+| `127.0.0.1:5433 is already in use: pick another port with --port` | Un autre tunnel ou un PostgreSQL local occupe le port : `--port`. |
 | `FATAL: cannot reach pgated: …` (dans le client) | Le tunnel n'atteint pas le port PostgreSQL de `pgated`, ou ne peut pas vérifier son certificat ; le détail est aussi dans le terminal du tunnel. Si le certificat du serveur a changé, `pgate login` récupère la nouvelle CA. |
 | `FATAL: your access was revoked by an administrator` | Identité verrouillée pendant la session ; la raison suit. |
 | `FATAL: your temporary access to this database has expired` | Fin d'un accès obtenu par `pgate request create` : en redemander un. |

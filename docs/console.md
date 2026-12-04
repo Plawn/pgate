@@ -112,7 +112,7 @@ tracé (`console_write_refused`).
 | Événement | Quand | Champs |
 |---|---|---|
 | `console_opened` | un administrateur ouvre la console | `username`, `sub` |
-| `console_refused` | quelqu'un qui n'est pas administrateur s'y connecte | `username`, `sub` |
+| `console_refused` | quelqu'un qui n'est pas administrateur s'y connecte, ou un administrateur verrouillé, ou les verrous ne peuvent pas être lus | `username`, `sub` |
 | `console_write_refused` | un jeton de la console demande autre chose qu'une lecture | `method`, `path`, `peer` |
 
 ```sh

@@ -16,24 +16,25 @@ Chaque événement de sécurité est émis une fois et va à deux endroits :
 | Événement | Quand | Champs propres |
 |---|---|---|
 | `cert_issued` | un certificat est émis | `serial`, `not_after`, `client_ip`, `acr`, `auth_time` |
-| `cert_refused`, `cert_rate_limited` | une demande est refusée | `reason`, `client_ip` |
-| `api_rate_limited`, `auth_rate_limited` | une identité dépasse son budget de requêtes ; une adresse présente trop de jetons refusés | `sub` ou `client_ip`, `retry_after_secs` |
-| `pg_authenticated` | un certificat est accepté sur le port PostgreSQL | `peer`, `serial` |
+| `cert_refused` | une demande de certificat est refusée : identité verrouillée, verrous inconnus | `reason`, `client_ip` |
+| `cert_rate_limited`, `api_rate_limited` | une identité dépasse son budget de certificats, de requêtes | `retry_after_secs` |
+| `auth_rate_limited` | une adresse présente trop de jetons refusés | `client_ip`, `retry_after_secs` |
+| `pg_authenticated` | un certificat est accepté sur le port PostgreSQL | `peer`, `serial`, `role` |
 | `pg_auth_failed` | une connexion est refusée avant la session | `reason`, `peer`, `role` |
 | `pg_access_denied` | la politique refuse la base ou le rôle | `peer`, `role`, `withdrawn` |
 | `pg_step_up_required` | la base demande un niveau d'authentification ou un login plus récent ([`step-up.md`](step-up.md)) | `reason` (`acr`, `auth_age`), `peer`, `serial`, `role`, `required_acr`, `acr`, `max_auth_age_secs`, `auth_age_secs` |
-| `console_opened`, `console_refused`, `console_write_refused` | un administrateur ouvre la [console web](console.md) ; quelqu'un d'autre s'y connecte ; un jeton de la console demande autre chose qu'une lecture | `method`, `path`, `peer` pour le dernier |
-| `pg_upstream_failed` | la base cible ne répond pas ou refuse | `role`, `error` |
-| `pg_session_start` | une session est ouverte | `peer`, `serial`, `role`, `group`, `recorded`, `application_name` |
+| `console_opened`, `console_refused`, `console_write_refused` | un administrateur ouvre la [console web](console.md) ; quelqu'un qui ne peut pas y entrer s'y connecte ; un jeton de la console demande autre chose qu'une lecture | `method`, `path`, `peer` pour le dernier |
+| `pg_upstream_failed` | la base cible ne répond pas ou refuse | `peer`, `role`, `error` |
+| `pg_session_start` | une session est ouverte | `peer`, `serial`, `role`, `group`, `request` (la demande approuvée qui a ouvert le rôle, sinon absent), `recorded`, `application_name` |
 | `pg_session_end` | elle se termine | `reason`, `started_at`, `duration_ms`, `bytes_from_client`, `bytes_to_client`, `peer`, `serial`, `role`, `group` |
 | `pg_query` | une requête passe ([si demandé](#journal-des-requêtes)) | `kind`, `statement`, `truncated`, `role` |
-| `identity_locked`, `identity_unlocked` | un verrou est posé ou levé | `reason`, `author` |
+| `identity_locked`, `identity_unlocked` | un verrou est posé ou levé | `author` ; `reason` pour un verrou, et `sessions_closed` quand un administrateur le pose |
 | `session_killed`, `session_withdrawn`, `groups_withdrawn` | une session est fermée par un administrateur ou par le suivi de Keycloak | selon le cas |
-| `access_requested`, `access_approved`, `access_denied`, `access_expired` | un accès temporaire est demandé, accordé, refusé, arrive à son terme ([`access-requests.md`](access-requests.md#audit)) | `request`, `role`, `reason` ou `author`, `expires_at` |
+| `access_requested`, `access_approved`, `access_denied`, `access_expired` | un accès temporaire est demandé, accordé, refusé, arrive à son terme ([`access-requests.md`](access-requests.md#audit)) | `request`, `role`, `reason` et `ttl_secs` ou `author`, `expires_at` |
 | `recording_stored` | l'enregistrement d'une session est complet dans l'archive ([`session-recording.md`](session-recording.md)) | `role`, `segments`, `statements`, `bytes`, `lost` |
-| `recording_lost` | des requêtes d'une session enregistrée n'ont pas pu l'être | `reason` (`queue_full`, `archive`, `not_followed`), `statements`, `error` |
+| `recording_lost` | des requêtes d'une session enregistrée n'ont pas pu l'être | `reason` (`queue_full`, `archive`, `not_followed`), `role`, `statements`, `detail` ; `not_followed` n'a que `session` et `reason` |
 | `recording_read` | un administrateur relit un enregistrement | `segment`, `segments`, `author` |
-| `policy_reloaded`, `policy_reload_failed` | la politique est relue | — |
+| `policy_reloaded`, `policy_reload_failed` | la politique est relue | `rules` (règles et rôles sur demande) ; `error` |
 
 Tous portent `sub`, `username`, `session` et `database` quand ils ont un
 sens, l'heure et l'instance qui les a vus. `session` est l'identifiant que
@@ -173,9 +174,11 @@ le réseau interne.
 | `pgate_directory_sync_*` | — | [suivi de Keycloak](keycloak-sync.md#métriques-et-alerte) |
 
 `reason` de `pgate_pg_connections_refused_total` : les raisons de
-`pg_auth_failed` (`no_certificate`, `certificate_expired`,
-`certificate_untrusted`, `locked`, `too_many_sessions`…), plus
-`handshake_timeout`, `access_denied`, `step_up_required` et `upstream_failed`. Aucune étiquette
+`pg_auth_failed` (`no_tls`, `no_certificate`, `certificate_expired`,
+`certificate_not_yet_valid`, `certificate_untrusted`, `certificate_invalid`,
+`locked`, `locks_unavailable`, `too_many_sessions`, `membership_changed`),
+plus `handshake_timeout`, `access_denied`, `step_up_required` et
+`upstream_failed`. Aucune étiquette
 ne porte ce qu'un client a tapé : une base inconnue ne crée pas de série.
 
 S'y ajoutent les métriques HTTP de l'API de contrôle.

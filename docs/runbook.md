@@ -3,8 +3,9 @@
 Que faire quand quelque chose casse ou qu'un accès doit être coupé. Chaque
 entrée dit ce que voient les utilisateurs, comment confirmer, quoi faire.
 Les commandes `pgate admin` demandent le rôle `pgate-admin`
-([`revocation.md`](revocation.md)) ; l'architecture est dans
-[`deployment.md`](deployment.md).
+([`revocation.md`](revocation.md), [`cli-admin.md`](cli-admin.md)) ;
+l'architecture est dans [`architecture.md`](architecture.md), le déploiement
+dans [`deployment.md`](deployment.md).
 
 | Symptôme | Entrée |
 |---|---|
@@ -15,6 +16,8 @@ Les commandes `pgate admin` demandent le rôle `pgate-admin`
 | Connexions coupées pendant une mise à jour | [Une instance s'arrête](#une-instance-sarrête-ou-disparaît) |
 | `/readyz` répond `503` | le champ `checks` dit quoi : [Keycloak](#keycloak-est-en-panne) ou [base d'état](#la-base-détat-est-en-panne) |
 | `pgated` ne démarre pas | [Une instance ne démarre pas](#une-instance-ne-démarre-pas) |
+| `recording_lost`, `pgate admin replay` répond `503` | [L'archive des enregistrements est en panne](#larchive-des-enregistrements-est-en-panne) |
+| `429`, console vide, demande sans réponse, login plus fort demandé | [Autres symptômes](#autres-symptômes) |
 
 ## Incident de sécurité
 
@@ -88,7 +91,7 @@ Il permet d'atteindre la base **sans** pgate, pour qui peut la joindre.
 3. Mettre le nouveau mot de passe dans le secret et redémarrer les instances
    une à une.
 4. Vérifier que `pg_hba.conf` n'accepte ces rôles que depuis les instances
-   ([`proxy.md`](policy.md#côté-base-cible)) : c'est ce qui rend une telle
+   ([`policy.md`](policy.md#côté-base-cible)) : c'est ce qui rend une telle
    fuite sans conséquence.
 
 ### La clé de la CA a fui
@@ -205,11 +208,11 @@ est une nouvelle tentative.
 ## L'archive des enregistrements est en panne
 
 Symptômes : `pgate_recording_dropped_total{reason="archive"}` monte,
-événements `recording_lost` avec `error`, `pgate admin replay` répond `503`.
+événements `recording_lost` avec `detail`, `pgate admin replay` répond `503`.
 
 Les sessions continuent : l'enregistrement ne retient jamais le relais. Ce
 qui est exécuté pendant la panne sur une base enregistrée ne l'est pas, sauf
-ce qui tient dans un segment réessayé (5 s). Le champ `error` dit quoi :
+ce qui tient dans un segment réessayé (5 s). Le champ `detail` dit quoi :
 
 - `cannot be reached` : réseau, DNS, ou plus d'identifiants AWS (rôle de la
   tâche retiré, jeton expiré) ;
@@ -222,6 +225,11 @@ Si l'enregistrement est une obligation et non un confort, fermer l'accès
 aux bases concernées le temps de la panne : verrou sur les identités, ou
 règle retirée de la politique. Les requêtes passées entre-temps restent
 dans la piste d'audit si `log_queries` est actif sur la base.
+
+`reason="queue_full"` n'est pas une panne de l'archive : une session a
+exécuté plus vite que son enregistrement ne s'écrit. Si cela dure, relever
+`pgate.recording.queue_statements`
+([`configuration.md`](configuration.md#pgaterecording--enregistrement-des-sessions)).
 
 ## Une instance s'arrête ou disparaît
 
@@ -261,3 +269,15 @@ Le conteneur démarre mais reste `unhealthy` : `/health` ne répond pas sur le
 port attendu — `R2E_SERVER_PORT` a été changé sans que le contrôle de santé
 le voie (il lit la même variable), ou le démarrage est plus long que la
 période de grâce du contrôle (20 s).
+
+## Autres symptômes
+
+| Symptôme | Cause et remède |
+|---|---|
+| `429` sur l'API, « too many certificate requests » dans la CLI | une limite de débit est atteinte : attendre `Retry-After`. Si c'est un usage légitime (un script, beaucoup de postes derrière une même adresse), relever le budget ([`rate-limits.md`](rate-limits.md)) |
+| `/console/` dit que la console n'a pas été construite | le binaire a été compilé sans `console/dist` : reconstruire l'image, ou `bun run build` dans `console/` avant `cargo build` ([`console.md`](console.md)) |
+| `/console/` répond `404` | `PGATE_CONSOLE_ENABLED=false`, ou le répartiteur ne publie pas `/console` ([`deployment.md`](deployment.md#répartiteur)) |
+| la console boucle sur le login | le client `pgate-console` manque dans le realm, ou son URI de redirection n'est pas `https://<pgated>/console/*` ([`keycloak.md`](keycloak.md)) |
+| une demande d'accès reste sans réponse | personne n'a été prévenu : le webhook échoue (avertissement dans les logs de `pgated`) ou n'est pas réglé. `pgate admin requests` liste ce qui attend ([`access-requests.md`](access-requests.md)) |
+| `your temporary access to this database has expired` | la durée accordée est écoulée, la session a été fermée : refaire une demande |
+| `28000 … asks for a stronger authentication` ou `… a more recent authentication` | la base a `require_acr` ou `max_auth_age_secs` : `pgate login --step-up <base>`. Si le realm donne moins que demandé, c'est son flux d'authentification qu'il faut régler ([`step-up.md`](step-up.md)) |

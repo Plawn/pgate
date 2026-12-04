@@ -27,7 +27,7 @@ impl AwsIdentity {
     /// when the first token is signed, and renewed before they expire.
     pub async fn from_environment() -> Result<Self, String> {
         let http = aws_smithy_http_client::Builder::new()
-            .tls_provider(Provider::Rustls(CryptoMode::Ring))
+            .tls_provider(Provider::Rustls(CryptoMode::AwsLc))
             .build_https();
         let config = aws_config::defaults(BehaviorVersion::latest())
             .http_client(http)

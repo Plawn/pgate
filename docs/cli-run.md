@@ -49,7 +49,10 @@ passe, et pas de TLS puisque le chiffrement est entre le tunnel et `pgated`.
 
 La base par défaut est celle que le fichier projet marque `default = true`
 si elle fait partie des bases ouvertes, sinon la première nommée. Une base
-nommée seule reçoit toujours `DATABASE_URL`.
+nommée seule reçoit `DATABASE_URL`, sauf une base du fichier projet qui
+n'est pas celle par défaut : elle garde sa variable
+(`ANALYTICS_DATABASE_URL`, ou son `env`), et `--env-name DATABASE_URL` la
+change pour une exécution.
 
 Pour une exécution, sans toucher au fichier :
 
@@ -59,7 +62,8 @@ Pour une exécution, sans toucher au fichier :
   POSTGRES_URL -- …`.
 
 Un nom qui commence par `PG` est refusé : ces variables sont lues par libpq.
-Deux bases dans la même variable : refus, code 2.
+Deux bases dans la même variable, ou `--env` avec `--env-name` : refus,
+code 2.
 
 Le reste de l'environnement est transmis tel quel, sauf les variables libpq
 qui enverraient un client ailleurs que dans le tunnel ou lui feraient
@@ -142,8 +146,9 @@ la commande démarre : `pgated` répond alors à chaque connexion.
 
 Celui de la commande. Si un signal l'a terminée, 128 plus le numéro du signal
 (137 pour `SIGKILL`). Une commande introuvable dans le `PATH` : code 1. Les
-codes 2, 3, 4, 6 et 7 de [`pgate`](cli.md#codes-de-sortie) ne sortent
-qu'avant le lancement : une fois la commande partie, le code est le sien.
+codes 2 à 7 de [`pgate`](cli.md#codes-de-sortie) ne sortent
+qu'avant le lancement : une fois la commande partie, le code est le sien. Un
+`Ctrl-C` reçu avant le lancement : 130.
 
 `pgate run` donne accès à des **personnes**, sur leur poste. Une application
 déployée a son propre compte sur la base.

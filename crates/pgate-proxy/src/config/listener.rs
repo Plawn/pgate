@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use super::unset;
+use super::{KeyExchange, unset};
 
 /// The PostgreSQL port.
 #[derive(Deserialize, Clone, Debug)]
@@ -22,6 +22,9 @@ pub struct ListenerSettings {
     /// certificate comes from a CA client machines already trust.
     #[serde(deserialize_with = "unset::when_empty")]
     pub tls_ca: Option<String>,
+    /// The key exchange of the port: `prefer-pq`, `require-pq` or
+    /// `classical`.
+    pub tls_key_exchange: KeyExchange,
     /// Host clients reach the PostgreSQL port at, when it is not the host of
     /// the control API (another DNS name, a TCP load balancer).
     #[serde(deserialize_with = "unset::when_empty")]
@@ -51,6 +54,7 @@ impl Default for ListenerSettings {
             tls_cert: None,
             tls_key: None,
             tls_ca: None,
+            tls_key_exchange: KeyExchange::default(),
             public_host: None,
             public_port: None,
             proxy_protocol: false,

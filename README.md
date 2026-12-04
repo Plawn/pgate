@@ -5,16 +5,56 @@ manière de Teleport. L'utilisateur se connecte avec `pgate login`, reçoit un
 certificat valable quelques heures, puis atteint ses bases à travers `pgated`,
 qui applique une politique *groupes Keycloak → (base, rôle PostgreSQL)*.
 
-> État : socle et realm Keycloak de dev (voir [`docs/keycloak.md`](docs/keycloak.md)), CA interne et format des certificats (voir [`docs/certificates.md`](docs/certificates.md) ; `pgated ca init`), émission de certificats contre un token Keycloak (voir [`docs/api.md`](docs/api.md)). `pgate login / status / logout` (voir [`docs/cli.md`](docs/cli.md)). Port PostgreSQL en mTLS avec identité tirée du certificat puis relais vers la base cible sous le rôle accordé (voir [`docs/proxy.md`](docs/proxy.md)). Politique *groupes → (base, rôle)* rechargeable sur SIGHUP (voir [`docs/policy.md`](docs/policy.md)), `GET /api/v1/databases` et `pgate db ls`. `pgate db connect` (psql), `pgate db env` (variables `PG*`) et `pgate db proxy` (tunnel local pour DBeaver, DataGrip, applications). Révocation : verrou d'identité, coupure des sessions ouvertes sur toutes les instances, `pgate admin lock / unlock / locks / sessions` (voir [`docs/revocation.md`](docs/revocation.md)). Suivi de Keycloak : compte désactivé verrouillé, groupe quitté retiré, sans attendre l'expiration du certificat (voir [`docs/keycloak-sync.md`](docs/keycloak-sync.md)). Plusieurs instances derrière un répartiteur : arrêt sans coupure sèche, annulation depuis n'importe quelle instance, PROXY protocol ; image `pgated`, binaires `pgate` et exemple Docker Swarm (voir [`docs/deployment.md`](docs/deployment.md)). Piste d'audit conservée et consultable (`pgate admin audit`), journal des requêtes par base, métriques Prometheus, `/healthz` et `/readyz` (voir [`docs/audit.md`](docs/audit.md)).
+Ce que le dépôt livre aujourd'hui :
+
+- **Identité et certificats** : realm Keycloak de dev
+  ([`docs/keycloak.md`](docs/keycloak.md)), CA interne (`pgated ca init`) et
+  certificats courts émis contre un token
+  ([`docs/certificates.md`](docs/certificates.md), [`docs/api.md`](docs/api.md)).
+- **Port PostgreSQL** en mTLS, relais vers la base cible sous le rôle accordé
+  ([`docs/proxy.md`](docs/proxy.md)), par mot de passe, certificat par session
+  ([`docs/upstream-cert-auth.md`](docs/upstream-cert-auth.md)) ou jeton IAM RDS
+  ([`docs/upstream-rds-iam.md`](docs/upstream-rds-iam.md)).
+- **Politique** *groupes → (base, rôle)* rechargée sur `SIGHUP`
+  ([`docs/policy.md`](docs/policy.md)), rôles ouverts sur demande et pour un
+  temps ([`docs/access-requests.md`](docs/access-requests.md)), bases qui
+  exigent un login plus fort ou récent ([`docs/step-up.md`](docs/step-up.md)).
+- **Révocation** : verrou d'identité, coupure des sessions sur toutes les
+  instances ([`docs/revocation.md`](docs/revocation.md)), suivi de Keycloak
+  ([`docs/keycloak-sync.md`](docs/keycloak-sync.md),
+  [`docs/sync-webhook.md`](docs/sync-webhook.md)).
+- **Traces** : piste d'audit, journal des requêtes par base, métriques
+  Prometheus, `/healthz` et `/readyz` ([`docs/audit.md`](docs/audit.md)),
+  enregistrement des sessions dans un bucket S3
+  ([`docs/session-recording.md`](docs/session-recording.md)), limites de débit
+  de l'API ([`docs/rate-limits.md`](docs/rate-limits.md)).
+- **CLI `pgate`** : `login / status / logout`, `db ls / connect / env / proxy /
+  query / schema`, `run`, `request`, `admin` ([`docs/cli.md`](docs/cli.md)),
+  sorties `--json` ([`docs/cli-json.md`](docs/cli-json.md)), fichier
+  `.pgate.toml` d'un dépôt ([`docs/project-file.md`](docs/project-file.md)).
+- **Agents** : `pgate mcp`, serveur MCP en lecture seule
+  ([`docs/mcp.md`](docs/mcp.md)), et plugin Claude Code
+  ([`docs/claude-code.md`](docs/claude-code.md)).
+- **Console web** en lecture seule pour les administrateurs, servie par
+  `pgated` sous `/console` ([`docs/console.md`](docs/console.md)).
+- **Exploitation** : plusieurs instances derrière un répartiteur, arrêt sans
+  coupure sèche, PROXY protocol, image `pgated`, exemple Docker Swarm
+  ([`docs/deployment.md`](docs/deployment.md)), tableau de bord Grafana
+  ([`deploy/grafana/pgate.json`](deploy/grafana/pgate.json)).
 
 ## Organisation
 
 | Crate | Rôle |
 |---|---|
-| `crates/pgate-common` | Types partagés (identité, erreurs) |
+| `crates/pgate-common` | Types partagés (identité, noms, erreurs, documents de l'API, lignes d'un enregistrement) |
 | `crates/pgate-ca` | CA interne et format des certificats |
 | `crates/pgate-proxy` | `pgated` : port PostgreSQL + API de contrôle (r2e) |
-| `crates/pgate-cli` | `pgate` : login, `db ls / connect / proxy` |
+| `crates/pgate-cli` | `pgate` : login, `db`, `run`, `mcp`, `request`, `admin` |
+
+À côté des crates : `console/` (la console web, SolidJS, construite avec Bun
+et embarquée dans `pgated`), `integrations/claude-code/` (le plugin Claude
+Code), `examples/claude-code/` (un projet de démonstration), `deploy/` et
+`tests/e2e/`.
 
 Les choix d'architecture sont dans [`docs/adr/`](docs/adr/0001-socle-r2e.md).
 
@@ -26,19 +66,26 @@ Les choix d'architecture sont dans [`docs/adr/`](docs/adr/0001-socle-r2e.md).
 | réagir à une panne ou à un incident de sécurité | [`docs/runbook.md`](docs/runbook.md) |
 | savoir quels clients PostgreSQL sont vérifiés | [`docs/compatibility.md`](docs/compatibility.md) |
 | essayer pgate sur son poste | [`docs/quickstart.md`](docs/quickstart.md) |
+| lancer une application ou un ORM sans mot de passe (`pgate run`, `.pgate.toml`) | [`docs/cli-run.md`](docs/cli-run.md), [`docs/project-file.md`](docs/project-file.md) |
+| brancher un agent en lecture seule (`pgate mcp`) | [`docs/mcp.md`](docs/mcp.md) |
 | écrire la politique *groupes → (base, rôle)* | [`docs/policy.md`](docs/policy.md) |
+| ouvrir un rôle sur demande, exiger un login plus fort | [`docs/access-requests.md`](docs/access-requests.md), [`docs/step-up.md`](docs/step-up.md) |
+| enregistrer et rejouer des sessions | [`docs/session-recording.md`](docs/session-recording.md) |
+| voir sessions, verrous, audit et demandes dans un navigateur | [`docs/console.md`](docs/console.md) |
 | régler `pgated` (toutes les clés, toutes les variables) | [`docs/configuration.md`](docs/configuration.md) |
-| ne plus stocker de mot de passe de base (certificat par session) | [`docs/upstream-cert-auth.md`](docs/upstream-cert-auth.md) |
+| ne plus stocker de mot de passe de base (certificat par session, jeton IAM RDS) | [`docs/upstream-cert-auth.md`](docs/upstream-cert-auth.md), [`docs/upstream-rds-iam.md`](docs/upstream-rds-iam.md) |
 | comprendre l'architecture et le modèle de sécurité | [`docs/architecture.md`](docs/architecture.md), [`docs/security.md`](docs/security.md) |
 
 ## Lancer en local
 
 Prérequis : Rust (la toolchain est épinglée par `rust-toolchain.toml`), Docker,
-OpenSSL.
+OpenSSL. [Bun](https://bun.sh) pour construire la console web : sans
+`console/dist`, `pgated` se compile quand même et `/console` sert une page
+qui dit qu'elle n'a pas été construite ([`docs/console.md`](docs/console.md)).
 
 ```sh
-./dev/gen-certs.sh        # une fois : certificats TLS de la base cible et de pgated
-docker compose up -d      # Keycloak, base cible (TLS), base d'état
+./dev/gen-certs.sh        # une fois : certificats TLS de la base cible et de pgated, CA de la base
+docker compose up -d      # Keycloak, base cible (TLS), base d'état, MinIO
 
 cd crates/pgate-proxy     # application.yaml est lu depuis le répertoire courant
 # une fois : CA des certificats utilisateurs
@@ -48,11 +95,12 @@ cargo run                 # pgated
 
 | Service | Adresse | Identifiants de dev |
 |---|---|---|
-| API de contrôle `pgated` | http://localhost:8080 (`/api/v1/certs`, `/api/v1/ca`, `/api/v1/proxy`, `/api/v1/databases`, `/api/v1/info`, `/health`, `/healthz`, `/readyz`, `/metrics`) | — |
+| API de contrôle `pgated` | http://localhost:8080 (routes dans [`docs/api.md`](docs/api.md) ; `/healthz`, `/readyz`, `/metrics` ; console sous `/console/`) | — |
 | Port PostgreSQL `pgated` (mTLS, voir [`docs/proxy.md`](docs/proxy.md)) | `localhost:6432` | certificat de `pgate login` |
 | Keycloak | http://localhost:8081 | `admin` / `admin` |
 | Base cible `demo` (TLS obligatoire) | `localhost:5441` | `demo_ro` / `demo_ro`, `demo_rw` / `demo_rw` |
 | Base d'état | `localhost:5442` | `pgate` / `pgate` |
+| MinIO (archive des enregistrements) | http://localhost:9002 | voir `docker-compose.yml` |
 
 La CLI (voir [`docs/cli.md`](docs/cli.md)) :
 
@@ -108,14 +156,20 @@ tag `v<version>`.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+(cd console && bun install && bun test && bun run build)   # la console web
+tests/e2e/run.sh          # pgated, Keycloak et PostgreSQL réels
 ```
 
-`cargo test` n'a pas besoin de la stack Docker ; seuls
-`cargo test -p pgate-proxy -- --ignored` (tests `keycloak`, `directory_sync`,
-`postgres`, `store`) s'appuie dessus, et demande aussi `psql`. La CI
-(`.github/workflows/ci.yml`, sous Linux et macOS) rejoue ces trois commandes
-et construit les deux binaires en release, la CLI sous Windows et l'image
-de `pgated` (poussée sur `ghcr.io` depuis `master` et depuis un tag). Un tag
-`v*` publie en plus les binaires de la CLI et les scripts d'installation
-(`.github/workflows/release.yml`). Ce qui est connu et remis à plus
-tard est dans [`TECH_DEBT.md`](TECH_DEBT.md).
+`cargo test` n'a pas besoin de la stack Docker ; seul
+`cargo test -p pgate-proxy -- --ignored` s'appuie dessus (Keycloak, base
+cible, base d'état, MinIO), et demande aussi `psql`. La suite de bout en bout
+est décrite dans [`docs/compatibility.md`](docs/compatibility.md).
+
+La CI (`.github/workflows/ci.yml`) rejoue, sous Linux et macOS, les tests et
+la construction de la console puis les trois commandes `cargo`, et construit
+les deux binaires en release. Elle joue ensuite la suite de bout en bout sur
+la stack docker-compose, construit la CLI sous Windows et l'image de `pgated`
+(poussée sur `ghcr.io` depuis `master` et depuis un tag). Un tag `v*` publie
+en plus les binaires de la CLI, leur `SHA256SUMS` et les scripts
+d'installation (`.github/workflows/release.yml`). Ce qui est connu et remis à
+plus tard est dans [`TECH_DEBT.md`](TECH_DEBT.md).

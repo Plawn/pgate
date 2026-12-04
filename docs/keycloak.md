@@ -15,6 +15,7 @@ automatiquement par `docker compose up` (Keycloak 26.4).
 | Realm | `pgate` en dev ; en prod, le realm de l'entreprise | |
 | Client | `pgate-cli` | client **public** natif : c'est lui qui connecte l'utilisateur |
 | Client | `pgate-api` | **resource server** (bearer-only) : audience des tokens, porte les rôles |
+| Client | `pgate-console` | client **public** de la [console web](console.md), dans le navigateur ; ses jetons ne peuvent que lire |
 | Client | `pgate-sync` | client **confidentiel** de `pgated` : son compte de service lit les utilisateurs et leurs groupes ([`keycloak-sync.md`](keycloak-sync.md)) |
 | Rôle client | `pgate-api` / `pgate-admin` | commandes d'administration |
 | Groupes | `db-app-read`, `db-app-write`, … | entrées de la politique *groupe → (base, rôle PG)* |
@@ -183,8 +184,9 @@ Base : `https://<keycloak>/realms/<realm>`.
 
 | Qui | Endpoint | Usage |
 |---|---|---|
-| `pgated`, CLI | `/.well-known/openid-configuration` | découverte |
-| `pgated` | `/protocol/openid-connect/certs` | JWKS, validation des tokens |
+| CLI | `/.well-known/openid-configuration` | découverte |
+| `pgated` | `/protocol/openid-connect/certs` | JWKS, validation des tokens ; l'URL est déduite de l'issuer, ou donnée par `jwks_url` |
+| console web | `/protocol/openid-connect/auth`, `/token`, `/logout` | Authorization Code + PKCE depuis le navigateur ; l'issuer et le client viennent de `GET /api/v1/console` |
 | CLI | `/protocol/openid-connect/auth` | Authorization Code + PKCE |
 | CLI | `/protocol/openid-connect/auth/device` | device flow |
 | CLI | `/protocol/openid-connect/token` | échange du code, refresh |

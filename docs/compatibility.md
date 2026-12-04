@@ -13,6 +13,10 @@ vrais binaires `pgated` et `pgate`, Keycloak et PostgreSQL 17 de
 le navigateur). Chaque client passe deux fois : en direct sur le port de
 `pgated` avec le certificat de `pgate login` (mTLS, `verify-full`), puis à
 travers le tunnel `pgate db proxy` (sans TLS ni mot de passe côté client).
+La même suite joue les refus ci-dessous, puis ce qui n'est pas un client :
+le rejeu d'une session enregistrée, une base qui demande un login plus fort,
+la console web et ce que son jeton peut lire, `pgate db query` et
+`db schema`, `pgate run`, `pgate mcp`.
 
 | client | version testée | direct (mTLS) | tunnel | remarques |
 |---|---|---|---|---|
@@ -101,6 +105,12 @@ ou si une transaction échoue, pas sur un seuil de latence.
   (`pgate login`) avant de le lancer.
 - **Pas de mise en commun ni de répartition** : une session cliente, une
   connexion à la base.
+- **Aucun client de la suite ne négocie l'échange de clés hybride en
+  direct** avec les versions testées : ils passent en classique, ce que le
+  défaut `prefer-pq` accepte. Seul le CLI `pgate` (tunnel compris) négocie
+  `X25519MLKEM768`. Sous `tls_key_exchange: require-pq`, un client en direct
+  doit être lié à OpenSSL 3.5 ou plus récent
+  ([`post-quantum.md`](post-quantum.md)).
 - **Non testés** : le protocole de réplication (`replication=database`),
   GSSAPI, SCRAM avec `channel_binding=require` (le client ne s'authentifie
   pas par mot de passe auprès de `pgated`), la négociation TLS directe de
@@ -114,7 +124,18 @@ tests/e2e/run.sh            # ~10 min la première fois (images, pilotes)
 E2E_CLIENTS="psql pgx" E2E_SKIP="load" tests/e2e/run.sh
 ```
 
-Il faut docker (compose v2), cargo, curl, openssl et python3. Les clients non
+| Variable | Effet |
+|---|---|
+| `E2E_CLIENTS` | les clients à jouer ; par défaut tous ceux du tableau |
+| `E2E_SKIP` | les parties à sauter, parmi `security`, `cli-agent`, `cli-run`, `mcp`, `load` |
+| `E2E_SESSIONS` | le nombre de sessions tenues à la fois par le test de charge |
+| `E2E_CARGO_PROFILE` | le profil de compilation des binaires (`release` par défaut, `dev` pour aller vite) |
+| `E2E_KEEP=1` | laisse `pgated` et le tunnel tourner à la fin, pour regarder |
+| `E2E_WORK` | le répertoire de travail (`target/e2e`) |
+
+Il faut docker (compose v2), cargo, curl, openssl et python3, et la console
+construite (`bun install && bun run build` dans `console/`) pour que sa page
+soit celle qu'attend la suite. Les clients non
 Rust tournent dans des conteneurs et y téléchargent leur pilote ; ils
 joignent `pgated`, lancé sur l'hôte, par `host.docker.internal`. La suite crée
 sur la base cible une base `e2e` et un rôle `e2e_rw`, et sa propre base

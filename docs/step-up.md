@@ -25,7 +25,7 @@ pgate:
 
 | Clé | Sens |
 |---|---|
-| `require_acr` | Le niveau demandé : un nombre, un nom, ou la liste de ceux qui sont acceptés. Absent : aucun niveau demandé. |
+| `require_acr` | Le niveau demandé : un nombre, un nom, ou la liste de ceux qui sont acceptés. Absent : aucun niveau demandé ; une liste vide est refusée au démarrage. |
 | `max_auth_age_secs` | Âge maximal du login (`auth_time` du token) au moment de la connexion. Absent : pas de limite autre que la durée du certificat. |
 
 Comparaison des niveaux :

@@ -12,10 +12,11 @@ la réponse est `429` avec l'en-tête `Retry-After`.
 | Réglage | Compté par | Sur | Défaut |
 |---|---|---|---|
 | `pgate.api.cert_rate_limit` | identité (`sub`) | `POST /api/v1/certs` | 10 / 60 s |
-| `pgate.api.rate_limit` | identité (`sub`) | `/api/v1/admin/*` et `GET /api/v1/databases` | 300 / 60 s |
-| `pgate.api.auth_failure_rate_limit` | adresse du client | les jetons refusés (`401`) sur `/api/` | 30 / 60 s |
+| `pgate.api.rate_limit` | identité (`sub`) | `/api/v1/admin/*`, `GET /api/v1/databases` et `/api/v1/requests` | 300 / 60 s |
+| `pgate.api.auth_failure_rate_limit` | adresse du client | tous les `401` sur `/api/` : jetons refusés, secret du webhook de l'annuaire | 30 / 60 s |
 
-`max: 0` désactive un budget.
+`max: 0` désactive un budget ; `window_secs: 0` avec un `max` non nul est
+refusé au démarrage.
 
 ```yaml
 pgate:
@@ -39,7 +40,8 @@ joignable que par ce répartiteur : l'en-tête serait sinon falsifiable.
 
 ## Plusieurs instances
 
-Avec une base d'état, les fenêtres y sont comptées : la limite vaut pour
+Avec une base d'état, les fenêtres y sont comptées (table
+`pgate_rate_limits`) : la limite vaut pour
 l'ensemble des instances. Sans base d'état, ou tant qu'elle est injoignable,
 chaque instance compte en mémoire.
 
@@ -50,8 +52,8 @@ avec *n* instances, une adresse obtient au plus `max` + *n* refus par fenêtre.
 
 | Événement | Quand |
 |---|---|
-| `cert_rate_limited` | une identité dépasse son budget de certificats |
-| `api_rate_limited` | une identité dépasse son budget de requêtes |
+| `cert_rate_limited` | une identité dépasse son budget de certificats (`sub`, `retry_after_secs`) |
+| `api_rate_limited` | une identité dépasse son budget de requêtes (`sub`, `retry_after_secs`) |
 | `auth_rate_limited` | une adresse présente trop de jetons refusés |
 
 Les champs sont décrits dans [`audit.md`](audit.md#la-piste-daudit).

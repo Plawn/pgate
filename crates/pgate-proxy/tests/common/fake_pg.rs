@@ -6,13 +6,14 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use pgate_proxy::config::{DatabaseSettings, RoleSettings, UpstreamTls};
+use pgate_proxy::config::{DatabaseSettings, KeyExchange, RoleSettings, UpstreamTls};
+use pgate_proxy::pg::kx;
 use pgate_proxy::pg::upstream::Target;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio_rustls::TlsAcceptor;
 
 const SSL_REQUEST_CODE: u32 = 80_877_103;
@@ -66,20 +67,29 @@ impl FakePostgres {
         Self::start_with(script, false).await
     }
 
+    /// `tls`: speaks TLS, the way a target that does not know the hybrid
+    /// key exchange does.
     pub async fn start_with(script: Script, tls: bool) -> Self {
-        let (cert_pem, acceptor) = if tls {
+        Self::start_on(script, tls.then_some(KeyExchange::Classical)).await
+    }
+
+    /// Speaks TLS, with `key_exchange` as its key exchange.
+    pub async fn start_tls(script: Script, key_exchange: KeyExchange) -> Self {
+        Self::start_on(script, Some(key_exchange)).await
+    }
+
+    async fn start_on(script: Script, tls: Option<KeyExchange>) -> Self {
+        let (cert_pem, acceptor) = if let Some(key_exchange) = tls {
             let (cert, key) = super::server_cert();
-            let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-                rustls::crypto::ring::default_provider(),
-            ))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(
-                vec![CertificateDer::from_pem_slice(cert.as_bytes()).unwrap()],
-                PrivateKeyDer::from_pem_slice(key.as_bytes()).unwrap(),
-            )
-            .unwrap();
+            let config = rustls::ServerConfig::builder_with_provider(kx::provider(key_exchange))
+                .with_protocol_versions(kx::versions(key_exchange))
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![CertificateDer::from_pem_slice(cert.as_bytes()).unwrap()],
+                    PrivateKeyDer::from_pem_slice(key.as_bytes()).unwrap(),
+                )
+                .unwrap();
             (Some(cert), Some(TlsAcceptor::from(Arc::new(config))))
         } else {
             (None, None)
@@ -104,9 +114,9 @@ impl FakePostgres {
                             let Some(first) = read_first(&mut stream).await else {
                                 return;
                             };
-                            backend(stream, first, script, sender).await;
+                            super::fake_backend::backend(stream, first, script, sender).await;
                         }
-                        None => backend(stream, first, script, sender).await,
+                        None => super::fake_backend::backend(stream, first, script, sender).await,
                     }
                 });
             }
@@ -174,118 +184,4 @@ pub fn message(tag: u8, body: &[u8]) -> Vec<u8> {
     message.extend(((body.len() + 4) as u32).to_be_bytes());
     message.extend(body);
     message
-}
-
-fn error(code: &str, text: &str) -> Vec<u8> {
-    message(
-        b'E',
-        format!("SFATAL\0VFATAL\0C{code}\0M{text}\0\0").as_bytes(),
-    )
-}
-
-async fn backend<S>(mut stream: S, first: Vec<u8>, script: Script, events: UnboundedSender<Event>)
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-{
-    let code = u32::from_be_bytes([first[0], first[1], first[2], first[3]]);
-    if code == CANCEL_REQUEST_CODE {
-        let pid = u32::from_be_bytes([first[4], first[5], first[6], first[7]]);
-        let _ = events.send(Event::Cancel(pid, first[8..].to_vec()));
-        return;
-    }
-    let mut fields = first[4..]
-        .split(|&b| b == 0)
-        .map(|field| String::from_utf8(field.to_vec()).unwrap());
-    let mut params = Vec::new();
-    while let (Some(name), Some(value)) = (fields.next(), fields.next()) {
-        if name.is_empty() {
-            break;
-        }
-        params.push((name, value));
-    }
-    let _ = events.send(Event::Startup(params));
-
-    let ok = message(b'R', &0u32.to_be_bytes());
-    let mut key = BACKEND_PID.to_be_bytes().to_vec();
-    key.extend(BACKEND_SECRET);
-    let mut greeting = ok.clone();
-    greeting.extend(message(b'S', b"server_version\x0017.0\0"));
-    greeting.extend(message(b'K', &key));
-    greeting.extend(message(b'S', b"client_encoding\0UTF8\0"));
-    greeting.extend(message(b'Z', b"I"));
-
-    match script {
-        Script::RefusePassword => {
-            let refusal = error(
-                "28P01",
-                "password authentication failed for user \"demo_ro\" from host 10.9.8.7",
-            );
-            let _ = stream.write_all(&refusal).await;
-        }
-        Script::RefuseSession => {
-            let mut answer = ok;
-            answer.extend(error("53300", "too many connections for role \"demo_ro\""));
-            let _ = stream.write_all(&answer).await;
-        }
-        Script::AskCleartext => {
-            let _ = stream.write_all(&message(b'R', &3u32.to_be_bytes())).await;
-            let mut rest = Vec::new();
-            let _ = stream.read_to_end(&mut rest).await;
-            assert!(rest.is_empty(), "the proxy sent something: {rest:?}");
-        }
-        Script::TakeToken | Script::RefuseToken => {
-            let _ = stream.write_all(&message(b'R', &3u32.to_be_bytes())).await;
-            assert_eq!(stream.read_u8().await.unwrap(), b'p');
-            let len = stream.read_u32().await.unwrap() as usize;
-            let mut password = vec![0u8; len - 4];
-            stream.read_exact(&mut password).await.unwrap();
-            assert_eq!(password.pop(), Some(0), "the password is not terminated");
-            let _ = events.send(Event::Password(String::from_utf8(password).unwrap()));
-            if matches!(script, Script::RefuseToken) {
-                let refusal = error("28000", "PAM authentication failed for user \"demo_ro\"");
-                let _ = stream.write_all(&refusal).await;
-            } else {
-                stream.write_all(&greeting).await.unwrap();
-                echo(&mut stream).await;
-                let _ = events.send(Event::Closed);
-            }
-        }
-        Script::CloseIdle => {
-            stream.write_all(&greeting).await.unwrap();
-            stream.shutdown().await.unwrap();
-            // Kept open: only the proxy closing ends this.
-            let mut rest = Vec::new();
-            let _ = stream.read_to_end(&mut rest).await;
-        }
-        Script::HangUp => {
-            stream.write_all(&greeting).await.unwrap();
-            let _ = stream.read_u8().await;
-        }
-        Script::Answer => {
-            stream.write_all(&greeting).await.unwrap();
-            super::answering::answer(&mut stream).await;
-            let _ = events.send(Event::Closed);
-        }
-        Script::Echo => {
-            stream.write_all(&greeting).await.unwrap();
-            echo(&mut stream).await;
-            let _ = events.send(Event::Closed);
-        }
-    }
-    let _ = stream.shutdown().await;
-}
-
-/// Sends back every byte until the peer closes.
-async fn echo<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) {
-    let mut buffer = vec![0u8; 16 * 1024];
-    loop {
-        match stream.read(&mut buffer).await {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                if stream.write_all(&buffer[..n]).await.is_err() {
-                    break;
-                }
-            }
-        }
-    }
 }

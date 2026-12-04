@@ -60,9 +60,10 @@ services:
         traefik.enable: "true"
         traefik.swarm.network: traefik-public
 
-        # Control API: HTTPS ends at Traefik. Only /api is published;
-        # /metrics and /health stay inside the network.
-        traefik.http.routers.pgate.rule: Host(`pgate.example.com`) && PathPrefix(`/api/`)
+        # Control API: HTTPS ends at Traefik. Only /api and the web console
+        # (docs/console.md) are published; /metrics and /health stay inside
+        # the network.
+        traefik.http.routers.pgate.rule: Host(`pgate.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/console`))
         traefik.http.routers.pgate.entrypoints: websecure
         traefik.http.routers.pgate.tls: "true"
         traefik.http.services.pgate.loadbalancer.server.port: "8080"

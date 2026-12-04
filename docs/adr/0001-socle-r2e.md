@@ -80,10 +80,13 @@ se lance depuis `crates/pgate-proxy/` en développement.
 ## Points ouverts
 
 - **Modèle d'identité côté base** : par défaut, *rôle partagé par groupe*
-  (`demo_ro`, `demo_rw`), le proxy détenant le mot de passe du rôle. Un rôle PG
-  par utilisateur, ou l'authentification par certificat vers la base,
-  restent à trancher ; l'audit doit de toute façon porter l'identité
-  Keycloak, pas le rôle.
+  (`demo_ro`, `demo_rw`). Tranché depuis : le rôle reste partagé, et le
+  proxy peut s'authentifier sans mot de passe, par certificat
+  ([`upstream-cert-auth.md`](../upstream-cert-auth.md)) ou jeton IAM RDS
+  ([`upstream-rds-iam.md`](../upstream-rds-iam.md)). Un rôle PG par
+  utilisateur a été évalué et écarté
+  ([pourquoi](../upstream-cert-auth.md#option-évaluée--un-rôle-postgresql-par-utilisateur)) ; l'identité Keycloak est dans la
+  piste d'audit, pas dans la base.
 - **`server.workers: per-core`** : le mode shardé de r2e (SO_REUSEPORT) ne
   concerne que le serveur HTTP. Le port PG a un seul accepteur ; à ne pas
   activer sans avoir vérifié que les hooks `on_serve` ne s'exécutent qu'une
@@ -92,4 +95,5 @@ se lance depuis `crates/pgate-proxy/` en développement.
   socket, mais le pool de sessions est fermé en fin de cycle. À revoir si
   `r2e dev` devient le mode de travail courant.
 - **Dépôt distant et CI** : le dépôt est sur GitHub ; le workflow
-  `.github/workflows/ci.yml` tourne sous Linux et macOS.
+  `.github/workflows/ci.yml` vérifie sous Linux et macOS, joue la suite de
+  bout en bout, construit la CLI sous Windows et l'image.

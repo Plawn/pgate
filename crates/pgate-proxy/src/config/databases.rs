@@ -7,7 +7,7 @@ use std::num::NonZeroU64;
 use pgate_common::{Acr, RoleName};
 use serde::Deserialize;
 
-use super::{UpstreamAuthMethod, unset};
+use super::{KeyExchange, UpstreamAuthMethod, unset};
 
 /// One target database.
 #[derive(Deserialize, Clone, Debug)]
@@ -23,6 +23,10 @@ pub struct DatabaseSettings {
     /// CA bundle (PEM) the target's certificate must chain to.
     #[serde(default, deserialize_with = "unset::when_empty")]
     pub tls_ca: Option<String>,
+    /// The key exchange with the target: `prefer-pq`, `require-pq` or
+    /// `classical`. `require-pq` needs `tls: verify-full`.
+    #[serde(default)]
+    pub tls_key_exchange: KeyExchange,
     /// How `pgated` logs in to the target.
     #[serde(default)]
     pub auth: UpstreamAuthMethod,
@@ -105,6 +109,7 @@ impl DatabaseSettings {
             dbname: None,
             tls: UpstreamTls::Disable,
             tls_ca: None,
+            tls_key_exchange: KeyExchange::default(),
             auth: UpstreamAuthMethod::Scram,
             aws_region: None,
             roles: BTreeMap::new(),

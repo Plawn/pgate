@@ -51,7 +51,9 @@ pgate run app -- npx prisma migrate dev   # one database, by alias or name
 ```
 
 It opens a local tunnel per database, gives the command `DATABASE_URL` (and
-`<ALIAS>_DATABASE_URL` for the others, plus `PGHOST`, `PGPORT`…), and closes
+`<ALIAS>_DATABASE_URL` for the others, plus `PGHOST`, `PGPORT`…; a single
+non-default database of `.pgate.toml` keeps its own variable unless
+`--env-name DATABASE_URL` is given), and closes
 the tunnels when the command ends. The URL holds no password and points to a
 port of 127.0.0.1 that exists only while the command runs.
 
@@ -98,5 +100,7 @@ the session: the browser opens, and you resume once it is done.
 
 Every session is the user's, in the audit trail of pgate, under the name
 `pgate-mcp/claude-code` for the MCP tools, `pgate-cli/run` for `pgate run`,
-`pgate-cli/query` for `pgate db query`. Databases may record every statement. Behave as the user would
+`pgate-cli/query` and `pgate-cli/schema` for `pgate db query` and
+`pgate db schema`, `pgate-cli/proxy` for `pgate db proxy`. Databases may
+record every statement. Behave as the user would
 with their own access.

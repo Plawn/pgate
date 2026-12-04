@@ -23,7 +23,7 @@ RUN bun run build
 
 FROM rust:${RUST_VERSION}-bookworm AS chef
 ARG CHEF_VERSION
-# cmake: aws-lc, the crypto provider of the HTTP client.
+# cmake: aws-lc, the crypto provider of TLS (docs/post-quantum.md).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends cmake \
     && rm -rf /var/lib/apt/lists/* \

@@ -12,6 +12,8 @@ comment s'en sortir est dans [`runbook.md`](runbook.md).
 | Keycloak | login des utilisateurs, groupes ([`keycloak.md`](keycloak.md)) | plus de nouveau certificat ; les certificats valides et les sessions continuent |
 | Base d'état (PostgreSQL) | verrous, sessions, annonces entre instances ([`revocation.md`](revocation.md)) | échec fermé après 15 s : plus de connexion ni de certificat |
 | Bases cibles | ce que les utilisateurs atteignent | `08006` sur la base concernée, les autres ne sont pas touchées |
+| Bucket S3 sous Object Lock, si une base a `record_sessions` ([`session-recording.md`](session-recording.md)) | archive des sessions enregistrées | les sessions continuent, ce qui s'exécute n'est plus enregistré ([runbook](runbook.md#larchive-des-enregistrements-est-en-panne)) |
+| Webhook des demandes d'accès, facultatif ([`access-requests.md`](access-requests.md)) | prévenir les approbateurs | les demandes sont créées quand même, personne n'est prévenu |
 
 La base d'état doit être **la même pour toutes les instances** et aussi
 disponible que le service : sans elle personne n'entre. `pgated` y crée ses
@@ -37,7 +39,8 @@ ni gestionnaire de paquets. Le processus tourne sous l'utilisateur `nonroot`
 | `6432` | port PostgreSQL (mTLS, terminé par `pgated`) |
 
 Le contrôle de santé de l'image est `pgated health` : il interroge
-`/health` sur la boucle locale (`R2E_SERVER_PORT` si le port a été changé).
+`/health` sur la boucle locale (`--port`, ou `R2E_SERVER_PORT`, si le port
+a été changé). Sans sous-commande, ou avec `serve`, `pgated` sert.
 
 La CLI `pgate` n'est pas dans l'image : voir [`user-guide.md`](user-guide.md).
 
@@ -64,6 +67,17 @@ variables n'ont pas de défaut dans l'image et doivent être fournies :
 `PGATE_AUTH_ISSUER` (`https://<keycloak>/realms/<realm>`) et
 `PGATE_STORE_URL` (ou `pgate.store.url: ${file:…}` dans le fichier du site).
 
+Ce qui ne s'active que si on le règle, chacun avec sa page :
+
+| Fonction | Variables de l'image | Page |
+|---|---|---|
+| Suivi de Keycloak | `PGATE_KEYCLOAK_SYNC_SECRET`, `PGATE_SYNC_WEBHOOK_SECRET` | [`keycloak-sync.md`](keycloak-sync.md), [`sync-webhook.md`](sync-webhook.md) |
+| Bases sans mot de passe (`auth: cert`) | `PGATE_DATABASE_CA_CERT`, `PGATE_DATABASE_CA_KEY` | [`upstream-cert-auth.md`](upstream-cert-auth.md) |
+| Bases RDS (`auth: rds-iam`) | l'identité AWS de l'instance | [`upstream-rds-iam.md`](upstream-rds-iam.md) |
+| Enregistrement des sessions | `PGATE_RECORDING_BUCKET`, `_PREFIX`, `_REGION`, `_ENDPOINT` | [`session-recording.md`](session-recording.md) |
+| Demandes d'accès | `PGATE_ACCESS_WEBHOOK_URL`, et la politique | [`access-requests.md`](access-requests.md) |
+| Console web (active par défaut) | `PGATE_CONSOLE_ENABLED` | [`console.md`](console.md) |
+
 ## Secrets
 
 Ce que protège chaque secret et ce que vaut sa fuite :
@@ -74,7 +88,7 @@ fichiers (`/run/secrets/…`), montés en lecture pour l'uid 65532 seulement, qu
 la configuration lit par chemin ou par `${file:…}`. Les mots de passe des
 rôles partagés ne sortent jamais de `pgated` : les utilisateurs ne les voient
 pas, et la base cible ne devrait accepter ces rôles que depuis les instances
-([`proxy.md`](policy.md#côté-base-cible)).
+([`policy.md`](policy.md#côté-base-cible)).
 
 Créer la CA des certificats utilisateurs, une fois, sur un poste de confiance :
 
@@ -91,8 +105,10 @@ shred -u user-ca.key          # la seule copie est maintenant le secret
 Deux flux, deux traitements :
 
 - **API** (`8080`) : HTTP. Le répartiteur termine HTTPS avec un certificat que
-  les postes reconnaissent. Ne publier que `/api/` : `/metrics` et `/health`
-  n'ont pas d'authentification.
+  les postes reconnaissent. Ne publier que `/api/` et, pour la
+  [console web](console.md), `/console` : `/metrics` et `/health` n'ont pas
+  d'authentification. Sans `/console` publié, la console est injoignable ;
+  autant l'éteindre alors (`PGATE_CONSOLE_ENABLED=false`).
 - **Port PostgreSQL** (`6432`) : **TCP brut, sans terminaison TLS**. C'est
   `pgated` qui termine TLS, parce que c'est lui qui vérifie le certificat du
   client ; un répartiteur qui déchiffrerait ferait disparaître l'identité. Un
@@ -238,8 +254,11 @@ Le détail est dans [`audit.md`](audit.md).
 - `/metrics` (Prometheus) : sessions, connexions refusées par raison,
   latences, certificats, verrous ([liste](audit.md#métriques)), requêtes de
   l'API et suivi de Keycloak
-  ([alerte conseillée](keycloak-sync.md#métriques-et-alerte)). À collecter
-  instance par instance, depuis le réseau interne.
+  ([alerte conseillée](keycloak-sync.md#métriques-et-alerte)),
+  enregistrements perdus (`pgate_recording_dropped_total`). À collecter
+  instance par instance, depuis le réseau interne. Un tableau de bord Grafana
+  est fourni :
+  [`deploy/grafana/pgate.json`](https://github.com/Plawn/pgate/blob/master/deploy/grafana/pgate.json).
 - Logs sur la sortie standard, en JSON. La cible `pgate::audit` porte les
   événements de sécurité : `cert_issued`, `pg_session_start`,
   `pg_session_end`, `pg_access_denied`, `identity_locked`,
@@ -248,4 +267,5 @@ Le détail est dans [`audit.md`](audit.md).
   lisent avec `pgate admin audit`.
 - À surveiller dans les logs : `state store unreachable` (plus personne
   n'entre), `cannot follow Keycloak` (la révocation automatique est
-  suspendue), `pg_upstream_failed` (une base cible ne répond pas).
+  suspendue), `pg_upstream_failed` (une base cible ne répond pas),
+  `recording_lost` (une base enregistrée ne l'est plus).

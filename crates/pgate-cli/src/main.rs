@@ -13,6 +13,7 @@ mod output;
 mod project;
 mod query;
 mod resolve;
+mod run;
 mod session;
 mod store;
 mod tunnel;
@@ -132,6 +133,23 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
         Command::Admin(AdminCommand::Requests { all }) => requests::to_answer(profile, all, format),
         Command::Admin(AdminCommand::Approve { id }) => requests::approve(profile, id),
         Command::Admin(AdminCommand::Deny { id, reason }) => requests::deny(profile, id, reason),
+        Command::Run {
+            databases,
+            role,
+            env,
+            env_name,
+            command,
+        } => {
+            let options = run::Options {
+                profile,
+                databases,
+                role,
+                renames: env,
+                env_name,
+                command,
+            };
+            run::run(&context, options)
+        }
         Command::Db(DbCommand::Ls) => commands::db_ls(profile, format),
         Command::Db(DbCommand::Connect {
             database,

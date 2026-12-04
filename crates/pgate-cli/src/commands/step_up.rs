@@ -88,7 +88,8 @@ fn authenticate_for(
     Ok(profile)
 }
 
-fn check(
+/// What `authentication` lacks of what `database` asks, said for the person.
+pub(crate) fn check(
     database: &DatabaseName,
     asked: &StepUp,
     authentication: &Authentication,

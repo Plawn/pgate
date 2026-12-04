@@ -5,6 +5,8 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::time::SystemTime;
 
+use pgate_common::{DatabaseName, RoleName};
+
 use crate::commands::{human_duration, not_logged_in, selected_profile, unix_secs};
 use crate::error::{CliError, Result, fail};
 use crate::http::Http;
@@ -18,7 +20,7 @@ pub const CERTIFICATE_EXPIRED: &str = "your certificate has expired: run `pgate 
 struct Access {
     dir: ProfileDir,
     endpoint: PgEndpoint,
-    database: String,
+    database: DatabaseName,
     /// What goes in the `user` of the startup message: the role asked for,
     /// else the user name, for which the server picks the role.
     user: String,
@@ -26,7 +28,11 @@ struct Access {
     remaining: u64,
 }
 
-fn access(profile: Option<String>, database: String, role: Option<String>) -> Result<Access> {
+fn access(
+    profile: Option<String>,
+    database: DatabaseName,
+    role: Option<RoleName>,
+) -> Result<Access> {
     let home = Home::locate()?;
     let (dir, profile) = selected_profile(&home, profile)?;
     let mut profile = profile.ok_or_else(not_logged_in)?;
@@ -43,18 +49,16 @@ fn access(profile: Option<String>, database: String, role: Option<String>) -> Re
             )));
         }
     }
-    for (what, value) in [("database", Some(&database)), ("role", role.as_ref())] {
-        if value.is_some_and(|value| value.is_empty() || value.contains('\0')) {
-            return Err(fail(format!("invalid {what} name")));
-        }
-    }
     // A profile written before the server said where its port is.
     if profile.pg.is_none() {
         session::refresh_pg_endpoint(&Http::new(), &dir, &mut profile)?;
     }
     let endpoint = profile.pg.clone().ok_or_else(not_logged_in)?;
     Ok(Access {
-        user: role.unwrap_or_else(|| profile.identity.username.to_string()),
+        user: role.map_or_else(
+            || profile.identity.username.to_string(),
+            RoleName::into_string,
+        ),
         dir,
         endpoint,
         database,
@@ -69,7 +73,7 @@ impl Access {
         vec![
             ("PGHOST", self.endpoint.host.clone()),
             ("PGPORT", self.endpoint.port.to_string()),
-            ("PGDATABASE", self.database.clone()),
+            ("PGDATABASE", self.database.to_string()),
             ("PGUSER", self.user.clone()),
             ("PGSSLMODE", "verify-full".into()),
             ("PGSSLCERT", path(&self.dir.cert_path())),
@@ -89,8 +93,8 @@ impl Access {
 /// `pgate db connect`: psql, with the certificate of the login.
 pub fn connect(
     profile: Option<String>,
-    database: String,
-    role: Option<String>,
+    database: DatabaseName,
+    role: Option<RoleName>,
     psql_args: Vec<String>,
 ) -> Result<()> {
     let access = access(profile, database, role)?;
@@ -144,7 +148,7 @@ fn launch_error(error: &std::io::Error) -> CliError {
 
 /// `pgate db env`: the same connection as shell `export` lines, for
 /// `eval "$(pgate db env <database>)"`.
-pub fn env(profile: Option<String>, database: String, role: Option<String>) -> Result<()> {
+pub fn env(profile: Option<String>, database: DatabaseName, role: Option<RoleName>) -> Result<()> {
     let access = access(profile, database, role)?;
     let mut lines = String::new();
     for (name, value) in access.environment() {
@@ -166,8 +170,8 @@ fn shell_quote(value: &str) -> String {
 
 pub struct ProxyOptions {
     pub profile: Option<String>,
-    pub database: String,
-    pub role: Option<String>,
+    pub database: DatabaseName,
+    pub role: Option<RoleName>,
     pub bind: IpAddr,
     pub port: u16,
     pub allow_remote: bool,
@@ -186,7 +190,7 @@ pub fn proxy(options: ProxyOptions) -> Result<()> {
     let access = access(options.profile, options.database, options.role)?;
     let endpoint = access.endpoint.clone();
     let (database, user, remaining) = (
-        access.database.clone(),
+        access.database.to_string(),
         access.user.clone(),
         access.remaining,
     );
@@ -195,7 +199,7 @@ pub fn proxy(options: ProxyOptions) -> Result<()> {
         dir: access.dir,
         host: endpoint.host.clone(),
         port: endpoint.port,
-        database: access.database,
+        database: access.database.into_string(),
         user: access.user,
     };
     tunnel::run(

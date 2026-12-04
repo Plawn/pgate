@@ -58,6 +58,10 @@ pgate login --server https://pgate.staging.example.com --profile staging
 pgate status --profile staging
 ```
 
+Dans un dépôt contenant un `.pgate.toml`, le fichier choisit le profil
+connecté à son serveur, entre `PGATE_PROFILE` et le profil courant
+([`project-file.md`](project-file.md)).
+
 ## Ce qui est stocké
 
 `~/.pgate` (ou `$PGATE_HOME`), répertoires en `0700` :
@@ -112,10 +116,14 @@ passe sans nouveau `pgate login`. Voir
 
 ## Ouvrir une base
 
-Trois façons de donner le certificat du login à un client PostgreSQL. Dans les
-trois, `--role <rôle>` choisit le rôle PostgreSQL ; sans lui, `pgated` prend
-votre seul rôle sur la base, et refuse en listant les rôles possibles s'il y
-en a plusieurs.
+Trois façons de donner le certificat du login à un client PostgreSQL.
+
+Dans les trois, la base est facultative dans un projet doté d'un
+`.pgate.toml` ([`project-file.md`](project-file.md)) ou quand `PGATE_DATABASE`
+est définie ; un alias du fichier projet est accepté à sa place.
+`--role <rôle>` (sinon `PGATE_ROLE`, sinon le rôle du fichier projet) choisit
+le rôle PostgreSQL ; sans rôle défini, `pgated` prend votre seul rôle sur la
+base, et refuse en listant les rôles possibles s'il y en a plusieurs.
 
 ### `pgate db connect` — psql
 

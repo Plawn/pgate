@@ -9,6 +9,9 @@ pub struct LoginOptions {
     pub no_browser: bool,
     pub force: bool,
     pub timeout: Duration,
+    /// The project of the current directory: where to log in when neither
+    /// `--server` nor a profile says it.
+    pub project: Option<crate::project::Project>,
 }
 
 pub fn login(options: LoginOptions) -> Result<()> {
@@ -98,14 +101,16 @@ pub(super) fn login_target(home: &Home, options: &LoginOptions) -> Result<(Profi
         }
         other => other.clone(),
     };
-    match &options.server {
-        Some(server) => {
+    match (&options.server, &options.project) {
+        (Some(server), _) => {
             let (url, server) = normalize_server(server)?;
             let name = named.unwrap_or_else(|| profile_name_for(&url));
             Ok((home.profile(&name), server))
         }
+        // Neither --server nor --profile: the server of the project.
+        (None, Some(project)) if named.is_none() => project::login_target(home, project),
         // No --server: log in again where this profile already points.
-        None => {
+        (None, _) => {
             let name = named.or_else(|| home.current()).ok_or_else(|| {
                 fail("which server? run `pgate login --server https://pgate.example.com`")
             })?;
@@ -121,7 +126,7 @@ pub(super) fn login_target(home: &Home, options: &LoginOptions) -> Result<(Profi
 }
 
 /// Validates the server URL and strips what does not belong to a base URL.
-pub(super) fn normalize_server(server: &str) -> Result<(url::Url, String)> {
+pub(crate) fn normalize_server(server: &str) -> Result<(url::Url, String)> {
     let url =
         url::Url::parse(server).map_err(|e| fail(format!("invalid server URL `{server}`: {e}")))?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {

@@ -16,8 +16,9 @@ use crate::admin;
     about = "PostgreSQL access through your SSO identity"
 )]
 pub struct Cli {
-    /// Profile to use (one per server). Defaults to the last login.
-    #[arg(long, global = true, env = "PGATE_PROFILE")]
+    /// Profile to use (one per server). Defaults to `PGATE_PROFILE`, then to
+    /// the server of the project file, then to the last login.
+    #[arg(long, global = true)]
     pub profile: Option<String>,
     #[command(subcommand)]
     pub command: Command,
@@ -175,8 +176,11 @@ pub enum DbCommand {
     Ls,
     /// Open psql on a database.
     Connect {
-        database: String,
-        /// PostgreSQL role to use. Needed only when several are open to you.
+        /// Database, or its alias in the project file. Defaults to
+        /// `PGATE_DATABASE`, then to the default of the project file.
+        database: Option<String>,
+        /// PostgreSQL role to use. Defaults to `PGATE_ROLE`, then to the role
+        /// of the project file; else the server picks it.
         #[arg(long)]
         role: Option<String>,
         /// Passed to psql as they are, after `--`.
@@ -185,15 +189,21 @@ pub enum DbCommand {
     },
     /// Print the PG* environment of a connection, for `eval "$(pgate db env <database>)"`.
     Env {
-        database: String,
-        /// PostgreSQL role to use. Needed only when several are open to you.
+        /// Database, or its alias in the project file. Defaults to
+        /// `PGATE_DATABASE`, then to the default of the project file.
+        database: Option<String>,
+        /// PostgreSQL role to use. Defaults to `PGATE_ROLE`, then to the role
+        /// of the project file; else the server picks it.
         #[arg(long)]
         role: Option<String>,
     },
     /// Open a local tunnel for other clients (DBeaver, DataGrip, apps).
     Proxy {
-        database: String,
-        /// PostgreSQL role to use. Needed only when several are open to you.
+        /// Database, or its alias in the project file. Defaults to
+        /// `PGATE_DATABASE`, then to the default of the project file.
+        database: Option<String>,
+        /// PostgreSQL role to use. Defaults to `PGATE_ROLE`, then to the role
+        /// of the project file; else the server picks it.
         #[arg(long)]
         role: Option<String>,
         /// Local port; 0 picks a free one.

@@ -8,6 +8,8 @@ mod db;
 mod error;
 mod http;
 mod oidc;
+mod project;
+mod resolve;
 mod session;
 mod store;
 mod tunnel;
@@ -21,8 +23,24 @@ use self::admin::requests;
 use self::cli::{AdminCommand, Cli, Command, DbCommand, RequestCommand, SessionsCommand};
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
-    let result = match cli.command {
+    match run(Cli::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("pgate: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: Cli) -> error::Result<()> {
+    let context = resolve::Context::load(cli.profile)?;
+    // `login` and `status` say themselves what they make of a project whose
+    // server has no login; every other command needs the profile.
+    let profile = match cli.command {
+        Command::Login { .. } | Command::Status => None,
+        _ => context.profile_name()?,
+    };
+    match cli.command {
         Command::Login {
             server,
             device,
@@ -33,19 +51,20 @@ fn main() -> ExitCode {
         } => {
             let options = commands::LoginOptions {
                 server,
-                profile: cli.profile,
+                profile: context.asked_profile(),
                 device,
                 no_browser,
                 force,
                 timeout: Duration::from_secs(timeout),
+                project: context.found().cloned(),
             };
             match step_up {
-                Some(database) => commands::step_up(options, database),
+                Some(database) => commands::step_up(options, context.database(database)),
                 None => commands::login(options),
             }
         }
-        Command::Status => commands::status(cli.profile),
-        Command::Logout => commands::logout(cli.profile),
+        Command::Status => commands::status(&context),
+        Command::Logout => commands::logout(profile),
         Command::Admin(AdminCommand::Lock {
             user,
             reason,
@@ -53,15 +72,15 @@ fn main() -> ExitCode {
             sub,
         }) => admin::lock_target(&user, sub).and_then(|target| {
             admin::lock(admin::LockOptions {
-                profile: cli.profile,
+                profile,
                 target,
                 reason,
                 ttl_secs: ttl,
             })
         }),
-        Command::Admin(AdminCommand::Unlock { user }) => admin::unlock(cli.profile, user),
-        Command::Admin(AdminCommand::Locks) => admin::locks(cli.profile),
-        Command::Admin(AdminCommand::Sessions { action: None }) => admin::sessions(cli.profile),
+        Command::Admin(AdminCommand::Unlock { user }) => admin::unlock(profile, user),
+        Command::Admin(AdminCommand::Locks) => admin::locks(profile),
+        Command::Admin(AdminCommand::Sessions { action: None }) => admin::sessions(profile),
         Command::Admin(AdminCommand::Audit {
             user,
             sub,
@@ -72,7 +91,7 @@ fn main() -> ExitCode {
             limit,
             json,
         }) => admin::audit(admin::AuditOptions {
-            profile: cli.profile,
+            profile,
             query: pgate_common::api::AuditQuery {
                 user,
                 sub,
@@ -86,61 +105,61 @@ fn main() -> ExitCode {
             json,
         }),
         Command::Admin(AdminCommand::Replay { session, json }) => {
-            admin::replay(cli.profile, &session, json)
+            admin::replay(profile, &session, json)
         }
         Command::Admin(AdminCommand::Sessions {
             action: Some(SessionsCommand::Kill { id }),
-        }) => admin::kill(cli.profile, id),
+        }) => admin::kill(profile, id),
         Command::Request(RequestCommand::Create {
             database,
             role,
             reason,
             ttl,
         }) => requests::create(requests::CreateOptions {
-            profile: cli.profile,
-            database,
+            profile,
+            database: context.database(database),
             role,
             reason,
             ttl_secs: ttl,
         }),
-        Command::Request(RequestCommand::Ls) => requests::mine(cli.profile),
-        Command::Admin(AdminCommand::Requests { all }) => requests::to_answer(cli.profile, all),
-        Command::Admin(AdminCommand::Approve { id }) => requests::approve(cli.profile, id),
-        Command::Admin(AdminCommand::Deny { id, reason }) => {
-            requests::deny(cli.profile, id, reason)
-        }
-        Command::Db(DbCommand::Ls) => commands::db_ls(cli.profile),
+        Command::Request(RequestCommand::Ls) => requests::mine(profile),
+        Command::Admin(AdminCommand::Requests { all }) => requests::to_answer(profile, all),
+        Command::Admin(AdminCommand::Approve { id }) => requests::approve(profile, id),
+        Command::Admin(AdminCommand::Deny { id, reason }) => requests::deny(profile, id, reason),
+        Command::Db(DbCommand::Ls) => commands::db_ls(profile),
         Command::Db(DbCommand::Connect {
             database,
             role,
             psql_args,
         }) => {
+            let target = context.target(database, role)?;
+            let (database, role) = (target.database.value, target.role.map(|role| role.value));
             // A database that asks for more than the login has: better now
             // than as a refusal psql shows.
-            commands::before_connect(cli.profile.clone(), &database)
-                .and_then(|()| db::connect(cli.profile, database, role, psql_args))
+            commands::before_connect(profile.clone(), &database)
+                .and_then(|()| db::connect(profile, database, role, psql_args))
         }
-        Command::Db(DbCommand::Env { database, role }) => db::env(cli.profile, database, role),
+        Command::Db(DbCommand::Env { database, role }) => {
+            let target = context.target(database, role)?;
+            let role = target.role.map(|role| role.value);
+            db::env(profile, target.database.value, role)
+        }
         Command::Db(DbCommand::Proxy {
             database,
             role,
             port,
             bind,
             allow_remote,
-        }) => db::proxy(db::ProxyOptions {
-            profile: cli.profile,
-            database,
-            role,
-            bind,
-            port,
-            allow_remote,
-        }),
-    };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("pgate: {error}");
-            ExitCode::FAILURE
+        }) => {
+            let target = context.target(database, role)?;
+            db::proxy(db::ProxyOptions {
+                profile,
+                database: target.database.value,
+                role: target.role.map(|role| role.value),
+                bind,
+                port,
+                allow_remote,
+            })
         }
     }
 }
@@ -166,7 +185,7 @@ mod tests {
                 allow_remote,
                 ..
             }) => {
-                assert_eq!(database, "analytics");
+                assert_eq!(database.as_deref(), Some("analytics"));
                 assert_eq!(port, 5433);
                 assert!(bind.is_loopback());
                 assert!(!allow_remote);
@@ -186,7 +205,7 @@ mod tests {
                 role,
                 psql_args,
             }) => {
-                assert_eq!(database, "demo");
+                assert_eq!(database.as_deref(), Some("demo"));
                 assert_eq!(role.as_deref(), Some("demo_ro"));
                 assert_eq!(psql_args, ["-c", "select 1"]);
             }

@@ -2,6 +2,7 @@
 //! and a `~/.pgate` of their own.
 #![allow(dead_code)]
 
+pub mod project;
 mod requests;
 mod serve;
 pub mod tunnel;
@@ -168,6 +169,8 @@ impl Home {
             .env("PGATE_TOKEN_STORE", "file")
             .env_remove("PGATE_PROFILE")
             .env_remove("PGATE_SERVER")
+            .env_remove("PGATE_DATABASE")
+            .env_remove("PGATE_ROLE")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

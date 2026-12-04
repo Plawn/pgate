@@ -137,13 +137,10 @@ pub fn step_up(options: LoginOptions, database: DatabaseName) -> Result<()> {
 /// instead of letting the connection be refused. Only with somebody at the
 /// terminal, and only when the server can be asked: otherwise the refusal of
 /// `pgated` says what to run.
-pub fn before_connect(profile: Option<String>, database: &str) -> Result<()> {
+pub fn before_connect(profile: Option<String>, database: &DatabaseName) -> Result<()> {
     if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
         return Ok(());
     }
-    let Ok(database) = database.parse::<DatabaseName>() else {
-        return Ok(());
-    };
     let home = Home::locate()?;
     let (dir, Some(mut profile)) = selected_profile(&home, profile)? else {
         return Ok(());
@@ -152,10 +149,10 @@ pub fn before_connect(profile: Option<String>, database: &str) -> Result<()> {
     let Ok(token) = session::access_token(&http, &dir, &mut profile) else {
         return Ok(());
     };
-    let Ok(Some(asked)) = asked_by(&http, &profile.server, &token, &database) else {
+    let Ok(Some(asked)) = asked_by(&http, &profile.server, &token, database) else {
         return Ok(());
     };
-    let Err(reason) = check(&database, &asked, &profile.identity.authentication) else {
+    let Err(reason) = check(database, &asked, &profile.identity.authentication) else {
         return Ok(());
     };
     eprintln!("{reason}: logging you in again (the same as `pgate login --step-up {database}`).");
@@ -166,8 +163,9 @@ pub fn before_connect(profile: Option<String>, database: &str) -> Result<()> {
         no_browser: false,
         force: true,
         timeout: Duration::from_secs(300),
+        project: None,
     };
-    authenticate_for(&http, &dir, profile, &options, &database, &asked).map(drop)
+    authenticate_for(&http, &dir, profile, &options, database, &asked).map(drop)
 }
 
 #[cfg(test)]

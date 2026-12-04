@@ -1,11 +1,15 @@
 //! `pgate login`, `pgate status`, `pgate logout`, `pgate db ls`.
 
 mod login;
+mod project;
+mod status;
 mod step_up;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+pub(crate) use self::login::normalize_server;
 pub use self::login::{LoginOptions, login};
+pub use self::status::status;
 pub use self::step_up::{before_connect, step_up};
 
 use pgate_common::api::DatabaseAccess;
@@ -39,59 +43,6 @@ pub(crate) fn selected_profile(
 
 pub(crate) fn not_logged_in() -> crate::error::CliError {
     fail("not logged in: run `pgate login --server <url>`")
-}
-
-pub fn status(profile: Option<String>) -> Result<()> {
-    let home = Home::locate()?;
-    let (dir, profile) = selected_profile(&home, profile)?;
-    let profile = profile.ok_or_else(not_logged_in)?;
-    let identity = &profile.identity;
-
-    println!("Profile:      {}", dir.name);
-    println!("Server:       {}", profile.server);
-    println!("User:         {}", identity.username);
-    println!("Subject:      {}", identity.sub);
-    println!(
-        "Groups:       {}",
-        if identity.groups.is_empty() {
-            "(none)".to_owned()
-        } else {
-            identity.groups.join(", ")
-        }
-    );
-    println!(
-        "Admin:        {}",
-        if identity.is_admin { "yes" } else { "no" }
-    );
-
-    let others: Vec<String> = home
-        .profiles()
-        .into_iter()
-        .filter(|name| *name != dir.name)
-        .collect();
-    let now = unix_secs(SystemTime::now());
-    let expired = profile.not_after <= now;
-    if expired {
-        println!(
-            "Certificate:  EXPIRED {} ago (serial {})",
-            human_duration(now - profile.not_after),
-            profile.serial
-        );
-    } else {
-        println!(
-            "Certificate:  valid for {} (until {}, serial {})",
-            human_duration(profile.not_after - now),
-            utc(profile.not_after),
-            profile.serial
-        );
-    }
-    if !others.is_empty() {
-        println!("Other profiles: {}", others.join(", "));
-    }
-    if expired {
-        return Err(fail("your certificate has expired: run `pgate login`"));
-    }
-    Ok(())
 }
 
 pub fn logout(profile: Option<String>) -> Result<()> {

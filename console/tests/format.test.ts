@@ -39,6 +39,9 @@ test("the filters of the audit become the query of the API", () => {
   });
   expect(auditQuery({ ...NO_FILTERS, since: "soon" }, 0)).toHaveProperty("error");
   expect(auditQuery({ ...NO_FILTERS, limit: "0" }, 0)).toHaveProperty("error");
+  expect(auditQuery({ ...NO_FILTERS, application: " pgate-mcp/ ", limit: "" }, 0)).toEqual({
+    query: "application=pgate-mcp%2F",
+  });
   // A value cannot add a parameter of its own.
   expect(auditQuery({ ...NO_FILTERS, user: "a&limit=9", limit: "" }, 0)).toEqual({
     query: "user=a%26limit%3D9",

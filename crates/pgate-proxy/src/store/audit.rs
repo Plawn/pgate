@@ -49,10 +49,12 @@ impl Store {
         Ok(())
     }
 
-    /// The audit events `query` asks for, most recent first.
+    /// The audit events `query` asks for, most recent first; with an
+    /// `application`, those whose `application_name` holds it, case aside.
     pub async fn audit_search(
         &self,
         query: &AuditQuery,
+        application: Option<&str>,
         limit: u32,
     ) -> Result<Vec<AuditEvent>, StoreError> {
         let rows: Vec<AuditRow> = sqlx::query_as(
@@ -63,7 +65,9 @@ impl Store {
                AND ($3::text IS NULL OR event = $3) AND ($4::text IS NULL OR database = $4) \
                AND ($5::text IS NULL OR session = $5) \
                AND ($6::bigint IS NULL OR at >= to_timestamp($6::double precision)) \
-             ORDER BY at DESC, id DESC LIMIT $7",
+               AND ($7::text IS NULL \
+                    OR strpos(lower(detail->>'application_name'), lower($7)) > 0) \
+             ORDER BY at DESC, id DESC LIMIT $8",
         )
         .bind(&query.user)
         .bind(&query.sub)
@@ -71,6 +75,7 @@ impl Store {
         .bind(&query.database)
         .bind(&query.session)
         .bind(query.since.map(stamp))
+        .bind(application)
         .bind(i64::from(limit))
         .fetch_all(self.pool()?)
         .await?;

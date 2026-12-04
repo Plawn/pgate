@@ -69,6 +69,8 @@ export interface AuditFilters {
   event: string;
   database: string;
   session: string;
+  /** A part of the `application_name` of `pg_session_start`, case aside. */
+  application: string;
   /** A duration back from now, as `pgate admin audit --since`. */
   since: string;
   limit: string;
@@ -80,6 +82,7 @@ export const NO_FILTERS: AuditFilters = {
   event: "",
   database: "",
   session: "",
+  application: "",
   since: "",
   limit: "100",
 };
@@ -87,7 +90,7 @@ export const NO_FILTERS: AuditFilters = {
 /** The query of `GET /api/v1/admin/audit`, or what is wrong with a filter. */
 export function auditQuery(filters: AuditFilters, now: number): { query: string } | { error: string } {
   const pairs = new URLSearchParams();
-  for (const key of ["user", "sub", "event", "database", "session"] as const) {
+  for (const key of ["user", "sub", "event", "database", "session", "application"] as const) {
     const value = filters[key].trim();
     if (value) pairs.set(key, value);
   }

@@ -53,7 +53,16 @@ donne pas. La base cible le reçoit tel que le client l'a envoyé.
 La CLI `pgate` met le sien devant celui du client : `pgate-cli/proxy DBeaver`
 pour une connexion par `pgate db proxy`, `pgate-cli/query` et
 `pgate-cli/schema` pour `pgate db query` et `pgate db schema`
-([`cli.md`](cli.md#interroger-depuis-un-script-ou-un-agent)).
+([`cli.md`](cli.md#interroger-depuis-un-script-ou-un-agent)),
+`pgate-mcp/<client>` pour les sessions d'un agent de code
+([`mcp.md`](mcp.md)).
+
+Pour retrouver les sessions d'une application, l'API prend un filtre
+`application`, une partie de l'`application_name` sans tenir compte de la
+casse (`?application=pgate-mcp/`), que la console propose
+([`api.md`](api.md#get-apiv1adminaudit), [`console.md`](console.md)). Il ne
+retient que les `pg_session_start` ; le reste d'une session se lit ensuite
+par `--session`.
 
 `reason` de `pg_session_end` : `closed` (un des deux côtés a fermé),
 `connection_lost`, `shutdown` (arrêt de l'instance), `revoked` (verrou),

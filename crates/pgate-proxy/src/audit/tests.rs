@@ -125,3 +125,35 @@ async fn memory_keeps_the_last_events_only() {
     assert_eq!(events[0].detail["n"], RECENT_MAX + 4);
     assert_eq!(events.last().unwrap().detail["n"], 5);
 }
+
+#[tokio::test]
+async fn a_search_by_application_reads_a_part_of_it_case_aside() {
+    let (audit, subscriber) = trail();
+    tracing::subscriber::with_default(subscriber, || {
+        for application_name in ["pgate-mcp/claude-code", "pgate-cli/run", "psql"] {
+            tracing::info!(target: TARGET, event = "pg_session_start", application_name, "x");
+        }
+        tracing::info!(target: TARGET, event = "pg_session_end", "x");
+    });
+    let by = |application: &'static str| {
+        let audit = audit.clone();
+        async move {
+            let events = audit
+                .search_by(&AuditQuery::default(), Some(application))
+                .await
+                .unwrap();
+            events
+                .into_iter()
+                .map(|e| e.detail["application_name"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        }
+    };
+
+    assert_eq!(by("pgate-mcp/").await, ["pgate-mcp/claude-code"]);
+    assert_eq!(by("CLI/run").await, ["pgate-cli/run"]);
+    assert_eq!(by("pgate-").await, ["pgate-cli/run", "pgate-mcp/claude-code"]);
+    assert!(by("pgadmin").await.is_empty());
+    // Blank: no filter, the events without an application included.
+    let all = audit.search_by(&AuditQuery::default(), Some(" ")).await;
+    assert_eq!(all.unwrap().len(), 4);
+}

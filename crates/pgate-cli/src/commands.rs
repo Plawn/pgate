@@ -1,6 +1,6 @@
 //! `pgate login`, `pgate status`, `pgate logout`, `pgate db ls`.
 
-mod json;
+pub(crate) mod json;
 mod login;
 mod project;
 mod status;
@@ -131,15 +131,20 @@ fn utc(unix: u64) -> String {
 /// with a fresh access token. The groups of the local certificate may be up
 /// to its lifetime old; the answer is not.
 pub fn db_ls(profile: Option<String>, format: Format) -> Result<()> {
+    let databases = databases(profile)?;
+    let now = unix_secs(SystemTime::now());
+    output::emit(&Databases { databases, now }, format);
+    Ok(())
+}
+
+/// What the policy opens to the login of `profile`, asked to the server.
+pub(crate) fn databases(profile: Option<String>) -> Result<Vec<DatabaseAccess>> {
     let home = Home::locate()?;
     let (dir, profile) = selected_profile(&home, profile)?;
     let mut profile = profile.ok_or_else(not_logged_in)?;
     let http = Http::new();
     let token = session::access_token(&http, &dir, &mut profile)?;
-    let databases = session::databases(&http, &profile.server, &token)?;
-    let now = unix_secs(SystemTime::now());
-    output::emit(&Databases { databases, now }, format);
-    Ok(())
+    session::databases(&http, &profile.server, &token)
 }
 
 /// What `pgate db ls` prints.

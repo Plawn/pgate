@@ -210,6 +210,7 @@ récents d'abord ([`audit.md`](audit.md)).
 | Paramètre | Sens |
 |---|---|
 | `user`, `sub`, `event`, `database`, `session` | égalité exacte ; tous facultatifs, combinés par « et » |
+| `application` | une partie de l'`application_name` de `pg_session_start`, sans tenir compte de la casse (`pgate-mcp/`, `pgate-cli/run`) ; seuls les événements qui en portent un peuvent répondre ; vide, pas de filtre |
 | `since` | à partir de cet instant (secondes Unix) |
 | `limit` | 100 par défaut, 1000 au plus |
 

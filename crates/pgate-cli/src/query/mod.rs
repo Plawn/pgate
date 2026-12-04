@@ -18,19 +18,17 @@ use std::future::Future;
 use pgate_common::api::DatabaseAccess;
 use pgate_common::{DatabaseName, RoleName};
 
-use self::render::{Described, Queried};
-pub use self::schema::TableFilter;
-pub use self::session::{Limits, Mode, Session};
-use crate::commands::{not_logged_in, selected_profile};
+pub(crate) use self::render::{Described, Queried};
+pub use self::schema::{Schema, TableFilter};
+pub use self::session::{Answer, Limits, Mode, Session};
+use crate::commands::databases;
 use crate::db;
 use crate::error::{ErrorKind, Result, fail, fail_as};
-use crate::http::Http;
 use crate::output::{self, Format};
-use crate::session as login;
-use crate::store::Home;
 use crate::tunnel::{ApplicationName, Tunnel};
 
 /// The database and the role, as `Context::target` chose them.
+#[derive(Clone)]
 pub struct Target {
     pub profile: Option<String>,
     pub database: DatabaseName,
@@ -39,10 +37,12 @@ pub struct Target {
 
 /// `pgate db query`: one statement, its rows in a table or a document.
 pub fn query(target: Target, sql: &str, limits: Limits, format: Format) -> Result<()> {
-    let (tunnel, role, database) = tunnel(target, "query")?;
+    let (tunnel, role, database) = tunnel(target, ApplicationName::cli("query"))?;
     let answer = block_on(async {
         let mut session = Session::open(tunnel).await?;
-        session.query(sql, &limits).await
+        let answer = session.query(sql, &limits).await;
+        session.close().await;
+        answer
     })?;
     let queried = Queried {
         database,
@@ -56,11 +56,13 @@ pub fn query(target: Target, sql: &str, limits: Limits, format: Format) -> Resul
 
 /// `pgate db schema`: the tables and views, or one of them.
 pub fn schema(target: Target, table: Option<&str>, format: Format) -> Result<()> {
-    let (tunnel, role, database) = tunnel(target, "schema")?;
+    let (tunnel, role, database) = tunnel(target, ApplicationName::cli("schema"))?;
     let table = table.map(TableFilter::new);
     let schemas = block_on(async {
         let mut session = Session::open(tunnel).await?;
-        session.schema(table.as_ref()).await
+        let schemas = session.schema(table.as_ref()).await;
+        session.close().await;
+        schemas
     })?;
     if let (Some(table), true) = (&table, schemas.is_empty()) {
         return Err(fail(format!(
@@ -78,10 +80,10 @@ pub fn schema(target: Target, table: Option<&str>, format: Format) -> Result<()>
 }
 
 /// The tunnel to the database, as the role asked for, else the one
-/// [`default_role`] picks.
-fn tunnel(
+/// [`default_role`] picks; `application` is what its sessions announce.
+pub(crate) fn tunnel(
     target: Target,
-    command: &'static str,
+    application: ApplicationName,
 ) -> Result<(Tunnel, Option<RoleName>, DatabaseName)> {
     let Target {
         profile,
@@ -106,19 +108,13 @@ fn tunnel(
         port: access.endpoint.port,
         database: access.database.into_string(),
         user: access.user,
-        application: ApplicationName::cli(command),
+        application,
     };
     Ok((tunnel, role, database))
 }
 
 fn default_role(profile: Option<String>, database: &DatabaseName) -> Result<Option<RoleName>> {
-    let home = Home::locate()?;
-    let (dir, profile) = selected_profile(&home, profile)?;
-    let mut profile = profile.ok_or_else(not_logged_in)?;
-    let http = Http::new();
-    let token = login::access_token(&http, &dir, &mut profile)?;
-    let databases = login::databases(&http, &profile.server, &token)?;
-    pick_role(&databases, database)
+    pick_role(&databases(profile)?, database)
 }
 
 /// The role of a query no role was given for: the only one; else the one

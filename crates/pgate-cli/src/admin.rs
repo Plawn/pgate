@@ -3,7 +3,7 @@
 //! access requests, for who asks and who answers.
 
 mod audit;
-mod json;
+pub(crate) mod json;
 mod replay;
 pub mod requests;
 mod tables;

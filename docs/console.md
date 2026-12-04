@@ -29,7 +29,11 @@ client dit être, pas une preuve ([`audit.md`](audit.md#la-piste-daudit)).
 
 La piste d'audit a les filtres de `pgate admin audit` : utilisateur (nom ou
 identifiant Keycloak), événement, base, session, `since` (une durée comme
-`30m`, `24h`, `7d`) et le nombre de lignes. Sans base d'état (`pgate.store.url`), la page des demandes
+`30m`, `24h`, `7d`) et le nombre de lignes. Elle a en plus *Application*,
+appliqué par `pgated` (`application` de l'API) : comme sur la page des
+sessions, une partie de l'`application_name` sans tenir compte de la casse,
+`pgate-mcp/` ou `pgate-cli/run` ; il ne retient que les `pg_session_start`,
+dont la session se lit ensuite par son filtre. Sans base d'état (`pgate.store.url`), la page des demandes
 dit qu'elles sont désactivées, et celle de l'audit que seule la mémoire de
 l'instance est lue.
 

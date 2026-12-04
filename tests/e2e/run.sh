@@ -17,7 +17,7 @@
 #      role asked for, approved by somebody else, and the end of that access,
 #      a recorded session replayed by an administrator, a database that
 #      asks for a stronger login than the realm gives, the web console and
-#      what its token may read; pgate db query, db schema and run (cli-*);
+#      what its token may read; pgate db query, db schema, run and mcp (cli.sh);
 #   5. compares pgbench through pgated with pgbench straight to PostgreSQL,
 #      then holds several hundred sessions at once.
 #
@@ -25,7 +25,7 @@
 # scenario failed.
 #
 #   E2E_CLIENTS="psql pgx"   only these clients
-#   E2E_SKIP="security cli-agent cli-run load" leave these parts out
+#   E2E_SKIP="security cli-agent cli-run mcp load" leave these parts out
 #   E2E_SESSIONS=300         sessions held at once by the load test
 #   E2E_CARGO_PROFILE=dev    build profile of the binaries (default: release)
 #   E2E_KEEP=1               leave pgated and the tunnel running at the end
@@ -64,11 +64,9 @@ compose() { docker compose -f "$root/docker-compose.yml" "$@"; }
 # console: the web console.
 # shellcheck source=tests/e2e/console.sh
 . "$root/tests/e2e/console.sh"
-# cli_agent: pgate db query and pgate db schema.
-# shellcheck source=tests/e2e/cli-agent.sh
-. "$root/tests/e2e/cli-agent.sh"
-# shellcheck source=tests/e2e/cli-run.sh
-. "$root/tests/e2e/cli-run.sh"
+# cli: pgate db query, db schema, run and mcp.
+# shellcheck source=tests/e2e/cli.sh
+. "$root/tests/e2e/cli.sh"
 
 pids=()
 cleanup() {
@@ -273,8 +271,7 @@ if ! skipped security; then
     psql_as "$work/creds/alice-short" demo demo_ro -c 'select 1'
 fi
 
-if ! skipped cli-agent; then say "cli-agent"; cli_agent; fi
-if ! skipped cli-run; then say "cli-run"; cli_run; fi
+cli
 
 # ---------------------------------------------------------------------- load
 

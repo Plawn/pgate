@@ -9,6 +9,7 @@ use std::num::NonZeroU32;
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::task::JoinHandle;
 use tokio_postgres::config::SslMode;
 use tokio_postgres::{Client, Config, NoTls};
 
@@ -21,6 +22,8 @@ const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 /// Beyond the `statement_timeout` given to PostgreSQL, for the answer to come
 /// back.
 const ANSWER_GRACE: Duration = Duration::from_secs(10);
+/// How long pgated may take to see a session end.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Whether a statement may change anything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +66,11 @@ pub struct Answer {
 
 pub struct Session {
     pub(super) client: Client,
+    /// What carries the session: the protocol, and the tunnel under it.
+    tasks: Vec<JoinHandle<()>>,
+    /// An answer was not one of PostgreSQL, or never came: what state the
+    /// session is in is not known, and it runs nothing more.
+    broken: bool,
 }
 
 impl Session {
@@ -73,10 +81,36 @@ impl Session {
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
         // A refusal is told to the client as a PostgreSQL error, which
         // `connect_raw` returns.
-        tokio::spawn(async move {
+        let relay = tokio::spawn(async move {
             let _ = tunnel.serve(theirs).await;
         });
-        Self::over(ours, &user, &database).await
+        let mut session = Self::over(ours, &user, &database).await?;
+        session.tasks.push(relay);
+        Ok(session)
+    }
+
+    /// Whether the session ended under us: pgated closed it, or the network.
+    pub fn is_closed(&self) -> bool {
+        self.broken || self.client.is_closed()
+    }
+
+    /// Ends the session as a client does, and waits for the tunnel to have
+    /// passed it on: pgated sees a session closed, not a connection lost.
+    pub async fn close(self) {
+        let Self {
+            client,
+            tasks,
+            broken,
+        } = self;
+        drop(client);
+        for task in tasks {
+            if broken {
+                // Nothing orderly is left to wait for.
+                task.abort();
+                continue;
+            }
+            let _ = tokio::time::timeout(CLOSE_TIMEOUT, task).await;
+        }
     }
 
     /// A session over a stream that speaks plain PostgreSQL.
@@ -94,19 +128,33 @@ impl Session {
             Ok(connected) => connected.map_err(|error| failure(&error, true))?,
             Err(_) => return Err(silent(OPEN_TIMEOUT)),
         };
-        tokio::spawn(async move {
+        let protocol = tokio::spawn(async move {
             let _ = connection.await;
         });
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            tasks: vec![protocol],
+            broken: false,
+        })
     }
 
     /// Runs one statement in a transaction of its own.
     pub async fn query(&mut self, sql: &str, limits: &Limits) -> Result<Answer> {
         let deadline = limits.timeout + ANSWER_GRACE;
         match tokio::time::timeout(deadline, self.run(sql, limits)).await {
-            Ok(answer) => answer.map_err(|error| failure(&error, false)),
-            Err(_) => Err(silent(deadline)),
+            Ok(answer) => answer.map_err(|error| self.failed(&error)),
+            Err(_) => {
+                self.broken = true;
+                Err(silent(deadline))
+            }
         }
+    }
+
+    /// The failure of a statement; one PostgreSQL did not say itself leaves
+    /// the session unusable.
+    pub(super) fn failed(&mut self, error: &tokio_postgres::Error) -> CliError {
+        self.broken |= error.as_db_error().is_none();
+        failure(error, false)
     }
 
     async fn run(

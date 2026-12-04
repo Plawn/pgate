@@ -11,6 +11,7 @@ mod http;
 mod oidc;
 mod output;
 mod project;
+mod query;
 mod resolve;
 mod session;
 mod store;
@@ -166,7 +167,49 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
                 allow_remote,
             })
         }
+        Command::Db(DbCommand::Query {
+            arguments,
+            role,
+            write,
+            timeout,
+            limit,
+        }) => {
+            let (database, sql) = cli::database_and_sql(arguments);
+            let limits = query::Limits {
+                mode: if write {
+                    query::Mode::Write
+                } else {
+                    query::Mode::ReadOnly
+                },
+                timeout: Duration::from_secs(timeout.get()),
+                rows: limit,
+            };
+            let target = query_target(&context, profile, database, role)?;
+            query::query(target, &sql, limits, format)
+        }
+        Command::Db(DbCommand::Schema {
+            database,
+            table,
+            role,
+        }) => {
+            let target = query_target(&context, profile, database, role)?;
+            query::schema(target, table.as_deref(), format)
+        }
     }
+}
+
+fn query_target(
+    context: &resolve::Context,
+    profile: Option<String>,
+    database: Option<String>,
+    role: Option<String>,
+) -> error::Result<query::Target> {
+    let target = context.target(database, role)?;
+    Ok(query::Target {
+        profile,
+        database: target.database.value,
+        role: target.role.map(|role| role.value),
+    })
 }
 
 #[cfg(test)]

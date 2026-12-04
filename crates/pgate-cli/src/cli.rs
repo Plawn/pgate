@@ -1,7 +1,7 @@
 //! The command line: what `pgate` can be asked, as clap reads it.
 
 use std::net::IpAddr;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 
 use clap::{Parser, Subcommand};
 
@@ -215,4 +215,52 @@ pub enum DbCommand {
         #[arg(long)]
         allow_remote: bool,
     },
+    /// Run one SQL statement, read only unless --write, and print its rows.
+    #[command(override_usage = "pgate db query [OPTIONS] [DATABASE] <SQL>")]
+    Query {
+        /// The database, or its alias in the project file, then the
+        /// statement. Without a database, `PGATE_DATABASE`, then the default
+        /// of the project file.
+        #[arg(value_name = "SQL", num_args = 1..=2, required = true)]
+        arguments: Vec<String>,
+        /// PostgreSQL role to use. Defaults to `PGATE_ROLE`, then to the role
+        /// of the project file; else your only role, or the one that reads.
+        #[arg(long)]
+        role: Option<String>,
+        /// Commit the statement. Without it the transaction is READ ONLY.
+        #[arg(long)]
+        write: bool,
+        /// statement_timeout: 30s, 2m, or seconds.
+        #[arg(long, default_value = "30s", value_parser = admin::parse_lock_ttl)]
+        timeout: NonZeroU64,
+        /// Rows printed at most; the output says when there were more.
+        #[arg(long, default_value = "500", value_parser = parse_limit)]
+        limit: NonZeroU32,
+    },
+    /// Tables, views, columns, keys and indexes of a database, by schema.
+    Schema {
+        /// Database, or its alias in the project file. Defaults to
+        /// `PGATE_DATABASE`, then to the default of the project file.
+        database: Option<String>,
+        /// Only this table or view: `name` or `schema.name`.
+        table: Option<String>,
+        /// PostgreSQL role to use. Defaults to `PGATE_ROLE`, then to the role
+        /// of the project file; else your only role, or the one that reads.
+        #[arg(long)]
+        role: Option<String>,
+    },
+}
+
+/// The arguments of `pgate db query`: `[DATABASE] SQL`.
+pub fn database_and_sql(mut arguments: Vec<String>) -> (Option<String>, String) {
+    let sql = arguments.pop().unwrap_or_default();
+    (arguments.pop(), sql)
+}
+
+/// At most a million rows.
+fn parse_limit(text: &str) -> Result<NonZeroU32, String> {
+    match text.trim().parse::<NonZeroU32>() {
+        Ok(limit) if limit.get() <= 1_000_000 => Ok(limit),
+        _ => Err("expected a number of rows from 1 to 1000000".to_owned()),
+    }
 }

@@ -28,12 +28,14 @@ pub enum ErrorKind {
     StepUp,
     /// pgated, or the database behind it, cannot be reached: 7.
     Unreachable,
+    /// The statement of `pgate db query` failed in PostgreSQL: 1.
+    Query,
 }
 
 impl ErrorKind {
     pub fn exit_code(self) -> u8 {
         match self {
-            Self::Generic => 1,
+            Self::Generic | Self::Query => 1,
             Self::Usage => 2,
             Self::NotLoggedIn | Self::CertificateExpired => 3,
             Self::Denied => 4,
@@ -54,6 +56,7 @@ impl ErrorKind {
             Self::Locked => "locked",
             Self::StepUp => "step_up_required",
             Self::Unreachable => "unreachable",
+            Self::Query => "query_failed",
         }
     }
 
@@ -66,6 +69,28 @@ impl ErrorKind {
             403 => Self::Denied,
             502..=504 => Self::Unreachable,
             _ => Self::Generic,
+        }
+    }
+
+    /// An `ErrorResponse` received while connecting, from pgated or from the
+    /// local tunnel. pgated refuses with SQLSTATE 28000 for every reason; the
+    /// words tell them apart (crates/pgate-proxy/src/pg/session/).
+    pub fn of_connection(sqlstate: &str, message: &str, hint: Option<&str>) -> Self {
+        let hint = hint.unwrap_or_default();
+        match sqlstate {
+            "28000" if hint.contains("pgate login --step-up") => Self::StepUp,
+            "28000" if message.starts_with("this identity is locked") => Self::Locked,
+            "28000" if message.contains("certificate has expired") => Self::CertificateExpired,
+            "28000"
+                if message.contains("client certificate is required")
+                    || message.contains("not logged in") =>
+            {
+                Self::NotLoggedIn
+            }
+            "28000" | "28P01" | "42501" => Self::Denied,
+            // Connection failures, the target refusing or not ready.
+            "08006" | "08001" | "08004" | "57P03" | "53300" => Self::Unreachable,
+            _ => Self::Query,
         }
     }
 }
@@ -137,6 +162,7 @@ mod tests {
             (ErrorKind::Locked, 5),
             (ErrorKind::StepUp, 6),
             (ErrorKind::Unreachable, 7),
+            (ErrorKind::Query, 1),
         ];
         for (kind, code) in codes {
             assert_eq!(kind.exit_code(), code, "{kind:?}");
@@ -155,5 +181,26 @@ mod tests {
             ErrorKind::Unreachable
         );
         assert_eq!(ErrorKind::of_http(409, "already held"), ErrorKind::Generic);
+    }
+
+    #[test]
+    fn refusals_of_pgated_are_sorted_by_their_words() {
+        let kind = ErrorKind::of_connection;
+        let step_up = "Run `pgate login --step-up vault`, then connect again.";
+        let stronger = "database \"vault\" asks for a stronger authentication than yours";
+        assert_eq!(kind("28000", stronger, Some(step_up)), ErrorKind::StepUp);
+        let contact = Some("Contact your administrator.");
+        assert_eq!(
+            kind("28000", "this identity is locked", contact),
+            ErrorKind::Locked
+        );
+        let expired = "your pgate certificate has expired";
+        assert_eq!(kind("28000", expired, None), ErrorKind::CertificateExpired);
+        let denied = "alice is not allowed to connect to database \"demo\" as role \"demo_rw\"";
+        assert_eq!(kind("28000", denied, None), ErrorKind::Denied);
+        let tunnel = "cannot reach pgated: 127.0.0.1:1: connection refused";
+        assert_eq!(kind("08006", tunnel, None), ErrorKind::Unreachable);
+        let read_only = "cannot execute INSERT in a read-only transaction";
+        assert_eq!(kind("25006", read_only, None), ErrorKind::Query);
     }
 }

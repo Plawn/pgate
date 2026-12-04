@@ -17,18 +17,18 @@ use crate::tunnel::{self, Tunnel};
 pub const CERTIFICATE_EXPIRED: &str = "your certificate has expired: run `pgate login`";
 
 /// One database of the current profile, ready to be connected to.
-struct Access {
-    dir: ProfileDir,
-    endpoint: PgEndpoint,
-    database: DatabaseName,
+pub(crate) struct Access {
+    pub(crate) dir: ProfileDir,
+    pub(crate) endpoint: PgEndpoint,
+    pub(crate) database: DatabaseName,
     /// What goes in the `user` of the startup message: the role asked for,
     /// else the user name, for which the server picks the role.
-    user: String,
+    pub(crate) user: String,
     /// Seconds of validity left on the certificate.
     remaining: u64,
 }
 
-fn access(
+pub(crate) fn access(
     profile: Option<String>,
     database: DatabaseName,
     role: Option<RoleName>,

@@ -14,11 +14,11 @@
 //! logout` closes the door for new connections.
 
 mod application;
+mod listen;
 mod startup;
 
-use std::net::SocketAddr;
-
 pub use self::application::ApplicationName;
+pub use self::listen::{Listening, run, runtime};
 use self::startup::*;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -28,13 +28,12 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
 use rustls_platform_verifier::BuilderVerifierExt;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpStream;
 use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
 use crate::commands::unix_secs;
-use crate::error::{Result, fail};
 use crate::store::ProfileDir;
 
 const SSL_REQUEST: u32 = 80_877_103;
@@ -64,54 +63,10 @@ pub struct Tunnel {
     pub application: ApplicationName,
 }
 
-/// Listens on `bind` and relays until the process is interrupted.
-/// `announce` is called once the port is open, with its address.
-pub fn run(tunnel: Tunnel, bind: SocketAddr, announce: impl FnOnce(SocketAddr)) -> Result<()> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| fail(format!("cannot start the tunnel: {e}")))?;
-    runtime.block_on(async {
-        let listener = TcpListener::bind(bind).await.map_err(|e| {
-            if e.kind() == std::io::ErrorKind::AddrInUse {
-                fail(format!(
-                    "{bind} is already in use: pick another port with --port"
-                ))
-            } else {
-                fail(format!("cannot listen on {bind}: {e}"))
-            }
-        })?;
-        let local = listener
-            .local_addr()
-            .map_err(|e| fail(format!("cannot listen on {bind}: {e}")))?;
-        announce(local);
-
-        let tunnel = Arc::new(tunnel);
-        loop {
-            let (stream, peer) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(error) => {
-                    // Out of file descriptors, typically: let some close.
-                    eprintln!("pgate: cannot accept a connection: {error}");
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                    continue;
-                }
-            };
-            let _ = stream.set_nodelay(true);
-            let tunnel = tunnel.clone();
-            tokio::spawn(async move {
-                if let Err(refusal) = tunnel.serve(stream).await {
-                    eprintln!("pgate: connection from {peer}: {}", refusal.message);
-                }
-            });
-        }
-    })
-}
-
 impl Tunnel {
     /// Relays one local client, over TCP or in memory (`pgate db query`).
     /// A refusal is said to the client, then returned.
-    pub async fn serve<S>(&self, mut local: S) -> std::result::Result<(), Refusal>
+    pub async fn serve<S>(&self, mut local: S) -> Result<(), Refusal>
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
@@ -160,7 +115,7 @@ impl Tunnel {
     }
 
     /// A TLS connection to pgated carrying the current certificate.
-    async fn connect(&self) -> std::result::Result<TlsStream<TcpStream>, Refusal> {
+    async fn connect(&self) -> Result<TlsStream<TcpStream>, Refusal> {
         let config = self.client_config()?;
         let (host, port) = (self.host.as_str(), self.port);
         let unreachable =
@@ -207,7 +162,7 @@ impl Tunnel {
     }
 
     /// The TLS setup of one connection, from what the profile holds now.
-    fn client_config(&self) -> std::result::Result<ClientConfig, Refusal> {
+    fn client_config(&self) -> Result<ClientConfig, Refusal> {
         let login = |what: String| Refusal::new(INVALID_AUTHORIZATION, what);
         let profile = self
             .dir
@@ -227,7 +182,7 @@ impl Tunnel {
             ))
         };
         let certificates = CertificateDer::pem_file_iter(self.dir.cert_path())
-            .and_then(Iterator::collect::<std::result::Result<Vec<_>, _>>)
+            .and_then(Iterator::collect::<Result<Vec<_>, _>>)
             .map_err(|e| unreadable(self.dir.cert_path(), e))?;
         let key = PrivateKeyDer::from_pem_file(self.dir.key_path())
             .map_err(|e| unreadable(self.dir.key_path(), e))?;
@@ -242,7 +197,7 @@ impl Tunnel {
             Some(path) => {
                 let mut roots = RootCertStore::empty();
                 let anchors = CertificateDer::pem_file_iter(&path)
-                    .and_then(Iterator::collect::<std::result::Result<Vec<_>, _>>)
+                    .and_then(Iterator::collect::<Result<Vec<_>, _>>)
                     .map_err(|e| unreadable(path.clone(), e))?;
                 for anchor in anchors {
                     roots.add(anchor).map_err(tls)?;

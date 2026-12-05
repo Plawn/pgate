@@ -17,15 +17,15 @@ impl Store {
         Ok(())
     }
 
-    /// The identity last seen under `username`.
-    pub async fn find_sub(&self, username: &str) -> Result<Option<Sub>, StoreError> {
-        let row: Option<(String,)> = sqlx::query_as(
-            "SELECT sub FROM pgate_identities WHERE username = $1 ORDER BY seen_at DESC LIMIT 1",
+    /// Every identity known under `username`, most recently seen first.
+    pub async fn find_subs(&self, username: &str) -> Result<Vec<Sub>, StoreError> {
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT sub FROM pgate_identities WHERE username = $1 ORDER BY seen_at DESC, sub",
         )
         .bind(username)
-        .fetch_optional(self.pool()?)
+        .fetch_all(self.pool()?)
         .await?;
-        row.map(|(sub,)| name(sub)).transpose()
+        rows.into_iter().map(|(sub,)| name(sub)).collect()
     }
 
     /// Records a certificate issued to `holder`. The groups add up with the

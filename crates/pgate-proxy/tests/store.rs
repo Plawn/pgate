@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use pgate_common::api::LockInfo;
 use pgate_common::{DatabaseName, GroupName, Identity, RoleName, Sub, Username};
-use pgate_proxy::locks::{LockState, Locks, unix_now};
+use pgate_proxy::locks::{LockState, Locks, SubLookup, unix_now};
 use pgate_proxy::sessions::{CloseReason, NewSession, Sessions};
 use pgate_proxy::store::{Holder, Store};
 use r2e::rt::CancelToken;
@@ -170,12 +170,31 @@ async fn sessions_are_seen_and_closed_from_any_instance() {
 #[ignore = "needs the docker-compose stack"]
 async fn identities_are_found_by_name_from_any_instance() {
     let (a, b) = (instance().await, instance().await);
-    let (sub, name) = (unique("identity"), unique("name"));
+    let (sub_1, sub_2, name) = (unique("identity-1"), unique("identity-2"), unique("name"));
     a.locks
-        .remember(&pgate_common::Identity::of(&sub, &name, ["g"]))
+        .remember(&pgate_common::Identity::of(&sub_1, &name, ["g"]))
         .await;
-    assert_eq!(b.locks.find_sub(&name).await.unwrap(), Some(Sub::of(&sub)));
-    assert_eq!(b.locks.find_sub("nobody-by-that-name").await.unwrap(), None);
+    assert_eq!(
+        b.locks.find_sub(&name).await.unwrap(),
+        SubLookup::Found(Sub::of(&sub_1))
+    );
+    assert_eq!(
+        b.locks.find_sub("nobody-by-that-name").await.unwrap(),
+        SubLookup::NotFound
+    );
+
+    // Another account claims the same user name on instance B: instance A must
+    // consult the shared store instead of returning its stale local cache.
+    b.locks
+        .remember(&pgate_common::Identity::of(&sub_2, &name, ["g"]))
+        .await;
+    match a.locks.find_sub(&name).await.unwrap() {
+        SubLookup::Ambiguous(subs) => {
+            assert!(subs.contains(&Sub::of(&sub_1)));
+            assert!(subs.contains(&Sub::of(&sub_2)));
+        }
+        other => panic!("expected ambiguous lookup, got {other:?}"),
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -279,3 +279,53 @@ async fn a_locked_administrator_administers_nothing(
         .await
         .assert_ok();
 }
+
+#[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()))]
+async fn an_ambiguous_user_name_requires_an_explicit_sub(
+    app: TestApp,
+    jwt: TestJwt,
+    #[inject] locks: Locks,
+) {
+    let admin = admin(&jwt);
+    locks
+        .remember(&pgate_common::Identity::of("sub-alice-1", "alice", ["g"]))
+        .await;
+    locks
+        .remember(&pgate_common::Identity::of("sub-alice-2", "alice", ["g"]))
+        .await;
+
+    let conflict = app
+        .post("/api/v1/admin/locks")
+        .bearer(&admin)
+        .json(&json!({ "user": "alice", "reason": "reassigned" }))
+        .send()
+        .await;
+    assert_eq!(conflict.status, 409);
+    let body = conflict.text();
+    assert!(
+        body.contains("sub-alice-1") && body.contains("sub-alice-2"),
+        "{body}"
+    );
+
+    // Locking each explicitly by sub succeeds; unlocking by ambiguous name conflicts.
+    for sub in ["sub-alice-1", "sub-alice-2"] {
+        app.post("/api/v1/admin/locks")
+            .bearer(&admin)
+            .json(&json!({ "sub": sub, "reason": "reassigned" }))
+            .send()
+            .await
+            .assert_ok();
+    }
+    let unlock_conflict = app
+        .delete("/api/v1/admin/locks/alice")
+        .bearer(&admin)
+        .send()
+        .await;
+    assert_eq!(unlock_conflict.status, 409);
+
+    app.delete("/api/v1/admin/locks/sub-alice-1")
+        .bearer(&admin)
+        .send()
+        .await
+        .assert_ok();
+}

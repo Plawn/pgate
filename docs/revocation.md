@@ -137,6 +137,7 @@ remplace le verrou (raison, auteur, échéance).
 | `400` | `POST /locks` : `a reason is required`, `the reason is limited to 500 characters`, ``give either `user` or `sub` `` (aucun des deux, ou les deux), `ttl_secs must be greater than 0` |
 | `403` | le jeton n'est pas celui d'un administrateur : `this needs the pgate administrator role` |
 | `404` | nom jamais vu, verrou ou session absents |
+| `409` | plusieurs identités partagent ce nom d'utilisateur : nommer le `sub` explicitement |
 | `503` | base d'état injoignable : `the state store is unreachable, try again later` ; rien n'a été écrit |
 
 ## Audit

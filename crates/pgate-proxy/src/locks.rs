@@ -27,6 +27,16 @@ pub enum LockState {
     Unknown,
 }
 
+/// Resolution of a user name to a Keycloak `sub`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubLookup {
+    Found(Sub),
+    NotFound,
+    /// More than one identity is known under this user name: the caller must
+    /// pick the `sub` explicitly.
+    Ambiguous(Vec<Sub>),
+}
+
 #[derive(Clone, Default)]
 pub struct Locks {
     inner: Arc<Inner>,
@@ -45,8 +55,8 @@ struct Inner {
 struct State {
     /// By `sub`.
     locks: HashMap<Sub, LockInfo>,
-    /// User name → `sub`, for the identities this instance has seen.
-    known: HashMap<Username, Sub>,
+    /// `sub` → user name, for the identities this instance has seen.
+    known: HashMap<Sub, Username>,
     /// Last time `locks` was read from the store.
     synced_at: Option<Instant>,
 }
@@ -158,11 +168,11 @@ impl Locks {
 
     /// Notes that `identity` exists, so it can later be locked by user name.
     pub async fn remember(&self, identity: &Identity) {
-        let known = self
+        let previous = self
             .write()
             .known
-            .insert(identity.username.clone(), identity.sub.clone());
-        let changed = known.as_deref() != Some(identity.sub.as_str());
+            .insert(identity.sub.clone(), identity.username.clone());
+        let changed = previous.as_ref() != Some(&identity.username);
         if changed && self.inner.store.is_shared() {
             let stored = self.inner.store.remember(&identity.sub, &identity.username);
             if let Err(error) = stored.await {
@@ -171,25 +181,32 @@ impl Locks {
         }
     }
 
-    /// The `sub` last seen under `username`.
-    pub async fn find_sub(&self, username: &str) -> Result<Option<Sub>, StoreError> {
-        if let Some(sub) = self.read().known.get(username) {
-            return Ok(Some(sub.clone()));
-        }
-        if self.inner.store.is_shared() {
-            return self.inner.store.find_sub(username).await;
-        }
-        Ok(None)
+    /// Resolves `username` to its `sub`. In shared mode, always consults the
+    /// shared store so a stale local cache cannot hide a reassigned user name.
+    pub async fn find_sub(&self, username: &str) -> Result<SubLookup, StoreError> {
+        let mut subs = if self.inner.store.is_shared() {
+            self.inner.store.find_subs(username).await?
+        } else {
+            let mut local: Vec<Sub> = self
+                .read()
+                .known
+                .iter()
+                .filter(|(_, known)| known.as_str() == username)
+                .map(|(sub, _)| sub.clone())
+                .collect();
+            local.sort();
+            local
+        };
+        Ok(match subs.len() {
+            0 => SubLookup::NotFound,
+            1 => SubLookup::Found(subs.pop().expect("len is 1")),
+            _ => SubLookup::Ambiguous(subs),
+        })
     }
 
     /// The user name `sub` was seen under by this instance.
     pub fn username_of(&self, sub: &str) -> Option<Username> {
-        let state = self.read();
-        state
-            .known
-            .iter()
-            .find(|(_, known)| known.as_str() == sub)
-            .map(|(username, _)| username.clone())
+        self.read().known.get(sub).cloned()
     }
 
     /// Puts a lock in the local copy only.
@@ -259,14 +276,32 @@ mod tests {
     #[tokio::test]
     async fn identities_are_found_by_user_name_once_seen() {
         let locks = Locks::default();
-        assert_eq!(locks.find_sub("alice").await.unwrap(), None);
+        assert_eq!(locks.find_sub("alice").await.unwrap(), SubLookup::NotFound);
         locks
-            .remember(&Identity::of("sub-alice", "alice", ["g"]))
+            .remember(&Identity::of("sub-alice-1", "alice", ["g"]))
             .await;
         assert_eq!(
-            locks.find_sub("alice").await.unwrap().as_deref(),
-            Some("sub-alice")
+            locks.find_sub("alice").await.unwrap(),
+            SubLookup::Found(Sub::of("sub-alice-1"))
         );
-        assert_eq!(locks.username_of("sub-alice").as_deref(), Some("alice"));
+        assert_eq!(locks.username_of("sub-alice-1").as_deref(), Some("alice"));
+
+        // A second identity under the same user name makes resolution ambiguous.
+        locks
+            .remember(&Identity::of("sub-alice-2", "alice", ["g"]))
+            .await;
+        assert_eq!(
+            locks.find_sub("alice").await.unwrap(),
+            SubLookup::Ambiguous(vec![Sub::of("sub-alice-1"), Sub::of("sub-alice-2")])
+        );
+
+        // Once the older identity moves to a new name, the ambiguity clears.
+        locks
+            .remember(&Identity::of("sub-alice-1", "alice-old", ["g"]))
+            .await;
+        assert_eq!(
+            locks.find_sub("alice").await.unwrap(),
+            SubLookup::Found(Sub::of("sub-alice-2"))
+        );
     }
 }

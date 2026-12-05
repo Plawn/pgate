@@ -83,7 +83,7 @@ fn accepted(reply: Reply, action: &str) -> Result<Reply> {
                 reply.reason()
             ),
         )),
-        403 | 404 => Err(refused(
+        403 | 404 | 409 => Err(refused(
             &reply,
             format!("cannot {action}: {}", reply.reason()),
         )),

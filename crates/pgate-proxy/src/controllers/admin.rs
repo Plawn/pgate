@@ -9,7 +9,7 @@ use crate::rate_limit::ApiRateLimit;
 
 use crate::audit::Audit;
 use crate::controllers::certs::ensure_unlocked;
-use crate::locks::{Locks, unix_now};
+use crate::locks::{Locks, SubLookup, unix_now};
 use crate::security::PgateIdentity;
 use crate::sessions::{CloseReason, Sessions};
 use crate::store::StoreError;
@@ -94,12 +94,22 @@ impl AdminController {
                 (sub, username)
             }
             LockTarget::User(user) => match self.locks.find_sub(&user).await.map_err(store_error)? {
-                Some(sub) => (sub, Some(user)),
-                None => {
+                SubLookup::Found(sub) => (sub, Some(user)),
+                SubLookup::NotFound => {
                     return Err(HttpError::not_found(format!(
                         "pgate has never seen a user named \"{user}\": \
                          lock the identity by its Keycloak id (sub) instead"
                     )));
+                }
+                SubLookup::Ambiguous(subs) => {
+                    return Err(HttpError::from_status(
+                        StatusCode::CONFLICT,
+                        format!(
+                            "multiple identities were seen under \"{user}\" ({}): \
+                             lock the intended identity by its Keycloak id (sub) instead",
+                            subs.join(", ")
+                        ),
+                    ));
                 }
             },
         };
@@ -142,12 +152,31 @@ impl AdminController {
     #[guard(ApiRateLimit::spec())]
     async fn unlock(&self, Path(user): Path<String>) -> Result<Json<LockInfo>, HttpError> {
         let author = admin(&self.user, &self.locks)?;
-        let lock = self
-            .locks
-            .list()
-            .into_iter()
-            .find(|lock| lock.sub == user.as_str() || lock.username.as_deref() == Some(user.as_str()))
-            .ok_or_else(|| HttpError::not_found(format!("\"{user}\" is not locked")))?;
+        let locks = self.locks.list();
+        let lock = match locks.iter().find(|lock| lock.sub == user.as_str()).cloned() {
+            Some(by_sub) => by_sub,
+            None => {
+                let mut by_name: Vec<LockInfo> = locks
+                    .into_iter()
+                    .filter(|lock| lock.username.as_deref() == Some(user.as_str()))
+                    .collect();
+                match by_name.len() {
+                    0 => return Err(HttpError::not_found(format!("\"{user}\" is not locked"))),
+                    1 => by_name.pop().expect("len is 1"),
+                    _ => {
+                        let subs: Vec<&str> = by_name.iter().map(|lock| lock.sub.as_str()).collect();
+                        return Err(HttpError::from_status(
+                            StatusCode::CONFLICT,
+                            format!(
+                                "multiple locked identities share the name \"{user}\" ({}): \
+                                 unlock by Keycloak id (sub) instead",
+                                subs.join(", ")
+                            ),
+                        ));
+                    }
+                }
+            }
+        };
         self.locks.unlock(&lock.sub).await.map_err(store_error)?;
         tracing::warn!(
             target: "pgate::audit",

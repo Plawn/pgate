@@ -29,7 +29,7 @@ Chaque événement de sécurité est émis une fois et va à deux endroits :
 | `pg_session_end` | elle se termine | `reason`, `started_at`, `duration_ms`, `bytes_from_client`, `bytes_to_client`, `peer`, `serial`, `role`, `group` |
 | `pg_query` | une requête passe ([si demandé](#journal-des-requêtes)) | `kind`, `statement`, `truncated`, `role` |
 | `identity_locked`, `identity_unlocked` | un verrou est posé ou levé | `author` ; `reason` pour un verrou, et `sessions_closed` quand un administrateur le pose |
-| `session_killed`, `session_withdrawn`, `groups_withdrawn` | une session est fermée par un administrateur ou par le suivi de Keycloak | selon le cas |
+| `session_kill_requested`, `session_killed`, `session_withdrawn`, `groups_withdrawn` | une fermeture de session est demandée ou exécutée par un administrateur, ou provoquée par le suivi de Keycloak | selon le cas |
 | `access_requested`, `access_approved`, `access_denied`, `access_expired` | un accès temporaire est demandé, accordé, refusé, arrive à son terme ([`access-requests.md`](access-requests.md#audit)) | `request`, `role`, `reason` et `ttl_secs` ou `author`, `expires_at` |
 | `recording_stored` | l'enregistrement d'une session est complet dans l'archive ([`session-recording.md`](session-recording.md)) | `role`, `segments`, `statements`, `bytes`, `lost` |
 | `recording_lost` | des requêtes d'une session enregistrée n'ont pas pu l'être | `reason` (`queue_full`, `archive`, `not_followed`), `role`, `statements`, `detail` ; `not_followed` n'a que `session` et `reason` |

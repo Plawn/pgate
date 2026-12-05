@@ -9,7 +9,7 @@ use std::time::Duration;
 use pgate_common::api::LockInfo;
 use pgate_common::{DatabaseName, GroupName, Identity, RoleName, Sub, Username};
 use pgate_proxy::locks::{LockState, Locks, SubLookup, unix_now};
-use pgate_proxy::sessions::{CloseReason, NewSession, Sessions};
+use pgate_proxy::sessions::{CloseReason, KillOutcome, NewSession, Sessions};
 use pgate_proxy::store::{Holder, Store};
 use r2e::rt::CancelToken;
 
@@ -154,16 +154,69 @@ async fn sessions_are_seen_and_closed_from_any_instance() {
     assert_eq!(row.instance, b.sessions.instance());
     assert_eq!(row.sub, sub.as_str());
 
-    assert!(a.sessions.kill(open.id()).await.unwrap());
+    let admin = Username::of("carol");
+    assert_eq!(
+        a.sessions.kill(open.id(), &admin).await.unwrap(),
+        KillOutcome::Requested
+    );
     assert_eq!(
         within("the kill on the other instance", open.closed()).await,
-        CloseReason::Killed
+        CloseReason::Killed {
+            author: Some(admin.clone()),
+        }
     );
     let id = open.id().to_owned();
     open.finish().await;
     let seen = a.sessions.all().await.unwrap();
     assert!(!seen.iter().any(|session| session.id == id.as_str()));
-    assert!(!a.sessions.kill(&id).await.unwrap());
+    assert_eq!(
+        a.sessions.kill(&id, &admin).await.unwrap(),
+        KillOutcome::NotFound
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the docker-compose stack"]
+async fn persisted_kill_survives_missed_notification_and_stale_sync_preserves_new_sessions() {
+    let store = Store::connect(URL, Duration::from_secs(5))
+        .await
+        .expect("run `docker compose up -d` first");
+    // No revocation listener running on `owner`: NOTIFY is missed on purpose.
+    let owner = Sessions::new(store.clone());
+    let caller = Sessions::new(store.clone());
+
+    let sub1 = unique("sync-1");
+    let sub2 = unique("sync-2");
+    let first = owner.open(session(&sub1)).await;
+    // Simulate a snapshot taken right before `second` opens.
+    let snapshot_open = owner.local();
+    let stale_pairs: Vec<_> = snapshot_open.into_iter().map(|s| (s, 1u64)).collect();
+    let mut second = owner.open(session(&sub2)).await;
+
+    // A stale sync with watermark=1 must not drop `second` (instance_seq=2).
+    store
+        .sync_sessions(owner.instance(), &stale_pairs, 1)
+        .await
+        .unwrap();
+    let listed = caller.all().await.unwrap();
+    assert!(listed.iter().any(|s| s.id == *second.id()));
+
+    // Request a remote kill while `owner` is not listening; resync must apply it.
+    let admin = Username::of("carol");
+    assert_eq!(
+        caller.kill(second.id(), &admin).await.unwrap(),
+        KillOutcome::Requested
+    );
+    assert_eq!(owner.apply_pending_kills().await.unwrap(), 1);
+    assert_eq!(
+        within("persisted kill applied on resync", second.closed()).await,
+        CloseReason::Killed {
+            author: Some(admin),
+        }
+    );
+
+    second.finish().await;
+    first.finish().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

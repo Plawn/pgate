@@ -33,7 +33,7 @@ impl End {
             Self::Relayed(Err(_)) => "connection_lost",
             Self::Shutdown => "shutdown",
             Self::Closed(CloseReason::Locked { .. }) => "revoked",
-            Self::Closed(CloseReason::Killed) => "killed",
+            Self::Closed(CloseReason::Killed { .. }) => "killed",
             Self::Closed(CloseReason::MembershipChanged { .. }) => "membership_changed",
             Self::Expired => "certificate_expired",
             Self::AccessExpired => "access_expired",
@@ -53,7 +53,7 @@ impl End {
                 termination("your access was revoked by an administrator")
                     .detail(format!("Reason: {reason}")),
             ),
-            Self::Closed(CloseReason::Killed) => {
+            Self::Closed(CloseReason::Killed { .. }) => {
                 Some(termination("this session was closed by an administrator"))
             }
             Self::Closed(CloseReason::MembershipChanged { groups }) => Some(

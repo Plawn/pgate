@@ -170,7 +170,14 @@ async fn one_session_can_be_closed_without_the_others() {
         (doomed.database.as_str(), doomed.role.as_str()),
         ("demo", "demo_ro")
     );
-    assert!(server.sessions.kill(&doomed.id).await.unwrap());
+    assert_eq!(
+        server
+            .sessions
+            .kill(&doomed.id, &pgate_common::Username::of("carol"))
+            .await
+            .unwrap(),
+        pgate_proxy::sessions::KillOutcome::Closed
+    );
 
     let farewell = read_refusal(&mut alice_client).await;
     assert_eq!(farewell.code, "57P01", "{farewell:?}");

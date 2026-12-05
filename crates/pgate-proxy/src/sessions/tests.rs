@@ -3,7 +3,8 @@ use std::time::Duration;
 use pgate_common::api::LockInfo;
 
 use super::*;
-use crate::locks::unix_now;
+use crate::locks::{Locks, unix_now};
+use crate::memberships::Memberships;
 
 fn new(sub: &str) -> NewSession {
     NewSession {
@@ -43,9 +44,15 @@ async fn closing_reaches_the_right_sessions() {
     let mut alice_2 = sessions.open(new("sub-alice")).await;
     let mut bob = sessions.open(new("sub-bob")).await;
 
-    assert!(!sessions.kill("nope").await.unwrap());
-    assert!(sessions.kill(bob.id()).await.unwrap());
-    assert_eq!(bob.closed().await, CloseReason::Killed);
+    let admin = Username::of("carol");
+    assert_eq!(sessions.kill("nope", &admin).await.unwrap(), KillOutcome::NotFound);
+    assert_eq!(sessions.kill(bob.id(), &admin).await.unwrap(), KillOutcome::Closed);
+    assert_eq!(
+        bob.closed().await,
+        CloseReason::Killed {
+            author: Some(admin),
+        }
+    );
 
     let reason = CloseReason::Locked {
         reason: "left".into(),
@@ -119,4 +126,33 @@ async fn sessions_end_with_the_last_group_that_allowed_them() {
         let still_open = tokio::time::timeout(Duration::from_millis(20), open.closed()).await;
         assert!(still_open.is_err());
     }
+}
+
+#[tokio::test]
+async fn snapshot_watermark_advances_monotonically_with_opens() {
+    let sessions = Sessions::default();
+    let (empty, w0) = sessions.local_snapshot();
+    assert!(empty.is_empty());
+    assert_eq!(w0, 0);
+
+    let first = sessions.open(new("sub-alice")).await;
+    let (snap1, w1) = sessions.local_snapshot();
+    assert_eq!(snap1.len(), 1);
+    assert_eq!(snap1[0].1, 1);
+    assert_eq!(w1, 1);
+
+    // A session opened after snap1 gets a strictly higher sequence than w1.
+    let second = sessions.open(new("sub-bob")).await;
+    let (snap2, w2) = sessions.local_snapshot();
+    assert_eq!(snap2.len(), 2);
+    assert_eq!(w2, 2);
+    let seq_second = snap2
+        .iter()
+        .find(|(info, _)| info.id == *second.id())
+        .unwrap()
+        .1;
+    assert!(seq_second > w1);
+
+    drop(first);
+    drop(second);
 }

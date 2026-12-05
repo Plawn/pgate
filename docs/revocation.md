@@ -89,7 +89,9 @@ Une session ne survit jamais à son certificat : un minuteur aligné sur son
   de quelques secondes, elle ne la perd pas. C'est ce qui borne le délai à
   moins de 5 s.
 - `sessions kill` ferme la session sur place si l'instance qui reçoit l'appel
-  la tient, sinon l'annonce par `NOTIFY` à celle qui la tient.
+  la tient, sinon persiste la demande dans `pgate_session_kills` et réveille
+  l'instance propriétaire par `NOTIFY` (la resynchronisation périodique
+  rattrape toute notification manquée).
 - Les verrous survivent aux redémarrages : une instance les lit **avant** de
   servir quoi que ce soit, et refuse de démarrer si la base d'état configurée
   ne répond pas. Les verrous expirés sont ignorés tout de suite et purgés au
@@ -148,7 +150,8 @@ Sur la cible de log `pgate::audit` :
 |---|---|
 | `identity_locked` | `sub`, `username`, `reason`, `author`, `expires_at` ; `sessions_closed` quand un administrateur le pose |
 | `identity_unlocked` | `sub`, `username`, `author` |
-| `session_killed` | `session`, `sub`, `username`, `author` |
+| `session_kill_requested` | `session`, `sub`, `username`, `database`, `role`, `target_instance`, `local`, `author` (demande acceptée par l'API) |
+| `session_killed` | `session`, `sub`, `username`, `database`, `role`, `author` (fermeture effective sur l'instance propriétaire) |
 | `session_withdrawn` | une session fermée parce qu'un groupe a été retiré ([`keycloak-sync.md`](keycloak-sync.md)) |
 | `pg_session_end` | `reason` = `revoked`, `killed`, `membership_changed`, `access_expired` ou `certificate_expired` |
 

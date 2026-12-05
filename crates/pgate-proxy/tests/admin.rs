@@ -231,7 +231,12 @@ async fn sessions_are_listed_and_closed_one_by_one(
         .send()
         .await
         .assert_ok();
-    assert_eq!(alice.closed().await, CloseReason::Killed);
+    assert_eq!(
+        alice.closed().await,
+        CloseReason::Killed {
+            author: Some(Username::of("carol")),
+        }
+    );
     app.delete("/api/v1/admin/sessions/nope")
         .bearer(&admin)
         .send()

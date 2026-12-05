@@ -1,14 +1,16 @@
-//! The open sessions of every instance.
+//! The open sessions of every instance, and pending administrator kill requests.
+
+use pgate_common::SessionId;
 
 use super::*;
 
 impl Store {
-    pub async fn session_opened(&self, session: &SessionInfo) -> Result<(), StoreError> {
+    pub async fn session_opened(&self, session: &SessionInfo, seq: u64) -> Result<(), StoreError> {
         sqlx::query(
             "INSERT INTO pgate_sessions \
                  (id, instance, sub, username, database, role, client_addr, started_at, expires_at, \
-                  application_name) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8), to_timestamp($9), $10) \
+                  application_name, instance_seq) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8), to_timestamp($9), $10, $11) \
              ON CONFLICT (id) DO NOTHING",
         )
         .bind(session.id.as_str())
@@ -21,27 +23,35 @@ impl Store {
         .bind(stamp(session.started_at) as f64)
         .bind(stamp(session.expires_at) as f64)
         .bind(session.application_name.as_deref())
+        .bind(stamp(seq))
         .execute(self.pool()?)
         .await?;
         Ok(())
     }
 
     pub async fn session_closed(&self, id: &str) -> Result<(), StoreError> {
+        let pool = self.pool()?;
         sqlx::query("DELETE FROM pgate_sessions WHERE id = $1")
             .bind(id)
-            .execute(self.pool()?)
+            .execute(pool)
+            .await?;
+        sqlx::query("DELETE FROM pgate_session_kills WHERE session_id = $1")
+            .bind(id)
+            .execute(pool)
             .await?;
         Ok(())
     }
 
-    /// Makes the rows of `instance` exactly the sessions it holds: refreshes
-    /// them, writes back the ones a store outage lost, drops the others.
+    /// Makes the rows of `instance` up to `watermark` match `open`: refreshes
+    /// them, writes back the ones a store outage lost, and drops stale rows
+    /// whose sequence is at most `watermark` so concurrent opens are preserved.
     pub async fn sync_sessions(
         &self,
         instance: &str,
-        open: &[SessionInfo],
+        open: &[(SessionInfo, u64)],
+        watermark: u64,
     ) -> Result<(), StoreError> {
-        let ids: Vec<String> = open.iter().map(|session| session.id.to_string()).collect();
+        let ids: Vec<String> = open.iter().map(|(session, _)| session.id.to_string()).collect();
         let refreshed: Vec<(String,)> = sqlx::query_as(
             "UPDATE pgate_sessions SET seen_at = now() \
              WHERE instance = $1 AND id = ANY($2) RETURNING id",
@@ -50,17 +60,73 @@ impl Store {
         .bind(&ids)
         .fetch_all(self.pool()?)
         .await?;
-        sqlx::query("DELETE FROM pgate_sessions WHERE instance = $1 AND id <> ALL($2)")
-            .bind(instance)
-            .bind(&ids)
-            .execute(self.pool()?)
-            .await?;
-        for session in open {
+        sqlx::query(
+            "DELETE FROM pgate_sessions \
+             WHERE instance = $1 AND id <> ALL($2) AND instance_seq <= $3",
+        )
+        .bind(instance)
+        .bind(&ids)
+        .bind(stamp(watermark))
+        .execute(self.pool()?)
+        .await?;
+        for (session, seq) in open {
             if !refreshed.iter().any(|(id,)| session.id == id.as_str()) {
-                self.session_opened(session).await?;
+                self.session_opened(session, *seq).await?;
             }
         }
         Ok(())
+    }
+
+    /// Persists a kill request for an open session and notifies the owning
+    /// instance in the same transaction. Returns `false` if no live session
+    /// matches `id`.
+    pub async fn request_session_kill(&self, id: &str, author: &str) -> Result<bool, StoreError> {
+        let mut tx = self.pool()?.begin().await?;
+        let exists: Option<(String,)> = sqlx::query_as(
+            "SELECT id FROM pgate_sessions \
+             WHERE id = $1 AND seen_at >= now() - make_interval(secs => $2)",
+        )
+        .bind(id)
+        .bind(SESSION_STALE_SECS as f64)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if exists.is_none() {
+            return Ok(false);
+        }
+        sqlx::query(
+            "INSERT INTO pgate_session_kills (session_id, author) VALUES ($1, $2) \
+             ON CONFLICT (session_id) DO UPDATE SET author = excluded.author, requested_at = now()",
+        )
+        .bind(id)
+        .bind(author)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("SELECT pg_notify($1, $2)")
+            .bind(KILL_CHANNEL)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Persisted kill requests that concern any of `ids`.
+    pub async fn pending_kills(
+        &self,
+        ids: &[SessionId],
+    ) -> Result<Vec<(SessionId, Username)>, StoreError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT session_id, author FROM pgate_session_kills WHERE session_id = ANY($1)",
+        )
+        .bind(texts(ids))
+        .fetch_all(self.pool()?)
+        .await?;
+        rows.into_iter()
+            .map(|(id, author)| Ok((name(id)?, name(author)?)))
+            .collect()
     }
 
     /// The sessions open on every live instance.

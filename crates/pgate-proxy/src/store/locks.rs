@@ -87,6 +87,14 @@ impl Store {
             .bind(SESSION_STALE_SECS as f64)
             .execute(pool)
             .await?;
+        sqlx::query(
+            "DELETE FROM pgate_session_kills \
+             WHERE requested_at < now() - make_interval(secs => $1) \
+               AND NOT EXISTS (SELECT 1 FROM pgate_sessions WHERE id = pgate_session_kills.session_id)",
+        )
+        .bind(SESSION_STALE_SECS as f64)
+        .execute(pool)
+        .await?;
         Ok(())
     }
 }

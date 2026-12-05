@@ -11,7 +11,7 @@ use crate::audit::Audit;
 use crate::controllers::certs::ensure_unlocked;
 use crate::locks::{Locks, SubLookup, unix_now};
 use crate::security::PgateIdentity;
-use crate::sessions::{CloseReason, Sessions};
+use crate::sessions::{CloseReason, KillOutcome, Sessions};
 use crate::store::StoreError;
 
 /// The filter of the audit trail that the console has and `AuditQuery`, which
@@ -208,17 +208,22 @@ impl AdminController {
             .into_iter()
             .find(|session| session.id == id.as_str())
             .ok_or_else(|| HttpError::not_found(format!("no open session \"{id}\"")))?;
-        if !self.sessions.kill(&id).await.map_err(store_error)? {
+        let outcome = self.sessions.kill(&id, &author).await.map_err(store_error)?;
+        if outcome == KillOutcome::NotFound {
             return Err(HttpError::not_found(format!("no open session \"{id}\"")));
         }
         tracing::warn!(
             target: "pgate::audit",
-            event = "session_killed",
+            event = "session_kill_requested",
             session = %id,
             sub = %session.sub,
             username = %session.username,
+            database = %session.database,
+            role = %session.role,
+            target_instance = %session.instance,
+            local = (outcome == KillOutcome::Closed),
             %author,
-            "session closed by an administrator"
+            "session close requested by an administrator"
         );
         Ok(Json(session))
     }

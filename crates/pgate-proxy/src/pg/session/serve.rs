@@ -237,6 +237,20 @@ pub(super) async fn serve(
     .await;
     open.finish().await;
 
+    if let End::Closed(CloseReason::Killed { ref author }) = end {
+        tracing::warn!(
+            target: "pgate::audit",
+            event = "session_killed",
+            session = %session_id,
+            sub = %identity.sub,
+            username = %identity.username,
+            %database,
+            %role,
+            author = author.as_deref(),
+            "session closed by an administrator"
+        );
+    }
+
     tracing::info!(
         target: "pgate::audit",
         event = "pg_session_end",

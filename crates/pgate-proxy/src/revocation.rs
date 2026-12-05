@@ -20,8 +20,8 @@ use crate::store::{ACCESS_CHANNEL, CANCEL_CHANNEL, KILL_CHANNEL, LOCKS_CHANNEL};
 /// Pause before listening again after the store connection failed.
 const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 
-/// Reads the locks and the withdrawals again and closes the sessions they
-/// condemn.
+/// Reads the locks, withdrawals and pending kill requests again and closes
+/// the sessions they condemn.
 pub async fn sync(locks: &Locks, sessions: &Sessions) -> bool {
     let synced = match locks.resync().await {
         Ok(()) => true,
@@ -38,6 +38,13 @@ pub async fn sync(locks: &Locks, sessions: &Sessions) -> bool {
     let withdrawn = sessions.close_withdrawn(locks.memberships());
     if withdrawn > 0 {
         tracing::info!(closed = withdrawn, "closing the sessions of withdrawn groups");
+    }
+    match sessions.apply_pending_kills().await {
+        Ok(0) => {}
+        Ok(killed) => tracing::info!(closed = killed, "closing sessions requested by an administrator"),
+        Err(error) => {
+            tracing::warn!(%error, "cannot read pending session kills from the state store");
+        }
     }
     synced
 }
@@ -125,7 +132,17 @@ pub async fn run(
                             sync(&locks, &sessions).await;
                         }
                         KILL_CHANNEL => {
-                            sessions.close(notification.payload(), CloseReason::Killed);
+                            let id = notification.payload();
+                            if sessions.contains_local(id)
+                                && let Err(error) = sessions.apply_pending_kills().await
+                            {
+                                tracing::warn!(
+                                    %error,
+                                    session = %id,
+                                    "cannot read pending kill details; closing session immediately"
+                                );
+                                sessions.close(id, CloseReason::Killed { author: None });
+                            }
                         }
                         // An access was approved on another instance.
                         ACCESS_CHANNEL => grants.sync().await,

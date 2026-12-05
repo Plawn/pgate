@@ -1,7 +1,7 @@
 {
   "name": "pgate",
   "displayName": "pgate",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Reach the team's PostgreSQL databases through pgate: read-only MCP tools, pgate run for the app and its migrations, access requests instead of passwords",
   "author": {
     "name": "pgate"

@@ -28,11 +28,13 @@ fn browser_login_stores_a_certificate_for_a_local_key() {
     );
 
     // The profile is named after the server.
-    let profile = home.profile(&format!("127.0.0.1-{}", stub.addr.port()));
-    let cert = std::fs::read_to_string(profile.join("cert.pem")).unwrap();
-    let key = std::fs::read_to_string(profile.join("key.pem")).unwrap();
+    let name = format!("127.0.0.1-{}", stub.addr.port());
+    let profile = home.profile(&name);
+    let gen_dir = home.generation(&name);
+    let cert = std::fs::read_to_string(gen_dir.join("cert.pem")).unwrap();
+    let key = std::fs::read_to_string(gen_dir.join("key.pem")).unwrap();
     assert_eq!(
-        std::fs::read_to_string(profile.join("ca.pem")).unwrap(),
+        std::fs::read_to_string(gen_dir.join("ca.pem")).unwrap(),
         stub.ca_pem
     );
 
@@ -54,14 +56,15 @@ fn browser_login_stores_a_certificate_for_a_local_key() {
     {
         use std::os::unix::fs::PermissionsExt;
         let mode = |p: PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(profile.join("key.pem")), 0o600);
-        assert_eq!(mode(profile.join("refresh_token")), 0o600);
+        assert_eq!(mode(gen_dir.join("key.pem")), 0o600);
+        assert_eq!(mode(gen_dir.join("refresh_token")), 0o600);
         assert_eq!(mode(profile.clone()), 0o700);
+        assert_eq!(mode(gen_dir.clone()), 0o700);
     }
 
     // The refresh token is kept, the access token is not.
     assert_eq!(
-        std::fs::read_to_string(profile.join("refresh_token")).unwrap(),
+        std::fs::read_to_string(gen_dir.join("refresh_token")).unwrap(),
         "refresh-2"
     );
     for file in files_under(&home.0) {
@@ -85,20 +88,27 @@ fn a_live_session_renews_the_certificate_without_a_new_login() {
     let stub = Stub::start();
     let home = Home::new("renew");
     assert_success(&home.login(&stub, &[]));
-    let profile = home.profile(&format!("127.0.0.1-{}", stub.addr.port()));
-    let first_key = std::fs::read_to_string(profile.join("key.pem")).unwrap();
+    let name = format!("127.0.0.1-{}", stub.addr.port());
+    let first_gen = home.generation(&name);
+    let first_key = std::fs::read_to_string(first_gen.join("key.pem")).unwrap();
 
     // No --server, no browser: the refresh token is enough.
     let renewed = home.run(&["login", "--no-browser"]);
     assert_success(&renewed);
     assert!(text(&renewed.stderr).contains("certificate renewed"));
     assert_eq!(stub.state().certificates, 2);
+    let second_gen = home.generation(&name);
+    assert_ne!(second_gen, first_gen);
+    assert!(
+        !first_gen.exists(),
+        "previous generation should be cleaned up"
+    );
     assert_ne!(
-        std::fs::read_to_string(profile.join("key.pem")).unwrap(),
+        std::fs::read_to_string(second_gen.join("key.pem")).unwrap(),
         first_key
     );
     // The provider rotated the refresh token; the new one was stored.
-    let stored = std::fs::read_to_string(profile.join("refresh_token")).unwrap();
+    let stored = std::fs::read_to_string(second_gen.join("refresh_token")).unwrap();
     assert!(stub.state().refresh_tokens.contains(&stored), "{stored}");
 
     // Session ended at the provider: the login goes through the browser again.
@@ -185,8 +195,9 @@ fn logout_revokes_the_session_and_removes_everything() {
     let stub = Stub::start();
     let home = Home::new("logout");
     assert_success(&home.login(&stub, &[]));
-    let profile = home.profile(&format!("127.0.0.1-{}", stub.addr.port()));
-    let token = std::fs::read_to_string(profile.join("refresh_token")).unwrap();
+    let name = format!("127.0.0.1-{}", stub.addr.port());
+    let profile = home.profile(&name);
+    let token = std::fs::read_to_string(home.generation(&name).join("refresh_token")).unwrap();
 
     let output = home.run(&["logout"]);
     assert_success(&output);

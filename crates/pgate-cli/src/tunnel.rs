@@ -181,18 +181,19 @@ impl Tunnel {
                 path.display()
             ))
         };
-        let certificates = CertificateDer::pem_file_iter(self.dir.cert_path())
+        let cert_path = self.dir.cert_path(&profile);
+        let key_path = self.dir.key_path(&profile);
+        let certificates = CertificateDer::pem_file_iter(&cert_path)
             .and_then(Iterator::collect::<Result<Vec<_>, _>>)
-            .map_err(|e| unreadable(self.dir.cert_path(), e))?;
-        let key = PrivateKeyDer::from_pem_file(self.dir.key_path())
-            .map_err(|e| unreadable(self.dir.key_path(), e))?;
+            .map_err(|e| unreadable(cert_path, e))?;
+        let key = PrivateKeyDer::from_pem_file(&key_path).map_err(|e| unreadable(key_path, e))?;
 
         let tls =
             |e: rustls::Error| Refusal::new(CONNECTION_FAILURE, format!("cannot set up TLS: {e}"));
         let builder = ClientConfig::builder_with_provider(crate::tls::provider())
             .with_safe_default_protocol_versions()
             .map_err(tls)?;
-        let builder = match self.dir.server_ca_path() {
+        let builder = match self.dir.server_ca_path(&profile) {
             Some(path) => {
                 let mut roots = RootCertStore::empty();
                 let anchors = CertificateDer::pem_file_iter(&path)

@@ -52,6 +52,25 @@ pub struct Profile {
     /// Where the PostgreSQL port of the server is, as of the last login.
     #[serde(default)]
     pub pg: Option<PgEndpoint>,
+    /// Active credential generation under `generations/<generation>/`.
+    /// `None` for legacy flat profiles written before generational storage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<String>,
+    /// Keyring account holding the refresh token when `token_store == Keyring`.
+    /// `None` falls back to the legacy profile name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_key: Option<String>,
+}
+
+impl Profile {
+    /// Account identifier in the system keyring for this profile generation.
+    pub fn keyring_account<'a>(&'a self, profile_name: &'a str) -> &'a str {
+        self.token_key.as_deref().unwrap_or(profile_name)
+    }
+}
+
+pub(super) fn is_valid_generation_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

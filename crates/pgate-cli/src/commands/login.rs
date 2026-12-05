@@ -26,7 +26,21 @@ pub fn login(options: LoginOptions) -> Result<()> {
         && let Ok(access_token) = session::access_token(&http, &dir, &mut profile)
     {
         let credentials = session::request_certificate(&http, &server, &access_token)?;
-        store_login(&http, &dir, &mut profile, &credentials)?;
+        let refresh_token = dir.load_refresh_token(&profile);
+        let preference = match profile.token_store {
+            TokenStore::Keyring => TokenStorePreference::Keyring,
+            TokenStore::File => TokenStorePreference::File,
+        };
+        let previous = profile.clone();
+        store_login(
+            &http,
+            &dir,
+            &mut profile,
+            Some(&previous),
+            &credentials,
+            refresh_token.as_deref(),
+            preference,
+        )?;
         home.set_current(&dir.name)?;
         eprintln!("Session still valid: certificate renewed.");
         return print_logged_in(&profile);
@@ -58,22 +72,11 @@ pub(super) fn fresh_login(
     };
     let credentials = session::request_certificate(http, &server, &tokens.access_token)?;
 
-    let token_store = match &tokens.refresh_token {
-        Some(token) => dir.save_refresh_token(token, preference)?,
-        None => {
-            eprintln!(
-                "warning: the identity provider gave no refresh token; \
-                 commands that call the API will ask you to log in again"
-            );
-            TokenStore::File
-        }
-    };
-    // The keyring entry of a previous login is not ours to leave behind.
-    if let Some(previous) = existing
-        && previous.token_store == TokenStore::Keyring
-        && token_store == TokenStore::File
-    {
-        dir.forget_keyring_token();
+    if tokens.refresh_token.is_none() {
+        eprintln!(
+            "warning: the identity provider gave no refresh token; \
+             commands that call the API will ask you to log in again"
+        );
     }
     let mut profile = Profile {
         server,
@@ -84,10 +87,20 @@ pub(super) fn fresh_login(
         identity: credentials.certificate.identity.clone(),
         serial: String::new(),
         not_after: 0,
-        token_store,
+        token_store: TokenStore::File,
         pg: None,
+        generation: None,
+        token_key: None,
     };
-    store_login(http, dir, &mut profile, &credentials)?;
+    store_login(
+        http,
+        dir,
+        &mut profile,
+        existing.as_ref(),
+        &credentials,
+        tokens.refresh_token.as_deref(),
+        preference,
+    )?;
     Ok((profile, tokens.access_token))
 }
 
@@ -187,24 +200,44 @@ pub(super) fn store_login(
     http: &Http,
     dir: &ProfileDir,
     profile: &mut Profile,
+    previous: Option<&Profile>,
     credentials: &Credentials,
+    refresh_token: Option<&str>,
+    token_preference: TokenStorePreference,
 ) -> Result<()> {
     let certificate = &credentials.certificate;
     profile.identity = certificate.identity.clone();
     profile.serial = certificate.serial.clone();
     profile.not_after = unix_secs(certificate.not_after);
-    dir.save_credentials(
-        &credentials.key_pem,
-        &credentials.cert_pem,
-        &credentials.ca_pem,
-    )?;
-    dir.save(profile)?;
-    // Last: a server that cannot say where its PostgreSQL port is must not
-    // cost the user the login they just went through.
-    if let Err(error) = session::refresh_pg_endpoint(http, dir, profile) {
-        eprintln!("warning: {error}");
-    }
-    Ok(())
+
+    // Best effort: a server that cannot say where its PostgreSQL port is must
+    // not cost the user the login they just went through. Keep the previous
+    // server CA when renewing if `/api/v1/proxy` could not be reached.
+    let server_ca = match session::pg_endpoint(http, &profile.server) {
+        Ok((endpoint, ca)) => {
+            profile.pg = Some(endpoint);
+            ca
+        }
+        Err(error) => {
+            eprintln!("warning: {error}");
+            previous
+                .and_then(|prev| dir.server_ca_path(prev))
+                .and_then(|path| std::fs::read_to_string(path).ok())
+        }
+    };
+
+    dir.commit_generation(
+        profile,
+        previous,
+        crate::store::NewGeneration {
+            key_pem: &credentials.key_pem,
+            cert_pem: &credentials.cert_pem,
+            ca_pem: &credentials.ca_pem,
+            server_ca_pem: server_ca.as_deref(),
+            refresh_token,
+            token_preference,
+        },
+    )
 }
 
 pub(super) fn print_logged_in(profile: &Profile) -> Result<()> {

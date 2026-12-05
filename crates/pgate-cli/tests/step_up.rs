@@ -27,8 +27,8 @@ fn stub_asking(step_up: serde_json::Value, levels: bool) -> Stub {
 
 /// How the certificate of the profile says its holder authenticated.
 fn authentication(home: &Home, stub: &Stub) -> Authentication {
-    let profile = home.profile(&format!("127.0.0.1-{}", stub.addr.port()));
-    let cert = std::fs::read_to_string(profile.join("cert.pem")).unwrap();
+    let gen_dir = home.generation(&format!("127.0.0.1-{}", stub.addr.port()));
+    let cert = std::fs::read_to_string(gen_dir.join("cert.pem")).unwrap();
     let trust = TrustStore::from_pems([stub.ca_pem.as_str()]).unwrap();
     let verified = trust.verify_pem(&cert, SystemTime::now()).unwrap();
     verified.identity.authentication

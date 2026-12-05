@@ -191,6 +191,11 @@ impl Home {
         self.0.join("profiles").join(name)
     }
 
+    /// Directory holding the active generation's credentials for `profile_dir`.
+    pub fn generation(&self, name: &str) -> PathBuf {
+        active_generation(&self.profile(name))
+    }
+
     /// Runs a browser login to its end, playing the browser and the user.
     pub fn login(&self, stub: &Stub, extra: &[&str]) -> Output {
         let server = stub.url();
@@ -206,6 +211,15 @@ impl Home {
 impl Drop for Home {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn active_generation(profile_dir: &std::path::Path) -> PathBuf {
+    let text = std::fs::read_to_string(profile_dir.join("profile.json")).unwrap();
+    let json: Value = serde_json::from_str(&text).unwrap();
+    match json["generation"].as_str() {
+        Some(gen_id) => profile_dir.join("generations").join(gen_id),
+        None => profile_dir.to_path_buf(),
     }
 }
 

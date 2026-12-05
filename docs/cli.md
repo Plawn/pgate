@@ -69,12 +69,12 @@ connecté à son serveur, entre `PGATE_PROFILE` et le profil courant
 | Fichier | Contenu |
 |---|---|
 | `current` | Nom du profil courant. |
-| `profiles/<nom>/key.pem` | Clé privée, `0600`. Régénérée à chaque certificat. |
-| `profiles/<nom>/cert.pem` | Certificat client. |
-| `profiles/<nom>/ca.pem` | CA des certificats utilisateurs renvoyée par `pgated`. |
-| `profiles/<nom>/server-ca.pem` | CA du certificat **serveur** du port PostgreSQL, quand `pgated` en annonce une (`GET /api/v1/proxy`). Absent si le serveur a un certificat de CA publique. |
-| `profiles/<nom>/profile.json` | Serveur, realm, identité, série et expiration du certificat, adresse du port PostgreSQL. |
-| `profiles/<nom>/refresh_token` | Refresh token, `0600` — seulement sans trousseau. |
+| `profiles/<nom>/profile.json` | Serveur, realm, identité, série et expiration du certificat, adresse du port PostgreSQL et génération active (remplacé atomiquement). |
+| `profiles/<nom>/generations/<id>/key.pem` | Clé privée, `0600`. Régénérée à chaque certificat. |
+| `profiles/<nom>/generations/<id>/cert.pem` | Certificat client. |
+| `profiles/<nom>/generations/<id>/ca.pem` | CA des certificats utilisateurs renvoyée par `pgated`. |
+| `profiles/<nom>/generations/<id>/server-ca.pem` | CA du certificat **serveur** du port PostgreSQL, quand `pgated` en annonce une (`GET /api/v1/proxy`). Absent si le serveur a un certificat de CA publique. |
+| `profiles/<nom>/generations/<id>/refresh_token` | Refresh token, `0600` — seulement sans trousseau. |
 
 Le refresh token va dans le trousseau du système (service `pgate`) quand il
 fonctionne, sinon dans le fichier ci-dessus. `PGATE_TOKEN_STORE` force le

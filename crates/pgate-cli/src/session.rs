@@ -20,7 +20,7 @@ pub const LOGIN_AGAIN: &str = "your session has expired or was revoked: run `pga
 /// one replaces the old one in the store.
 pub fn access_token(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<String> {
     let refresh_token = dir
-        .load_refresh_token(profile.token_store)
+        .load_refresh_token(profile)
         .ok_or_else(|| fail_as(ErrorKind::NotLoggedIn, LOGIN_AGAIN))?;
     let tokens = oidc::refresh(
         http,
@@ -37,7 +37,7 @@ pub fn access_token(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Res
             crate::store::TokenStore::Keyring => TokenStorePreference::Keyring,
             crate::store::TokenStore::File => TokenStorePreference::File,
         };
-        dir.save_refresh_token(&rotated, preference)?;
+        dir.save_refresh_token(profile, &rotated, preference)?;
     }
     Ok(tokens.access_token)
 }
@@ -85,7 +85,7 @@ pub fn pg_endpoint(http: &Http, server: &str) -> Result<(PgEndpoint, Option<Stri
 /// the profile and its directory.
 pub fn refresh_pg_endpoint(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<()> {
     let (endpoint, ca) = pg_endpoint(http, &profile.server)?;
-    dir.save_server_ca(ca.as_deref())?;
+    dir.save_server_ca(profile, ca.as_deref())?;
     profile.pg = Some(endpoint);
     dir.save(profile)
 }

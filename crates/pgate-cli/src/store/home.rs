@@ -4,17 +4,23 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::atomic::write_atomic;
+use super::generation::delete_keyring_account;
 use super::names::is_valid_profile_name;
-use super::profile::{Profile, TokenStore, TokenStorePreference};
+use super::profile::{Profile, TokenStore, TokenStorePreference, is_valid_generation_id};
 use crate::error::{Result, fail};
 
-const KEYRING_SERVICE: &str = "pgate";
+pub(super) const KEYRING_SERVICE: &str = "pgate";
 
 pub struct Home {
     root: PathBuf,
 }
 
 impl Home {
+    #[cfg(test)]
+    pub(super) fn from_root(root: PathBuf) -> Self {
+        Self { root }
+    }
+
     /// `$PGATE_HOME`, or `~/.pgate`.
     pub fn locate() -> Result<Self> {
         let root = match std::env::var_os("PGATE_HOME") {
@@ -64,31 +70,47 @@ impl Home {
 
 pub struct ProfileDir {
     pub name: String,
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
 }
 
 impl ProfileDir {
-    pub fn key_path(&self) -> PathBuf {
-        self.dir.join("key.pem")
+    pub(super) fn generations_dir(&self) -> PathBuf {
+        self.dir.join("generations")
     }
 
-    pub fn cert_path(&self) -> PathBuf {
-        self.dir.join("cert.pem")
+    pub(super) fn generation_dir(&self, id: &str) -> PathBuf {
+        self.generations_dir().join(id)
     }
 
-    pub fn ca_path(&self) -> PathBuf {
-        self.dir.join("ca.pem")
+    fn active_dir(&self, profile: &Profile) -> PathBuf {
+        match profile.generation.as_deref() {
+            Some(gen_id) => self.generation_dir(gen_id),
+            None => self.dir.clone(),
+        }
+    }
+
+    pub fn key_path(&self, profile: &Profile) -> PathBuf {
+        self.active_dir(profile).join("key.pem")
+    }
+
+    pub fn cert_path(&self, profile: &Profile) -> PathBuf {
+        self.active_dir(profile).join("cert.pem")
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn ca_path(&self, profile: &Profile) -> PathBuf {
+        self.active_dir(profile).join("ca.pem")
     }
 
     /// The CA the PostgreSQL port of the server is verified against; `None`
     /// when the server relies on the trust store of the machine.
-    pub fn server_ca_path(&self) -> Option<PathBuf> {
-        let path = self.dir.join("server-ca.pem");
+    pub fn server_ca_path(&self, profile: &Profile) -> Option<PathBuf> {
+        let path = self.active_dir(profile).join("server-ca.pem");
         path.is_file().then_some(path)
     }
 
-    pub fn save_server_ca(&self, ca_pem: Option<&str>) -> Result<()> {
-        let path = self.dir.join("server-ca.pem");
+    pub fn save_server_ca(&self, profile: &Profile, ca_pem: Option<&str>) -> Result<()> {
+        let path = self.active_dir(profile).join("server-ca.pem");
         match ca_pem {
             Some(pem) => write_atomic(&path, pem.as_bytes(), false),
             None => match fs::remove_file(&path) {
@@ -100,12 +122,15 @@ impl ProfileDir {
         }
     }
 
-    fn token_path(&self) -> PathBuf {
-        self.dir.join("refresh_token")
+    fn token_path(&self, profile: &Profile) -> PathBuf {
+        self.active_dir(profile).join("refresh_token")
     }
 
-    fn keyring_entry(&self) -> std::result::Result<keyring::Entry, keyring::Error> {
-        keyring::Entry::new(KEYRING_SERVICE, &self.name)
+    fn keyring_entry(
+        &self,
+        profile: &Profile,
+    ) -> std::result::Result<keyring::Entry, keyring::Error> {
+        keyring::Entry::new(KEYRING_SERVICE, profile.keyring_account(&self.name))
     }
 
     /// `None` when nobody is logged in on this profile.
@@ -116,12 +141,21 @@ impl ProfileDir {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(fail(format!("{}: {e}", path.display()))),
         };
-        serde_json::from_str(&text).map(Some).map_err(|e| {
+        let profile: Profile = serde_json::from_str(&text).map_err(|e| {
             fail(format!(
                 "{} is damaged ({e}); run `pgate login`",
                 path.display()
             ))
-        })
+        })?;
+        if let Some(gen_id) = &profile.generation
+            && !is_valid_generation_id(gen_id)
+        {
+            return Err(fail(format!(
+                "{} has an invalid generation `{gen_id}`; run `pgate login`",
+                path.display()
+            )));
+        }
+        Ok(Some(profile))
     }
 
     pub fn save(&self, profile: &Profile) -> Result<()> {
@@ -129,26 +163,21 @@ impl ProfileDir {
         write_atomic(&self.dir.join("profile.json"), &text, false)
     }
 
-    /// Stores key, certificate and CA of a fresh login.
-    pub fn save_credentials(&self, key_pem: &str, cert_pem: &str, ca_pem: &str) -> Result<()> {
-        write_atomic(&self.key_path(), key_pem.as_bytes(), true)?;
-        write_atomic(&self.cert_path(), cert_pem.as_bytes(), false)?;
-        write_atomic(&self.ca_path(), ca_pem.as_bytes(), false)
-    }
-
-    /// Stores the refresh token and says where it went.
+    /// Updates the refresh token in place for the active generation (used on
+    /// OIDC token rotation outside a full login).
     pub fn save_refresh_token(
         &self,
+        profile: &Profile,
         token: &str,
         preference: TokenStorePreference,
     ) -> Result<TokenStore> {
         if preference != TokenStorePreference::File {
             match self
-                .keyring_entry()
+                .keyring_entry(profile)
                 .and_then(|entry| entry.set_password(token))
             {
                 Ok(()) => {
-                    let _ = fs::remove_file(self.token_path());
+                    let _ = fs::remove_file(self.token_path(profile));
                     return Ok(TokenStore::Keyring);
                 }
                 Err(e) if preference == TokenStorePreference::Keyring => {
@@ -158,30 +187,25 @@ impl ProfileDir {
                 Err(_) => {}
             }
         }
-        write_atomic(&self.token_path(), token.as_bytes(), true)?;
+        write_atomic(&self.token_path(profile), token.as_bytes(), true)?;
         Ok(TokenStore::File)
     }
 
-    pub fn load_refresh_token(&self, store: TokenStore) -> Option<String> {
-        let token = match store {
-            TokenStore::Keyring => self.keyring_entry().ok()?.get_password().ok()?,
-            TokenStore::File => fs::read_to_string(self.token_path()).ok()?,
+    pub fn load_refresh_token(&self, profile: &Profile) -> Option<String> {
+        let token = match profile.token_store {
+            TokenStore::Keyring => self.keyring_entry(profile).ok()?.get_password().ok()?,
+            TokenStore::File => fs::read_to_string(self.token_path(profile)).ok()?,
         };
         let token = token.trim();
         (!token.is_empty()).then(|| token.to_owned())
     }
 
-    /// Drops the keyring entry of this profile, if any.
-    pub fn forget_keyring_token(&self) {
-        if let Ok(entry) = self.keyring_entry() {
-            let _ = entry.delete_credential();
-        }
-    }
-
     /// Removes key, certificate, token and profile. Missing pieces are fine.
-    pub fn delete(&self, store: Option<TokenStore>) -> Result<()> {
-        if store == Some(TokenStore::Keyring) {
-            self.forget_keyring_token();
+    pub fn delete(&self, profile: Option<&Profile>) -> Result<()> {
+        if let Some(profile) = profile
+            && profile.token_store == TokenStore::Keyring
+        {
+            delete_keyring_account(profile.keyring_account(&self.name));
         }
         match fs::remove_dir_all(&self.dir) {
             Ok(()) => Ok(()),

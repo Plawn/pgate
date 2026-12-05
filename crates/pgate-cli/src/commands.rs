@@ -63,7 +63,7 @@ pub fn logout(profile: Option<String>) -> Result<()> {
     // End the session at the identity provider first: once the local token is
     // gone nobody can revoke it any more.
     let revoked = match (
-        dir.load_refresh_token(profile.token_store),
+        dir.load_refresh_token(&profile),
         &profile.revocation_endpoint,
     ) {
         (Some(token), Some(endpoint)) => {
@@ -73,7 +73,7 @@ pub fn logout(profile: Option<String>) -> Result<()> {
         (Some(_), None) => Err(fail("the identity provider has no revocation endpoint")),
     };
 
-    dir.delete(Some(profile.token_store))?;
+    dir.delete(Some(&profile))?;
     if home.current().as_deref() == Some(dir.name.as_str()) {
         home.clear_current();
     }

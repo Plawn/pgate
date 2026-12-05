@@ -19,7 +19,7 @@ fn env_prints_the_libpq_environment() {
         "ca": "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
     });
     assert_success(&home.login(&stub, &[]));
-    let dir = profile_path(&home, &stub);
+    let dir = active_generation(&profile_path(&home, &stub));
     let dir = dir.display();
 
     let env = home.run(&["db", "env", "my db", "--role", "demo_rw"]);
@@ -67,7 +67,7 @@ fn connect_hands_the_certificate_to_psql() {
     let home = Home::new("db-connect");
     stub.state().proxy = json!({ "host": null, "port": 6432, "ca": "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n" });
     assert_success(&home.login(&stub, &[]));
-    let dir = profile_path(&home, &stub);
+    let dir = active_generation(&profile_path(&home, &stub));
     let dir = dir.display();
 
     // A psql that tells what it was given.

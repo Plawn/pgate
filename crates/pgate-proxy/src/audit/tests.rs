@@ -157,3 +157,108 @@ async fn a_search_by_application_reads_a_part_of_it_case_aside() {
     let all = audit.search_by(&AuditQuery::default(), Some(" ")).await;
     assert_eq!(all.unwrap().len(), 4);
 }
+
+fn persisted_event(seq: usize) -> AuditEvent {
+    AuditEvent {
+        at_ms: seq as u64,
+        instance: "i-1".into(),
+        event: format!("e-{seq}"),
+        sub: None,
+        username: None,
+        session: None,
+        database: None,
+        detail: Default::default(),
+    }
+}
+
+#[tokio::test]
+async fn failed_flush_keeps_events_recorded_in_flight_in_order() {
+    let audit = Audit {
+        inner: Arc::new(Inner {
+            store: Store::memory(),
+            persisted: true,
+            instance: "i-1".into(),
+            retention: None,
+            pending: Mutex::default(),
+            recent: Mutex::default(),
+            flushing: tokio::sync::Mutex::default(),
+        }),
+    };
+    for seq in 0..3 {
+        audit.record(persisted_event(seq));
+    }
+
+    // Take the batch, record concurrent events while the store write fails,
+    // and verify requeue keeps both in exact chronological order.
+    let batch = audit.take_pending();
+    audit.record(persisted_event(3));
+    audit.record(persisted_event(4));
+    audit.requeue_failed(batch.into_iter().skip(1));
+
+    let names: Vec<String> = audit
+        .inner
+        .pending
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|event| event.event.clone())
+        .collect();
+    assert_eq!(names, ["e-1", "e-2", "e-3", "e-4"]);
+}
+
+#[tokio::test]
+async fn failed_flush_drops_oldest_past_pending_max_and_counts_them() {
+    let audit = Audit {
+        inner: Arc::new(Inner {
+            store: Store::memory(),
+            persisted: true,
+            instance: "i-1".into(),
+            retention: None,
+            pending: Mutex::default(),
+            recent: Mutex::default(),
+            flushing: tokio::sync::Mutex::default(),
+        }),
+    };
+    for seq in 0..PENDING_MAX {
+        audit.record(persisted_event(seq));
+    }
+    let before = METRICS.audit_dropped.get();
+    let batch = audit.take_pending();
+    for seq in PENDING_MAX..PENDING_MAX + 5 {
+        audit.record(persisted_event(seq));
+    }
+    audit.requeue_failed(batch.into_iter());
+    assert_eq!(METRICS.audit_dropped.get() - before, 5);
+    let pending = audit.inner.pending.lock().unwrap();
+    assert_eq!(pending.len(), PENDING_MAX);
+    assert_eq!(pending.front().unwrap().event, "e-5");
+    assert_eq!(pending.back().unwrap().event, format!("e-{}", PENDING_MAX + 4));
+}
+
+#[test]
+fn concurrent_records_during_requeue_are_never_lost() {
+    let audit = Audit {
+        inner: Arc::new(Inner {
+            store: Store::memory(),
+            persisted: true,
+            instance: "i-1".into(),
+            retention: None,
+            pending: Mutex::default(),
+            recent: Mutex::default(),
+            flushing: tokio::sync::Mutex::default(),
+        }),
+    };
+    let producer = audit.clone();
+    let handle = std::thread::spawn(move || {
+        for seq in 0..500 {
+            producer.record(persisted_event(10_000 + seq));
+        }
+    });
+    for round in 0..200 {
+        let batch = audit.take_pending();
+        audit.requeue_failed(std::iter::once(persisted_event(round)).chain(batch));
+    }
+    handle.join().unwrap();
+    let pending = audit.inner.pending.lock().unwrap();
+    assert_eq!(pending.len(), 700);
+}

@@ -59,7 +59,7 @@ struct Inner {
     instance: String,
     /// `None`: kept forever.
     retention: Option<Duration>,
-    pending: Mutex<Vec<AuditEvent>>,
+    pending: Mutex<VecDeque<AuditEvent>>,
     recent: Mutex<VecDeque<AuditEvent>>,
     /// One writer at a time: batches reach the store in order.
     flushing: tokio::sync::Mutex<()>,
@@ -99,9 +99,9 @@ impl Audit {
             let mut pending = self.inner.pending.lock().unwrap_or_else(|e| e.into_inner());
             if pending.len() >= PENDING_MAX {
                 METRICS.audit_dropped.inc();
-                pending.remove(0);
+                pending.pop_front();
             }
-            pending.push(event);
+            pending.push_back(event);
         } else {
             let mut recent = self.inner.recent.lock().unwrap_or_else(|e| e.into_inner());
             if recent.len() >= RECENT_MAX {
@@ -118,8 +118,7 @@ impl Audit {
             return Ok(());
         }
         let _writer = self.inner.flushing.lock().await;
-        let take = || std::mem::take(&mut *self.inner.pending.lock().unwrap_or_else(|e| e.into_inner()));
-        let batch = take();
+        let batch = self.take_pending();
         let mut written = 0;
         let mut failed = None;
         for rows in batch.chunks(BATCH) {
@@ -130,17 +129,31 @@ impl Audit {
             written += rows.len();
         }
         let Some(error) = failed else { return Ok(()) };
-        // Back in front of what arrived meanwhile, oldest dropped if the
-        // store has been away for too long.
-        let mut kept: Vec<AuditEvent> = batch.into_iter().skip(written).collect();
-        kept.extend(take());
-        let excess = kept.len().saturating_sub(PENDING_MAX);
+        self.requeue_failed(batch.into_iter().skip(written));
+        Err(error)
+    }
+
+    fn take_pending(&self) -> Vec<AuditEvent> {
+        self.inner
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain(..)
+            .collect()
+    }
+
+    /// Puts failed events back ahead of anything recorded in the meantime,
+    /// under one lock acquisition so concurrent `record` calls are never lost.
+    fn requeue_failed(&self, unwritten: impl DoubleEndedIterator<Item = AuditEvent>) {
+        let mut pending = self.inner.pending.lock().unwrap_or_else(|e| e.into_inner());
+        for event in unwritten.rev() {
+            pending.push_front(event);
+        }
+        let excess = pending.len().saturating_sub(PENDING_MAX);
         if excess > 0 {
             METRICS.audit_dropped.inc_by(excess as u64);
-            kept.drain(..excess);
+            pending.drain(..excess);
         }
-        *self.inner.pending.lock().unwrap_or_else(|e| e.into_inner()) = kept;
-        Err(error)
     }
 
     /// The events `query` asks for, most recent first.

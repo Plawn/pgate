@@ -21,12 +21,12 @@ pgate:
     # Set it empty when tls_cert comes from a CA the client machines trust.
     tls_ca: ${PGATE_PG_TLS_CA:../../dev/certs/pgated.crt}
     # Key exchange of the port: prefer-pq (hybrid X25519MLKEM768 first,
-    # classical otherwise), require-pq or classical (docs/post-quantum.md).
+    # classical otherwise), require-pq or classical (docs/connections/post-quantum.md).
     # tls_key_exchange: prefer-pq
     # Where clients reach the port, when it is not the host of the API.
     public_host: ${PGATE_PG_PUBLIC_HOST:}
     # true behind a TCP load balancer that sends the PROXY protocol (v1/v2):
-    # the audit then names the client, not the balancer. See docs/deployment.md.
+    # the audit then names the client, not the balancer. See docs/deploy/deployment.md.
     proxy_protocol: ${PGATE_PG_PROXY_PROTOCOL:false}
     max_sessions: 512
     handshake_timeout_secs: 10
@@ -36,7 +36,7 @@ pgate:
     shutdown_timeout_secs: 5
 
   auth:
-    # The Keycloak realm; see docs/keycloak.md.
+    # The Keycloak realm; see docs/identity/keycloak.md.
     issuer: ${PGATE_AUTH_ISSUER:http://localhost:8081/realms/pgate}
     # Empty: <issuer>/protocol/openid-connect/certs.
     jwks_url: ${PGATE_AUTH_JWKS_URL:}
@@ -50,7 +50,7 @@ pgate:
 
 
   # The read-only web console for administrators, under /console; see
-  # docs/console.md. false: nothing is served there.
+  # docs/observability/console.md. false: nothing is served there.
   console:
     enabled: ${PGATE_CONSOLE_ENABLED:true}
     # Public Keycloak client the page logs in with. Its tokens only read.
@@ -65,14 +65,14 @@ pgate:
       window_secs: 60
 
   ca:
-    # Created with `pgated ca init --cert … --key …`; see docs/certificates.md.
+    # Created with `pgated ca init --cert … --key …`; see docs/reference/certificates.md.
     cert: ${PGATE_CA_CERT:../../dev/certs/user-ca.crt}
     key: ${PGATE_CA_KEY:../../dev/certs/user-ca.key}
     # trusted: [/etc/pgate/user-ca-previous.crt]   # during a CA rotation
     cert_ttl_secs: 28800 # 8 h
 
   # The CA of the certificates pgated presents to the databases whose `auth`
-  # is `cert` (docs/upstream-cert-auth.md). Never the user CA above.
+  # is `cert` (docs/connections/upstream-cert-auth.md). Never the user CA above.
   database_ca:
     cert: ${PGATE_DATABASE_CA_CERT:}
     key: ${PGATE_DATABASE_CA_KEY:}
@@ -86,10 +86,10 @@ pgate:
       tls_ca: ${PGATE_DEMO_TLS_CA:../../dev/certs/target-ca.crt}
       # Key exchange towards the target, as on the port.
       # tls_key_exchange: prefer-pq
-      # true: every statement goes to the audit trail (docs/audit.md).
+      # true: every statement goes to the audit trail (docs/observability/audit.md).
       log_queries: ${PGATE_DEMO_LOG_QUERIES:false}
       # true: what each session runs and how the target answers is kept in
-      # the archive of `recording` below (docs/session-recording.md).
+      # the archive of `recording` below (docs/observability/session-recording.md).
       record_sessions: ${PGATE_DEMO_RECORD_SESSIONS:false}
       roles:
         demo_ro:
@@ -111,7 +111,7 @@ pgate:
         database: demo
         roles: [demo_ro, demo_rw]
     # Roles a group may ask for, for a time, with a reason: a member of an
-    # `approvers` group answers, never the requester (docs/access-requests.md).
+    # `approvers` group answers, never the requester (docs/access/access-requests.md).
     # Needs the state store below.
     requestable:
       - group: db-app-read
@@ -127,7 +127,7 @@ pgate:
     webhook_timeout_secs: 5
 
   # Where the sessions of the databases with `record_sessions: true` are
-  # kept: an S3 bucket created with Object Lock (docs/session-recording.md).
+  # kept: an S3 bucket created with Object Lock (docs/observability/session-recording.md).
   recording:
     # Empty: no archive, and a database that asks for recordings refuses
     # pgated its start.
@@ -142,7 +142,7 @@ pgate:
     retention_days: 365
 
   # Following Keycloak between two logins: users disabled or deleted there
-  # are locked, groups taken away are withdrawn; see docs/revocation.md.
+  # are locked, groups taken away are withdrawn; see docs/access/revocation.md.
   keycloak_sync:
     # Confidential client whose service account may read users and their
     # groups (view-users of realm-management), nothing else.
@@ -157,7 +157,7 @@ pgate:
     admin_url: ${PGATE_KEYCLOAK_ADMIN_URL:}
 
   # The directory telling of a change instead of being asked:
-  # POST /api/v1/sync/users, see docs/sync-webhook.md.
+  # POST /api/v1/sync/users, see docs/identity/sync-webhook.md.
   sync_webhook:
     # Bearer token of the caller. Empty: the route does not exist. The
     # default is a development secret.

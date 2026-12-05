@@ -63,7 +63,7 @@ jobs:
 
       - name: Build
         env:
-          # aws-lc, the TLS provider of the CLI (docs/post-quantum.md), has
+          # aws-lc, the TLS provider of the CLI (docs/connections/post-quantum.md), has
           # assembly that NASM builds on Windows: the runner has none, the
           # crate ships the objects.
           AWS_LC_SYS_PREBUILT_NASM: "1"

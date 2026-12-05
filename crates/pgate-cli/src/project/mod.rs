@@ -1,6 +1,6 @@
 //! `.pgate.toml`: what a repository says of the pgate server, the databases
 //! and the roles it works with, so that commands run inside it need no
-//! argument. See `docs/project-file.md`.
+//! argument. See `docs/usage/project-file.md`.
 
 mod file;
 mod find;

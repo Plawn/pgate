@@ -1,5 +1,5 @@
 //! The documents of `--json` for the administrators and the access
-//! requests (docs/cli-json.md), against the stub.
+//! requests (docs/usage/cli-json.md), against the stub.
 
 mod common;
 

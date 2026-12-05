@@ -1,5 +1,5 @@
 //! Gathers the web console for `src/console/assets.rs` to embed: the front
-//! built in `console/dist` (`bun run build`, see docs/console.md), else a page
+//! built in `console/dist` (`bun run build`, see docs/observability/console.md), else a page
 //! saying it was not built, so that `cargo build` needs nothing but cargo.
 
 use std::path::Path;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `pgate mcp` against the real pgated and the demo database (docs/mcp.md),
+# `pgate mcp` against the real pgated and the demo database (docs/usage/mcp.md),
 # for run.sh which sources this file: an agent, played by mcp.py, greets the
 # server, reads the databases and a table, queries, is refused what writes
 # and what its user may not open, and its sessions are found in the audit

@@ -1,5 +1,5 @@
 //! The kinds of failure a script can tell apart, their exit codes and their
-//! codes in JSON (docs/cli.md, docs/cli-json.md); and how a refusal of
+//! codes in JSON (docs/usage/cli.md, docs/usage/cli-json.md); and how a refusal of
 //! pgated, over HTTP or in PostgreSQL, is sorted into them.
 
 use std::process::ExitCode;

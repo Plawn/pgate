@@ -14,7 +14,7 @@ use crate::security::PgateIdentity;
 
 /// Access for a time, on request. Asking needs a valid Keycloak access
 /// token; answering needs, on top, to belong to an approver group of the
-/// policy. See docs/access-requests.md.
+/// policy. See docs/access/access-requests.md.
 #[controller(path = "/api/v1")]
 pub struct RequestsController {
     #[inject(identity)]

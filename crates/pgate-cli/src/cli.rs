@@ -26,7 +26,7 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub profile: Option<String>,
     /// Output for programs: one JSON document on stdout, errors as JSON on
-    /// stderr (docs/cli-json.md).
+    /// stderr (docs/usage/cli-json.md).
     #[arg(long, global = true)]
     pub json: bool,
     #[command(subcommand)]
@@ -85,7 +85,7 @@ pub enum Command {
         command: Vec<String>,
     },
     /// Serve the databases to a coding agent, read only, over the Model
-    /// Context Protocol on stdin and stdout (docs/mcp.md).
+    /// Context Protocol on stdin and stdout (docs/usage/mcp.md).
     Mcp {
         /// Look for the project file from this directory rather than the
         /// current one: `${CLAUDE_PROJECT_DIR}` in a Claude Code plugin.

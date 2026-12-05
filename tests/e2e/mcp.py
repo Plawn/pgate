@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """`mcp.py <client name> <command…>`: a coding agent in front of `pgate mcp`
-(docs/mcp.md), for mcp.sh. It says hello under the client name, lists the
+(docs/usage/mcp.md), for mcp.sh. It says hello under the client name, lists the
 tools, then makes the calls read on its standard input, one per line as
 `<label> <tool> <arguments in JSON>`, and prints one document: `hello`,
 `tools`, and for each label `error`, `text` and, when the text of the tool

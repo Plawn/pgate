@@ -16,7 +16,7 @@ pgate:
       dbname: demo
       tls: verify-full
       tls_ca: /tls/target-ca.crt
-      # Every statement goes to the audit trail (docs/audit.md).
+      # Every statement goes to the audit trail (docs/observability/audit.md).
       log_queries: true
       roles:
         demo_ro:

@@ -1,5 +1,5 @@
 //! The web console: what `pgate admin` shows, in a browser, for the
-//! administrators. See docs/console.md.
+//! administrators. See docs/observability/console.md.
 //!
 //! The page is static files embedded in the binary and talks to the control
 //! API with a Keycloak token of its own client. It only reads: the page has

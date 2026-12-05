@@ -1,5 +1,5 @@
 //! What `pgate db query` and `pgate db schema` print: a table and lines for
-//! a person, one document with `--json` (docs/cli-json.md).
+//! a person, one document with `--json` (docs/usage/cli-json.md).
 
 use pgate_common::{DatabaseName, RoleName};
 use serde_json::{Value, json};

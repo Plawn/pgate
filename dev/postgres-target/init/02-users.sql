@@ -1,5 +1,5 @@
 -- The users of the example project of examples/claude-code: what an agent is
--- asked to count there (docs/claude-code.md). Three of five are active.
+-- asked to count there (docs/usage/claude-code.md). Three of five are active.
 CREATE TABLE users (
     id         integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     email      text NOT NULL UNIQUE,

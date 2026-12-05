@@ -1,6 +1,6 @@
 //! The `application_name` the tunnel announces: what pgated keeps on the
 //! session, in the audit trail and in `pgate admin sessions`
-//! (docs/audit.md). A declaration, not a proof; it says which program of
+//! (docs/observability/audit.md). A declaration, not a proof; it says which program of
 //! pgate opened the session, and what the client says it is.
 
 use std::fmt;

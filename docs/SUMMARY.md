@@ -4,46 +4,58 @@
 
 # Utiliser pgate
 
-- [Guide utilisateur](user-guide.md)
-- [CLI `pgate`](cli.md)
-  - [Fichier projet `.pgate.toml`](project-file.md)
-  - [`pgate run`](cli-run.md)
-  - [`pgate mcp` : un agent de code](mcp.md)
-  - [Claude Code avec pgate](claude-code.md)
-  - [Sorties JSON](cli-json.md)
-  - [Administration](cli-admin.md)
-- [Compatibilité des clients](compatibility.md)
+- [Guide utilisateur](usage/user-guide.md)
+- [CLI `pgate`](usage/cli.md)
+  - [Fichier projet `.pgate.toml`](usage/project-file.md)
+  - [`pgate run`](usage/cli-run.md)
+  - [Sorties JSON](usage/cli-json.md)
+  - [Administration](usage/cli-admin.md)
+- [Agents de code](usage/mcp.md)
+  - [Claude Code avec pgate](usage/claude-code.md)
+- [Compatibilité des clients](usage/compatibility.md)
 
-# Déployer et exploiter
+# Déployer
 
-- [Démarrage rapide en local](quickstart.md)
-- [Déploiement](deployment.md)
-  - [Rotation de la CA utilisateurs](ca-rotation.md)
-- [Configuration de référence](configuration.md)
-- [Keycloak](keycloak.md)
-- [Suivi de Keycloak](keycloak-sync.md)
-  - [Webhook de l'annuaire](sync-webhook.md)
-- [Politique d'accès](policy.md)
-  - [Accès temporaire sur demande](access-requests.md)
-  - [Authentification renforcée par base](step-up.md)
-- [Authentification vers la base par certificat](upstream-cert-auth.md)
-  - [Jeton IAM vers Amazon RDS et Aurora](upstream-rds-iam.md)
-- [Audit et observabilité](audit.md)
-  - [Enregistrement des sessions](session-recording.md)
-  - [Console web](console.md)
-- [Révocation](revocation.md)
-- [Limites de débit](rate-limits.md)
-- [Échange de clés post-quantique](post-quantum.md)
-- [Runbook](runbook.md)
+- [Démarrage rapide en local](deploy/quickstart.md)
+- [Déploiement](deploy/deployment.md)
+  - [Rotation de la CA utilisateurs](deploy/ca-rotation.md)
+- [Configuration de référence](deploy/configuration.md)
+- [Runbook](deploy/runbook.md)
+
+# Identités
+
+- [Keycloak](identity/keycloak.md)
+- [Suivi de Keycloak](identity/keycloak-sync.md)
+  - [Webhook de l'annuaire](identity/sync-webhook.md)
+
+# Contrôler les accès
+
+- [Politique d'accès](access/policy.md)
+  - [Accès temporaire sur demande](access/access-requests.md)
+  - [Authentification renforcée par base](access/step-up.md)
+- [Révocation](access/revocation.md)
+- [Limites de débit](access/rate-limits.md)
+
+# Connexions et chiffrement
+
+- [Authentification vers la base par certificat](connections/upstream-cert-auth.md)
+  - [Jeton IAM vers Amazon RDS et Aurora](connections/upstream-rds-iam.md)
+- [Échange de clés post-quantique](connections/post-quantum.md)
+
+# Observer
+
+- [Audit et observabilité](observability/audit.md)
+- [Enregistrement des sessions](observability/session-recording.md)
+- [Console web](observability/console.md)
 
 # Référence
 
-- [API de contrôle](api.md)
-- [Port PostgreSQL](proxy.md)
-- [Certificats et CA](certificates.md)
+- [API de contrôle](reference/api.md)
+- [Port PostgreSQL](reference/proxy.md)
+- [Certificats et CA](reference/certificates.md)
 
 # Projet
 
-- [Architecture](architecture.md)
-- [Modèle de sécurité](security.md)
-- [ADR 0001 — Socle r2e](adr/0001-socle-r2e.md)
+- [Architecture](project/architecture.md)
+- [Modèle de sécurité](project/security.md)
+- [ADR 0001 — Socle r2e](project/adr/0001-socle-r2e.md)

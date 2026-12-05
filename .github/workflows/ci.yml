@@ -45,7 +45,7 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
 
-      # Before cargo: pgated embeds console/dist (docs/console.md).
+      # Before cargo: pgated embeds console/dist (docs/observability/console.md).
       - uses: oven-sh/setup-bun@v2
 
       - name: Web console
@@ -68,7 +68,7 @@ jobs:
         run: cargo build --release --locked -p pgate-proxy -p pgate-cli
 
   # The real binaries against the docker-compose stack, with the clients
-  # people use: see tests/e2e/run.sh and docs/compatibility.md.
+  # people use: see tests/e2e/run.sh and docs/usage/compatibility.md.
   e2e:
     name: end to end (docker-compose)
     runs-on: ubuntu-latest

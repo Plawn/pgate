@@ -239,7 +239,7 @@ if ! skipped security; then
     record security direct unlocked_user fail "$out"
   fi
 
-  # A role asked for (docs/access-requests.md): alice may ask for demo_rw,
+  # A role asked for (docs/access/access-requests.md): alice may ask for demo_rw,
   # bob answers, and the access ends $access_ttl seconds later.
   request="$("$pgate" --profile alice request create --database demo --role demo_rw \
     --ttl "${access_ttl}s" --reason "e2e: write for a moment" \

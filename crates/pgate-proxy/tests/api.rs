@@ -107,7 +107,7 @@ async fn databases_lists_only_what_the_groups_grant(app: TestApp, jwt: TestJwt) 
         }]
     };
 
-    // What the group holds, and what it may ask for (docs/access-requests.md).
+    // What the group holds, and what it may ask for (docs/access/access-requests.md).
     assert_eq!(
         list(&["db-app-read"]).await,
         demo(&["demo_ro"], &["demo_rw"])

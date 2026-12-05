@@ -255,7 +255,7 @@ bench() { # label, sessions, seconds, environment…
   fi
 }
 
-# A recorded session (docs/session-recording.md): what alice runs on demo is
+# A recorded session (docs/observability/session-recording.md): what alice runs on demo is
 # read back by carol, with how the target answered.
 recorded() {
   local marker="e2e_recorded_$$" session out=""
@@ -280,7 +280,7 @@ recorded() {
     "$pgate" --profile alice admin replay --session "${session:-none}"
 }
 
-# A database that asks for a stronger login (docs/step-up.md): refused with
+# A database that asks for a stronger login (docs/access/step-up.md): refused with
 # the command to run, traced, and said to who asks before connecting.
 stepped_up() {
   local out=""

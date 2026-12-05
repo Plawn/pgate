@@ -1,5 +1,5 @@
 # pgated on Docker Swarm: two instances behind Traefik. An example to adapt,
-# explained in docs/deployment.md.
+# explained in docs/deploy/deployment.md.
 #
 #   docker stack deploy -c deploy/swarm/stack.yml pgate
 #
@@ -61,7 +61,7 @@ services:
         traefik.swarm.network: traefik-public
 
         # Control API: HTTPS ends at Traefik. Only /api and the web console
-        # (docs/console.md) are published; /metrics and /health stay inside
+        # (docs/observability/console.md) are published; /metrics and /health stay inside
         # the network.
         traefik.http.routers.pgate.rule: Host(`pgate.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/console`))
         traefik.http.routers.pgate.entrypoints: websecure

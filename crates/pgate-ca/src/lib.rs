@@ -8,7 +8,7 @@
 //!   CAs and rebuilds the identity, with the serial and expiry.
 //!
 //! The certificate layout is described in [`extension`] and, for operators,
-//! in `docs/certificates.md`.
+//! in `docs/reference/certificates.md`.
 //!
 //! This CA is only for *user* certificates. The server certificate `pgated`
 //! presents on its ports is unrelated and can come from any PKI.

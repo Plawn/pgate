@@ -1,4 +1,4 @@
-//! Reading what a command printed with `--json` (docs/cli-json.md).
+//! Reading what a command printed with `--json` (docs/usage/cli-json.md).
 
 use std::process::Output;
 

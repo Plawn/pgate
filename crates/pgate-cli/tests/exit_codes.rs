@@ -1,4 +1,4 @@
-//! The exit codes of docs/cli.md, reached by `pgate db query` and `pgate db
+//! The exit codes of docs/usage/cli.md, reached by `pgate db query` and `pgate db
 //! schema` on the stub and on a stand-in for pgated that refuses as pgated
 //! does; and what the session they open says of itself.
 

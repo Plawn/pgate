@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `pgate db query` and `pgate db schema` against the real pgated and the demo
-# database (docs/cli.md, docs/cli-json.md), for run.sh which sources this
+# database (docs/usage/cli.md, docs/usage/cli-json.md), for run.sh which sources this
 # file: what a script or an agent reads, its exit codes, the limits of a
 # query, and the application_name the audit trail keeps.
 # shellcheck shell=bash disable=SC2154
@@ -75,7 +75,7 @@ cli_agent() {
   agent_case agent_schema_unknown 1 'no table or view' -- \
     "${alice[@]}" db schema demo no_such_table
 
-  # The exit codes of docs/cli.md.
+  # The exit codes of docs/usage/cli.md.
   agent_case agent_exit_denied 4 'not allowed|denied' -- \
     "${alice[@]}" db query e2e 'select 1'
   agent_case agent_exit_step_up 6 'pgate login --step-up vault' -- \

@@ -1,5 +1,5 @@
 //! `pgate request …` for who asks, `pgate admin requests|approve|deny` for
-//! who answers: access for a time, on request (docs/access-requests.md).
+//! who answers: access for a time, on request (docs/access/access-requests.md).
 
 use std::num::NonZeroU64;
 

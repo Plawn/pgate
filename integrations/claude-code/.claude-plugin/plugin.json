@@ -6,7 +6,7 @@
   "author": {
     "name": "pgate"
   },
-  "homepage": "https://github.com/Plawn/pgate/blob/master/docs/claude-code.md",
+  "homepage": "https://github.com/Plawn/pgate/blob/master/docs/usage/claude-code.md",
   "repository": "https://github.com/Plawn/pgate",
   "license": "Apache-2.0",
   "keywords": ["postgresql", "database", "sso", "mcp"]

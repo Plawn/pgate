@@ -1,4 +1,4 @@
-//! Access for a time, on request: see docs/access-requests.md.
+//! Access for a time, on request: see docs/access/access-requests.md.
 
 mod grants;
 mod service;

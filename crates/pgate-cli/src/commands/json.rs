@@ -1,5 +1,5 @@
 //! The JSON documents of `pgate status` and `pgate db ls`
-//! (docs/cli-json.md): every key always present, `null` when there is
+//! (docs/usage/cli-json.md): every key always present, `null` when there is
 //! nothing to say, so that a script reads them without guessing.
 
 use pgate_common::api::DatabaseAccess;

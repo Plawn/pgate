@@ -1,4 +1,4 @@
-//! The documents of `--json` (docs/cli-json.md), against the stub: their
+//! The documents of `--json` (docs/usage/cli-json.md), against the stub: their
 //! keys are a contract with the scripts that read them.
 
 mod common;

@@ -7,7 +7,7 @@
 #
 # pgated itself runs on the host: `cd crates/pgate-proxy && cargo run`.
 #
-# Or from its image, without a Rust toolchain (docs/quickstart.md):
+# Or from its image, without a Rust toolchain (docs/deploy/quickstart.md):
 #
 #   docker compose --profile demo up -d --build
 #
@@ -62,7 +62,7 @@ services:
       timeout: 2s
       retries: 30
 
-  # Session recordings (docs/session-recording.md). The bucket, with Object
+  # Session recordings (docs/observability/session-recording.md). The bucket, with Object
   # Lock, is created by dev/minio-bucket.sh.
   minio:
     image: chainguard/minio:latest

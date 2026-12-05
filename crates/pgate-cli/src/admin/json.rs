@@ -1,5 +1,5 @@
 //! The JSON documents of `pgate admin locks|sessions|requests|audit` and
-//! `pgate request ls|create` (docs/cli-json.md). The names are those of the
+//! `pgate request ls|create` (docs/usage/cli-json.md). The names are those of the
 //! control API; every key is always there, `null` when there is nothing.
 
 use pgate_common::api::{AccessRequest, AuditEvent, LockInfo, RequestState, SessionInfo};

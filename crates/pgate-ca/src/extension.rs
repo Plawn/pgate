@@ -1,6 +1,6 @@
 //! The private X.509 extension that carries the SSO identity.
 //!
-//! Layout (documented for operators in `docs/certificates.md`):
+//! Layout (documented for operators in `docs/reference/certificates.md`):
 //!
 //! - subject `CN` = Keycloak `sub`;
 //! - a **non-critical** extension [`IDENTITY_OID`] whose value is a DER

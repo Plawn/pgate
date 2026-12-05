@@ -1,6 +1,6 @@
 //! One value of a result, decoded from the binary format PostgreSQL sends
 //! for a prepared statement, and shown both ways: as text in the table, as a
-//! typed JSON value with `--json` (docs/cli-json.md).
+//! typed JSON value with `--json` (docs/usage/cli-json.md).
 
 use std::error::Error;
 

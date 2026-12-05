@@ -288,7 +288,7 @@ pub fn assert_fails_with(output: &Output, needle: &str) {
     assert_fails_as(output, 1, needle);
 }
 
-/// A failure with exit code `code` (docs/cli.md) that says `needle`.
+/// A failure with exit code `code` (docs/usage/cli.md) that says `needle`.
 #[track_caller]
 pub fn assert_fails_as(output: &Output, code: i32, needle: &str) {
     let stderr = text(&output.stderr);

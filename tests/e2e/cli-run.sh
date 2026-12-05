@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `pgate run` against the real pgated (docs/cli-run.md), for run.sh which
+# `pgate run` against the real pgated (docs/usage/cli-run.md), for run.sh which
 # sources this file after cli-agent.sh, whose agent_case it uses: what the
 # command finds in its environment, a query through each URL, the Rust
 # clients of the suite started by `pgate run`, the exit code, the databases

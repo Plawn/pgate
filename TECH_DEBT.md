@@ -42,7 +42,7 @@ cette entrée.
 rôle partagé ; l'identité réelle n'est que dans la piste d'audit de `pgated`.
 
 **Pourquoi.** Créer des rôles ferait de `pgated` un administrateur de rôles
-sur chaque base (comparaison dans `docs/upstream-cert-auth.md`).
+sur chaque base (comparaison dans `docs/connections/upstream-cert-auth.md`).
 
 **À faire.** Si pgaudit ou des politiques RLS par personne le demandent :
 provisionner les rôles hors ligne depuis Keycloak et ajouter la

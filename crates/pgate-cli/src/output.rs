@@ -1,5 +1,5 @@
 //! What a command prints: text for a person, or with `--json` one JSON
-//! document for a program (docs/cli-json.md).
+//! document for a program (docs/usage/cli-json.md).
 
 use serde_json::Value;
 

@@ -54,7 +54,7 @@ for one of these in a struct or a signature.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-tests/e2e/run.sh        # real pgated + Keycloak + PostgreSQL, see docs/compatibility.md
+tests/e2e/run.sh        # real pgated + Keycloak + PostgreSQL, see docs/usage/compatibility.md
 ```
 
 ## Commits

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The web console (docs/console.md), for run.sh which sources this file: the
+# The web console (docs/observability/console.md), for run.sh which sources this file: the
 # page pgated serves, the login of its Keycloak client, what its token reads
 # and what it is refused.
 # shellcheck shell=bash disable=SC2154

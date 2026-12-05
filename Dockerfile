@@ -13,7 +13,7 @@
 ARG RUST_VERSION=1.99
 ARG CHEF_VERSION=0.1.73
 
-# The web console (docs/console.md): static files, embedded in the binary.
+# The web console (docs/observability/console.md): static files, embedded in the binary.
 FROM oven/bun:1-alpine AS console
 WORKDIR /console
 COPY console/package.json console/bun.lock ./
@@ -23,7 +23,7 @@ RUN bun run build
 
 FROM rust:${RUST_VERSION}-bookworm AS chef
 ARG CHEF_VERSION
-# cmake: aws-lc, the crypto provider of TLS (docs/post-quantum.md).
+# cmake: aws-lc, the crypto provider of TLS (docs/connections/post-quantum.md).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends cmake \
     && rm -rf /var/lib/apt/lists/* \

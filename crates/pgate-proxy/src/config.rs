@@ -122,7 +122,7 @@ impl AuditSettings {
 #[serde(default, deny_unknown_fields)]
 pub struct PolicySettings {
     pub rules: Vec<PolicyRule>,
-    /// What can be held for a time, on request (docs/access-requests.md).
+    /// What can be held for a time, on request (docs/access/access-requests.md).
     pub requestable: Vec<RequestableRule>,
     /// Path of a YAML file holding more `rules:` and `requestable:`. Unlike the ones above, it
     /// is read again when `pgated` receives `SIGHUP`. An empty path (an unset

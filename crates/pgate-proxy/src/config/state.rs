@@ -145,7 +145,7 @@ impl std::fmt::Debug for SyncWebhookSettings {
     }
 }
 
-/// Access requests (docs/access-requests.md). What can be asked for and who
+/// Access requests (docs/access/access-requests.md). What can be asked for and who
 /// answers is in the policy; this is about telling people.
 #[derive(Deserialize, Clone, Default)]
 #[serde(default, deny_unknown_fields)]

@@ -6,7 +6,7 @@
 #   - databases and policy: /etc/pgate/application-site.yaml, laid over this
 #     file key by key when it exists (see deploy/swarm/application-site.yaml).
 #
-# docs/deployment.md walks through all of it.
+# docs/deploy/deployment.md walks through all of it.
 
 r2e:
   profile: site
@@ -29,7 +29,7 @@ pgate:
     # already trust.
     tls_ca: ${PGATE_PG_TLS_CA:}
     # Key exchange of the port: prefer-pq (hybrid X25519MLKEM768 first,
-    # classical otherwise), require-pq or classical (docs/post-quantum.md).
+    # classical otherwise), require-pq or classical (docs/connections/post-quantum.md).
     # tls_key_exchange: prefer-pq
     # Where clients reach the port: the name of the load balancer.
     public_host: ${PGATE_PG_PUBLIC_HOST:}
@@ -54,7 +54,7 @@ pgate:
 
 
   # The read-only web console for administrators, under /console; see
-  # docs/console.md. false: nothing is served there.
+  # docs/observability/console.md. false: nothing is served there.
   console:
     enabled: ${PGATE_CONSOLE_ENABLED:true}
     # Public Keycloak client the page logs in with. Its tokens only read.
@@ -74,7 +74,7 @@ pgate:
     cert_ttl_secs: 28800 # 8 h
 
   # Only for the databases whose `auth` is `cert`: the CA pgated signs its
-  # own client certificates with (docs/upstream-cert-auth.md). Never the
+  # own client certificates with (docs/connections/upstream-cert-auth.md). Never the
   # user CA.
   database_ca:
     cert: ${PGATE_DATABASE_CA_CERT:}
@@ -94,17 +94,17 @@ pgate:
     admin_url: ${PGATE_KEYCLOAK_ADMIN_URL:}
 
   # POST /api/v1/sync/users: whatever knows of a change in the directory
-  # says so (docs/sync-webhook.md). Empty: the route does not exist.
+  # says so (docs/identity/sync-webhook.md). Empty: the route does not exist.
   sync_webhook:
     secret: ${PGATE_SYNC_WEBHOOK_SECRET:}
 
-  # Access for a time, on request (docs/access-requests.md). Each new request
+  # Access for a time, on request (docs/access/access-requests.md). Each new request
   # is posted to this URL as {"text": "..."}, what a Slack incoming webhook
   # expects. Empty: nobody is told.
   access_requests:
     webhook_url: ${PGATE_ACCESS_WEBHOOK_URL:}
 
-  # Session recordings (docs/session-recording.md): the databases above that
+  # Session recordings (docs/observability/session-recording.md): the databases above that
   # set `record_sessions: true` need the bucket.
   recording:
     bucket: ${PGATE_RECORDING_BUCKET:}

@@ -1,6 +1,6 @@
 import { Badge, type TableColumn } from "glass-ui-solid";
 import { createResource, createSignal } from "solid-js";
-import { ApiError, requests, type AccessRequest } from "../api";
+import { ApiError, requests, type AccessRequest, type RequestFilter } from "../api";
 import { DataTable } from "../components/DataTable";
 import Listing, { RefreshButton } from "../components/Listing";
 import PageHeader from "../components/PageHeader";
@@ -28,8 +28,8 @@ function outcome(request: AccessRequest, now: number): string {
 }
 
 export default function Requests() {
-  const [all, setAll] = createSignal(false);
-  const [asked, { refetch }] = createResource(all, requests);
+  const [filter, setFilter] = createSignal<RequestFilter>("pending");
+  const [asked, { refetch }] = createResource(filter, requests);
   const now = () => Math.floor(Date.now() / 1000);
 
   const columns: TableColumn<AccessRequest>[] = [
@@ -71,8 +71,8 @@ export default function Requests() {
             <label class="flex items-center gap-2 text-sm opacity-70">
               <input
                 type="checkbox"
-                checked={all()}
-                onChange={(event) => setAll(event.currentTarget.checked)}
+                checked={filter() === "all"}
+                onChange={(event) => setFilter(event.currentTarget.checked ? "all" : "pending")}
               />
               Answered ones too
             </label>
@@ -97,7 +97,7 @@ export default function Requests() {
               hoverable
               size="sm"
               getRowKey={(row) => row.id}
-              emptyMessage={all() ? "No request yet." : "No request is waiting."}
+              emptyMessage={filter() === "all" ? "No request yet." : "No request is waiting."}
             />
           </div>
         )}

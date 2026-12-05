@@ -96,7 +96,11 @@ export const locks = async () => (await read<{ locks: LockInfo[] }>("/api/v1/adm
 export const audit = (query: string) =>
   read<AuditPage>(`/api/v1/admin/audit${query ? `?${query}` : ""}`);
 
-/** The requests waiting for an answer; `all`: the decided ones too. */
-export const requests = async (all: boolean) =>
-  (await read<{ requests: AccessRequest[] }>(`/api/v1/admin/requests${all ? "?all=true" : ""}`))
-    .requests;
+export type RequestFilter = "pending" | "all";
+
+export const requestsPath = (filter: RequestFilter) =>
+  `/api/v1/admin/requests${filter === "all" ? "?all=true" : ""}`;
+
+/** The requests waiting for an answer; `"all"`: the decided ones too. */
+export const requests = async (filter: RequestFilter) =>
+  (await read<{ requests: AccessRequest[] }>(requestsPath(filter))).requests;

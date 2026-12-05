@@ -118,6 +118,7 @@ fn the_only_usable_role_is_the_default() {
             database: DatabaseName::of("demo"),
             role: RoleName::of("demo_ro"),
             group: GroupName::of("db-app-read"),
+            granted_by: vec![GroupName::of("db-app-read")],
             request: None,
             defaulted: true,
         })
@@ -260,4 +261,29 @@ fn what_is_listed_is_what_is_authorized() {
         }
         assert!(listed.iter().all(|access| !access.roles.is_empty()));
     }
+}
+
+#[test]
+fn granting_groups_are_captured_at_authorization_before_reload() {
+    let path = std::env::temp_dir().join(format!("pgate-policy-grant-{}.yaml", std::process::id()));
+    std::fs::write(
+        &path,
+        "rules:\n  - group: db-app-read\n    database: demo\n    roles: [demo_ro]\n\
+         \x20 - group: db-app-write\n    database: demo\n    roles: [demo_ro, demo_rw]\n",
+    )
+    .unwrap();
+    let settings = PolicySettings {
+        file: Some(path.display().to_string()),
+        ..PolicySettings::default()
+    };
+    let policy = Policy::load(&settings, &targets()).unwrap();
+    let bob = Identity::of("sub-bob", "bob", ["db-app-read", "db-app-write"]);
+    let Decision::Allow(grant) = policy.authorize(&bob, "demo", "demo_ro") else {
+        panic!("denied")
+    };
+    // Removing the rules afterwards cannot empty the groups that justified the grant.
+    std::fs::write(&path, "rules: []\n").unwrap();
+    assert_eq!(policy.reload().unwrap(), 0);
+    assert_eq!(grant.granted_by, ["db-app-read", "db-app-write"]);
+    std::fs::remove_file(&path).unwrap();
 }

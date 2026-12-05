@@ -17,7 +17,8 @@ impl Policy {
     /// A client that has no role in mind sends its own username: it then gets
     /// the role it may use on that database, provided there is exactly one.
     pub fn authorize(&self, identity: &Identity, database: &str, requested: &str) -> Decision {
-        let mut usable = self.usable(&self.rules(), identity, database);
+        let rules = self.rules();
+        let mut usable = self.usable(&rules, identity, database);
         let found = match usable.iter().position(|usable| usable.role == requested) {
             Some(found) => Some((found, false)),
             None => (identity.username == requested && usable.len() == 1).then_some((0, true)),
@@ -25,10 +26,18 @@ impl Policy {
         match found {
             Some((found, defaulted)) => {
                 let usable = usable.swap_remove(found);
+                let granted_by = granting_groups(
+                    &rules,
+                    identity,
+                    database,
+                    &usable.role,
+                    usable.request.is_some(),
+                );
                 Decision::Allow(Grant {
                     database: usable.database,
                     role: usable.role,
                     group: usable.group,
+                    granted_by,
                     request: usable.request,
                     defaulted,
                 })
@@ -37,27 +46,6 @@ impl Policy {
                 usable_roles: usable.into_iter().map(|usable| usable.role).collect(),
             }),
         }
-    }
-
-    /// Every group of `identity` that grants `role` on `database`: what a
-    /// session opened as that role stands on. For a role held on request,
-    /// the groups that let the identity ask for it.
-    pub fn granting_groups(&self, identity: &Identity, database: &str, role: &str) -> Vec<GroupName> {
-        let rules = self.rules();
-        let by_rule: Vec<GroupName> = rules
-            .rules
-            .iter()
-            .filter(|rule| rule.database == database && identity.in_group(&rule.group))
-            .filter(|rule| rule.roles.iter().any(|granted| granted == role))
-            .map(|rule| rule.group.clone())
-            .collect();
-        if !by_rule.is_empty() {
-            return by_rule;
-        }
-        asking(&rules, identity, database)
-            .filter(|rule| rule.roles.iter().any(|asked| asked == role))
-            .map(|rule| rule.group.clone())
-            .collect()
     }
 
     /// Everything `identity` may reach or ask for, sorted by database name.
@@ -158,6 +146,32 @@ impl Policy {
             }
         }
         usable
+    }
+}
+
+/// Every group of `identity` that grants `role` on `database` under `rules`:
+/// what a session opened as that role stands on. For a role held on request,
+/// the groups that let the identity ask for it.
+fn granting_groups(
+    rules: &Rules,
+    identity: &Identity,
+    database: &str,
+    role: &str,
+    temporary: bool,
+) -> Vec<GroupName> {
+    if !temporary {
+        rules
+            .rules
+            .iter()
+            .filter(|rule| rule.database == database && identity.in_group(&rule.group))
+            .filter(|rule| rule.roles.iter().any(|granted| granted == role))
+            .map(|rule| rule.group.clone())
+            .collect()
+    } else {
+        asking(rules, identity, database)
+            .filter(|rule| rule.roles.iter().any(|asked| asked == role))
+            .map(|rule| rule.group.clone())
+            .collect()
     }
 }
 

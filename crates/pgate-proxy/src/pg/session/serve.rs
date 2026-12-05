@@ -86,8 +86,7 @@ pub(super) async fn serve(
     } = upstream;
     let identity = &session.identity;
     let database = &session.startup.database;
-    let (role, group) = (&grant.role, &grant.group);
-    let granted_by = ctx.policy.granting_groups(&current, database, role);
+    let (role, group, granted_by) = (&grant.role, &grant.group, &grant.granted_by);
     // Chosen by the client: shown, never trusted.
     let application_name = application_name::declared(&session.startup);
 
@@ -119,7 +118,7 @@ pub(super) async fn serve(
         return;
     }
     // Same for a withdrawal written since the policy answered.
-    if let Some(groups) = memberships.revokes(&identity.sub, cert_issued_at, &granted_by) {
+    if let Some(groups) = memberships.revokes(&identity.sub, cert_issued_at, granted_by) {
         audit_refusal(
             session.peer,
             "membership_changed",

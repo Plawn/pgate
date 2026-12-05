@@ -92,6 +92,9 @@ pub struct Grant {
     /// The group whose rule allowed it: the "why" of the audit trail. For a
     /// role held on request, the group that let its holder ask.
     pub group: GroupName,
+    /// Every group of the identity that authorizes this role on this database
+    /// under the policy snapshot that allowed the session.
+    pub granted_by: Vec<GroupName>,
     /// The approved request the role is held by, when no rule gives it.
     pub request: Option<Temporary>,
     /// No role was asked for: this is the only one the identity may use.

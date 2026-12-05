@@ -72,18 +72,24 @@ fn an_approved_request_gives_its_role_to_its_requester_only() {
         unreachable!()
     };
     assert_eq!(granted.request.map(|request| request.id), Some(RequestId::of("r1")));
+    assert_eq!(granted.granted_by, ["db-app-read"]);
     // The role held by rule is still held by rule.
     let Decision::Allow(by_rule) = policy.authorize(&alice, "demo", "demo_ro") else {
         panic!("denied")
     };
     assert_eq!(by_rule.request, None);
+    assert_eq!(by_rule.granted_by, ["db-app-read"]);
     // Two roles now: none is the default.
     assert_eq!(denied(policy.authorize(&alice, "demo", "alice")), ["demo_ro", "demo_rw"]);
     // Same group, no request.
     let bob = Identity::of("sub-bob", "bob", ["db-app-read"]);
     assert_eq!(denied(policy.authorize(&bob, "demo", "demo_rw")), ["demo_ro"]);
-    assert_eq!(policy.granting_groups(&alice, "demo", "demo_rw"), ["db-app-read"]);
-    assert_eq!(policy.granting_groups(&alice, "demo", "demo_ro"), ["db-app-read"]);
+    // Multiple requestable rules covering the same role are all captured.
+    let both = Identity::of("sub-alice", "alice", ["db-app-read", "oncall"]);
+    let Decision::Allow(granted_both) = policy.authorize(&both, "demo", "demo_rw") else {
+        panic!("denied")
+    };
+    assert_eq!(granted_both.granted_by, ["db-app-read", "oncall"]);
 }
 
 #[test]

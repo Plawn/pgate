@@ -1,0 +1,106 @@
+# Example alerting rules for VictoriaMetrics vmalert (also valid for Prometheus).
+#
+# Usage with vmalert:
+#   vmalert \
+#     -rule=/etc/vmalert/pgate-alerts.yml \
+#     -datasource.url=http://victoriametrics:8428 \
+#     -notifier.url=http://alertmanager:9093
+#
+# On Kubernetes with VictoriaMetrics Operator, copy the `groups:` list under
+# `spec.groups` of a `VMRule` resource.
+#
+# Assumes pgated instances are scraped individually (never through a load
+# balancer) under `job="pgate"` (see docs/observability/audit.md).
+
+groups:
+  - name: pgate
+    interval: 30s
+    rules:
+      - alert: PgateInstanceDown
+        expr: up{job="pgate"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "pgated instance {{ $labels.instance }} is down"
+          description: "vmagent/VictoriaMetrics cannot scrape /metrics on {{ $labels.instance }} for more than 2 minutes."
+
+      - alert: PgateLocksUnavailable
+        expr: increase(pgate_pg_connections_refused_total{reason="locks_unavailable"}[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "pgate state store unreachable on {{ $labels.instance }}"
+          description: "{{ $labels.instance }} refused PostgreSQL connections because the state store is unavailable (fail-closed)."
+
+      - alert: PgateUpstreamFailed
+        expr: increase(pgate_pg_connections_refused_total{reason="upstream_failed"}[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "pgated failing to reach target PostgreSQL ({{ $labels.instance }})"
+          description: "Connections to one or more target databases are failing on {{ $labels.instance }}."
+
+      - alert: PgateHighUpstreamFailureRate
+        expr: |
+          sum by (database) (rate(pgate_pg_upstream_connect_duration_seconds_count{outcome="failed"}[5m]))
+          /
+          sum by (database) (rate(pgate_pg_upstream_connect_duration_seconds_count[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High upstream connection failure rate for database {{ $labels.database }}"
+          description: "More than 10% of upstream connections to {{ $labels.database }} failed over the last 5 minutes."
+
+      - alert: PgateAuditDropped
+        expr: increase(pgate_audit_dropped_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Audit events dropped on {{ $labels.instance }}"
+          description: "Audit events could not be persisted to pgate_audit (still present on stdout logs)."
+
+      - alert: PgateRecordingDropped
+        expr: increase(pgate_recording_dropped_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Session recording statements dropped ({{ $labels.reason }})"
+          description: "{{ $labels.instance }} dropped statements from session recordings (reason: {{ $labels.reason }})."
+
+      - alert: PgateRecordingUnfollowed
+        expr: increase(pgate_recording_unfollowed_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Recorded session unfollowed on {{ $labels.instance }}"
+          description: "{{ $labels.instance }} lost track of a recorded PostgreSQL session before its end."
+
+      - alert: PgateDirectorySyncStale
+        expr: time() - max(pgate_directory_sync_last_success_timestamp_seconds) > 120
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keycloak directory sync has not completed recently"
+          description: "No pgated instance completed a Keycloak sync cycle in the last 2 minutes; automatic revocation is suspended."
+
+      - alert: PgateDirectorySyncFailed
+        expr: pgate_directory_sync_up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keycloak directory sync failing on {{ $labels.instance }}"
+          description: "The last directory sync cycle on {{ $labels.instance }} failed."
+
+      - alert: PgateControlApi5xx
+        expr: sum by (instance) (rate(pgate_http_requests_total{status=~"5.."}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "pgated control API returning 5xx on {{ $labels.instance }}"
+          description: "The control API on {{ $labels.instance }} returned HTTP 5xx responses over the last 5 minutes."

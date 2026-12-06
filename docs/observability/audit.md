@@ -195,7 +195,7 @@ proche de `max_sessions`.
 [`deploy/grafana/pgate.json`](https://github.com/Plawn/pgate/blob/master/deploy/grafana/pgate.json)
 est un tableau de bord bâti sur les métriques ci-dessus, et sur elles seules.
 Dans Grafana (10 ou plus) : *Dashboards → New → Import*, charger le fichier,
-choisir la source Prometheus. Son identifiant est `pgate` : un nouvel import
+choisir la source Prometheus (ou VictoriaMetrics). Son identifiant est `pgate` : un nouvel import
 remplace le précédent.
 
 Prometheus doit collecter chaque instance, pas le répartiteur — les jauges
@@ -220,6 +220,11 @@ par Prometheus) et `database`.
 | Target databases | connexions à la base cible par issue, leur durée, part des échecs |
 | Keycloak follow-up | état du suivi, temps depuis le dernier cycle complet, cycles en échec ; vide si Keycloak n'est pas suivi |
 | State store and health | refus `locks_unavailable`, événements d'audit perdus, verrous en vigueur |
+| Session recording | segments et débit compressé envoyés vers S3, requêtes perdues et sessions non suivies ; vide sans enregistrement |
+
+Un exemple de règles d'alertes pour VictoriaMetrics (`vmalert`, compatible
+Prometheus) est fourni dans
+[`deploy/victoriametrics/alerts.yml`](https://github.com/Plawn/pgate/blob/master/deploy/victoriametrics/alerts.yml).
 
 Ce que le tableau ne montre pas, faute de métrique : la durée des sessions,
 leurs fins par motif (elles sont dans le [journal d'audit](#la-piste-daudit)),

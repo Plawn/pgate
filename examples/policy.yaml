@@ -1,0 +1,39 @@
+# Standalone policy file for `pgate.policy.file` (`PGATE_POLICY_FILE`),
+# reloaded on `SIGHUP` without restarting `pgated`.
+#
+# Reference:
+#   - docs/access/policy.md
+#   - docs/access/access-requests.md
+#
+# Deny by default: every database and role named here must exist under
+# `pgate.databases` in `application-site.yaml`.
+
+# Permanent access: Keycloak group -> (database, PostgreSQL roles).
+rules:
+  - group: db-app-read
+    database: app
+    roles: [app_ro]
+
+  - group: db-app-write
+    database: app
+    roles: [app_ro, app_rw]
+
+  - group: finance
+    database: billing
+    roles: [billing_ro]
+
+# Temporary access on request (requires `pgate.store.url`).
+# Requesters ask with `pgate request create`; members of `approvers`
+# (never the requester themselves) answer with `pgate admin approve` / `deny`.
+requestable:
+  - group: db-app-read
+    database: app
+    roles: [app_rw]
+    approvers: [db-app-approvers]
+    max_ttl_secs: 3600 # 1 h
+
+  - group: oncall
+    database: billing
+    roles: [billing_rw]
+    approvers: [security-approvers]
+    max_ttl_secs: 1800 # 30 min

@@ -27,9 +27,10 @@ base de données.
 - Un rôle peut être ouvert sur demande, pour un temps, après l'accord d'un
   approbateur ([Accès temporaire sur demande](access/access-requests.md)) ; une base peut
   exiger un login plus fort ou plus récent ([Authentification renforcée par base](access/step-up.md)).
-- Relais transparent du protocole PostgreSQL : requêtes simples et étendues,
-  `COPY`, `LISTEN`/`NOTIFY`, annulation ([Port PostgreSQL](reference/proxy.md),
-  [Compatibilité des clients](usage/compatibility.md)).
+- Relais transparent du protocole PostgreSQL en mTLS avec échange de clés
+  post-quantique hybride ([Échange de clés post-quantique](connections/post-quantum.md)) :
+  requêtes simples et étendues, `COPY`, `LISTEN`/`NOTIFY`, annulation
+  ([Port PostgreSQL](reference/proxy.md), [Compatibilité des clients](usage/compatibility.md)).
 - Coupure d'un accès avant l'expiration du certificat : verrou d'identité,
   fermeture des sessions sur toutes les instances
   ([Révocation](access/revocation.md)), et suivi automatique de Keycloak
@@ -73,6 +74,7 @@ Ce que pgate ne fait pas est dit dans [Modèle de sécurité](project/security.m
 | enregistrer les sessions d'une base | [Enregistrement des sessions](observability/session-recording.md) |
 | réagir à une panne ou à un incident | [Runbook](deploy/runbook.md) |
 | comprendre comment c'est construit | [Architecture](project/architecture.md), [Modèle de sécurité](project/security.md), [ADR 0001](project/adr/0001-socle-r2e.md) |
+| suivre l'ouverture à Doris et ClickHouse | [Feuille de route — Doris et ClickHouse](project/roadmap/multi-engines.md) |
 
 Ce qui est connu et remis à plus tard est dans
 [`TECH_DEBT.md`](https://github.com/Plawn/pgate/blob/master/TECH_DEBT.md), à

@@ -61,6 +61,9 @@ database = "warehouse"
 env = "WAREHOUSE_URL"
 ```
 
+Un exemple complet à copier en `.pgate.toml` est fourni dans
+[`examples/pgate.toml`](https://github.com/Plawn/pgate/blob/master/examples/pgate.toml).
+
 ### Règles
 
 - `server` est obligatoire : URL `http://` ou `https://` avec un hôte, sans

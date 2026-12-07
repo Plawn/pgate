@@ -11,7 +11,9 @@ Ce que le dépôt livre aujourd'hui :
   ([`docs/identity/keycloak.md`](docs/identity/keycloak.md)), CA interne (`pgated ca init`) et
   certificats courts émis contre un token
   ([`docs/reference/certificates.md`](docs/reference/certificates.md), [`docs/reference/api.md`](docs/reference/api.md)).
-- **Port PostgreSQL** en mTLS, relais vers la base cible sous le rôle accordé
+- **Port PostgreSQL** en mTLS (échange de clés post-quantique hybride par
+  défaut, [`docs/connections/post-quantum.md`](docs/connections/post-quantum.md)),
+  relais vers la base cible sous le rôle accordé
   ([`docs/reference/proxy.md`](docs/reference/proxy.md)), par mot de passe, certificat par session
   ([`docs/connections/upstream-cert-auth.md`](docs/connections/upstream-cert-auth.md)) ou jeton IAM RDS
   ([`docs/connections/upstream-rds-iam.md`](docs/connections/upstream-rds-iam.md)).
@@ -40,7 +42,8 @@ Ce que le dépôt livre aujourd'hui :
 - **Exploitation** : plusieurs instances derrière un répartiteur, arrêt sans
   coupure sèche, PROXY protocol, image `pgated`, exemple Docker Swarm
   ([`docs/deploy/deployment.md`](docs/deploy/deployment.md)), tableau de bord Grafana
-  ([`deploy/grafana/pgate.json`](deploy/grafana/pgate.json)).
+  ([`deploy/grafana/pgate.json`](deploy/grafana/pgate.json)) et règles d'alertes
+  VictoriaMetrics ([`deploy/victoriametrics/alerts.yml`](deploy/victoriametrics/alerts.yml)).
 
 ## Organisation
 
@@ -53,10 +56,10 @@ Ce que le dépôt livre aujourd'hui :
 
 À côté des crates : `console/` (la console web, SolidJS, construite avec Bun
 et embarquée dans `pgated`), `integrations/claude-code/` (le plugin Claude
-Code), `examples/claude-code/` (un projet de démonstration), `deploy/` et
-`tests/e2e/`.
+Code), `examples/` (projet de démonstration `claude-code/`, exemples
+`policy.yaml` et `pgate.toml`), `deploy/` et `tests/e2e/`.
 
-Les choix d'architecture sont dans [`docs/adr/`](docs/project/adr/0001-socle-r2e.md).
+Les choix d'architecture sont dans [`docs/project/adr/`](docs/project/adr/0001-socle-r2e.md).
 
 | Pour | Lire |
 |---|---|
@@ -74,7 +77,8 @@ Les choix d'architecture sont dans [`docs/adr/`](docs/project/adr/0001-socle-r2e
 | voir sessions, verrous, audit et demandes dans un navigateur | [`docs/observability/console.md`](docs/observability/console.md) |
 | régler `pgated` (toutes les clés, toutes les variables) | [`docs/deploy/configuration.md`](docs/deploy/configuration.md) |
 | ne plus stocker de mot de passe de base (certificat par session, jeton IAM RDS) | [`docs/connections/upstream-cert-auth.md`](docs/connections/upstream-cert-auth.md), [`docs/connections/upstream-rds-iam.md`](docs/connections/upstream-rds-iam.md) |
-| comprendre l'architecture et le modèle de sécurité | [`docs/project/architecture.md`](docs/project/architecture.md), [`docs/project/security.md`](docs/project/security.md) |
+| régler l'échange de clés post-quantique sur le port PostgreSQL | [`docs/connections/post-quantum.md`](docs/connections/post-quantum.md) |
+| comprendre l'architecture, le modèle de sécurité et la feuille de route | [`docs/project/architecture.md`](docs/project/architecture.md), [`docs/project/security.md`](docs/project/security.md), [`docs/project/roadmap/multi-engines.md`](docs/project/roadmap/multi-engines.md) |
 
 ## Lancer en local
 

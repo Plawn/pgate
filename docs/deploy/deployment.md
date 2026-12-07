@@ -26,7 +26,7 @@ tables au démarrage ; un rôle propriétaire d'une base vide suffit.
 
 | Tag | Contenu |
 |---|---|
-| `0.1.0`, `0.1` | une version (tag git `v0.1.0`) |
+| `0.1.1`, `0.1` | une version (tag git `v0.1.1`) |
 | `edge`, `sha-<commit>` | la branche `master` |
 
 Elle contient `pgated`, la glibc et les CA publiques (distroless) : ni shell,
@@ -256,9 +256,12 @@ Le détail est dans [Audit et observabilité](../observability/audit.md).
   l'API et suivi de Keycloak
   ([alerte conseillée](../identity/keycloak-sync.md#métriques-et-alerte)),
   enregistrements perdus (`pgate_recording_dropped_total`). À collecter
-  instance par instance, depuis le réseau interne. Un tableau de bord Grafana
-  est fourni :
-  [`deploy/grafana/pgate.json`](https://github.com/Plawn/pgate/blob/master/deploy/grafana/pgate.json).
+  instance par instance, depuis le réseau interne
+  ([`deploy/prometheus/scrape.yml`](https://github.com/Plawn/pgate/blob/master/deploy/prometheus/scrape.yml)).
+  Un tableau de bord Grafana et des règles d'alertes VictoriaMetrics / Prometheus
+  sont fournis :
+  [`deploy/grafana/pgate.json`](https://github.com/Plawn/pgate/blob/master/deploy/grafana/pgate.json)
+  et [`deploy/victoriametrics/alerts.yml`](https://github.com/Plawn/pgate/blob/master/deploy/victoriametrics/alerts.yml).
 - Logs sur la sortie standard, en JSON. La cible `pgate::audit` porte les
   événements de sécurité : `cert_issued`, `pg_session_start`,
   `pg_session_end`, `pg_access_denied`, `identity_locked`,

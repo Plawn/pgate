@@ -1,0 +1,15 @@
+# Example Prometheus scrape configuration for pgated instances.
+# Reference: docs/observability/audit.md
+#
+# Scrape each instance directly over the internal network (not through the
+# load balancer): gauges are per-instance and the Grafana dashboard
+# (`deploy/grafana/pgate.json`) sums across instances.
+
+scrape_configs:
+  - job_name: pgate
+    metrics_path: /metrics
+    scrape_interval: 15s
+    static_configs:
+      - targets:
+          - pgated-1:8080
+          - pgated-2:8080

@@ -199,7 +199,8 @@ choisir la source Prometheus (ou VictoriaMetrics). Son identifiant est `pgate` :
 remplace le précédent.
 
 Prometheus doit collecter chaque instance, pas le répartiteur — les jauges
-sont celles d'une instance, et le tableau les additionne :
+sont celles d'une instance, et le tableau les additionne
+([`deploy/prometheus/scrape.yml`](https://github.com/Plawn/pgate/blob/master/deploy/prometheus/scrape.yml)) :
 
 ```yaml
 scrape_configs:

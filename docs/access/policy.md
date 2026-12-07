@@ -60,7 +60,8 @@ invalide.
 
 Une liste `requestable:`, à côté de `rules:`, dit quels rôles un groupe peut
 demander pour un temps et qui approuve :
-[Accès temporaire sur demande](access-requests.md).
+[Accès temporaire sur demande](access-requests.md). Un fichier complet est
+fourni dans [`examples/policy.yaml`](https://github.com/Plawn/pgate/blob/master/examples/policy.yaml).
 
 ## Rechargement à chaud
 

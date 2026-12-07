@@ -1,0 +1,24 @@
+# Example project file: copy to `.pgate.toml` at the root of your repository.
+# Reference: docs/usage/project-file.md
+#
+# Single-database short form:
+#
+#   server = "https://pgate.example.com"
+#   database = "app_staging"
+#   role = "app_ro"
+#
+# Multi-database long form (one entry must set `default = true`):
+
+server = "https://pgate.example.com"
+
+[databases.main]
+database = "app_staging"
+role = "app_rw"
+default = true
+# Receives `DATABASE_URL` under `pgate run`.
+
+[databases.analytics]
+database = "warehouse"
+role = "analytics_ro"
+env = "WAREHOUSE_URL"
+# Without `env`, defaults to `ANALYTICS_DATABASE_URL`.

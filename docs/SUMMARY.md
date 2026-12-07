@@ -59,3 +59,7 @@
 - [Architecture](project/architecture.md)
 - [Modèle de sécurité](project/security.md)
 - [ADR 0001 — Socle r2e](project/adr/0001-socle-r2e.md)
+- [Feuille de route — Doris et ClickHouse](project/roadmap/multi-engines.md)
+  - [Phase 1 — Socle multi-moteur](project/roadmap/multi-engines-socle.md)
+  - [Phases 2 & 4 — ClickHouse](project/roadmap/multi-engines-clickhouse.md)
+  - [Phase 3 — Apache Doris](project/roadmap/multi-engines-doris.md)

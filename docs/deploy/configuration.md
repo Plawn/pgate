@@ -131,6 +131,7 @@ la politique cite. Lu au démarrage seulement.
 | `dbname` | le nom de l'entrée | Base sur la cible. |
 | `tls` | `verify-full` | `verify-full` ou `disable`. `disable` n'a de sens que pour une base sur la même machine. |
 | `tls_ca` | — | Bundle PEM des CA de la cible ; obligatoire en `verify-full`. |
+| `tls_server_name` | `host` | Nom DNS ou IP contre lequel vérifier le certificat de la cible (et envoyé en SNI si c'est un nom DNS) à la place de `host`. Utile pour un read replica ou un tunnel dont l'adresse de connexion ne figure pas dans le SAN du certificat. |
 | `tls_key_exchange` | `prefer-pq` | Échange de clés TLS vers la cible, mêmes valeurs que sur le port ([Échange de clés post-quantique](../connections/post-quantum.md)). `require-pq` demande `tls: verify-full` et une cible qui connaît l'hybride. |
 | `auth` | `scram` | `scram` (mot de passe par rôle), `cert` (certificat signé par `pgated` à chaque session, [Authentification vers la base par certificat](../connections/upstream-cert-auth.md)) ou `rds-iam` (jeton IAM signé à chaque session pour Amazon RDS et Aurora, [Jeton IAM vers Amazon RDS et Aurora](../connections/upstream-rds-iam.md)). Vaut pour tous les rôles de la base. `cert` et `rds-iam` demandent `tls: verify-full`. |
 | `aws_region` | la région de l'environnement (`AWS_REGION`…) | Région AWS de l'instance, pour `auth: rds-iam` seulement ; refusée avec une autre méthode. Sans région nulle part, `pgated` ne démarre pas. Les identifiants AWS viennent de la chaîne standard, jamais de ce fichier. |

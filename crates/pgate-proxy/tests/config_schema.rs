@@ -38,6 +38,7 @@ fn an_empty_value_is_an_unset_key() {
         "  app:\n",
         "    host: db.internal\n",
         "    tls_ca: ''\n",
+        "    tls_server_name: ''\n",
         "    roles:\n",
         "      app_ro: { password: '' }\n",
     ))
@@ -51,6 +52,7 @@ fn an_empty_value_is_an_unset_key() {
     assert_eq!(settings.policy.file, None);
     let app = &settings.databases["app"];
     assert_eq!(app.tls_ca, None);
+    assert_eq!(app.tls_server_name, None);
     assert!(app.roles["app_ro"].password.is_none());
 
     let settings = read("policy: { file: /etc/pgate/policy.yaml }\n").unwrap();

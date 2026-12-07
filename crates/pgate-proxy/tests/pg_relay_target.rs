@@ -151,6 +151,51 @@ async fn the_target_certificate_is_verified() {
 }
 
 #[tokio::test]
+async fn tls_server_name_verifies_the_certificate_against_another_name_than_host() {
+    // The fake target's certificate only names `localhost`, not `127.0.0.1`.
+    let mut target = FakePostgres::start_with(Script::Echo, true).await;
+    let ca = target.cert_pem.clone();
+
+    let mut settings = DatabaseSettings::plaintext("127.0.0.1", target.addr.port());
+    settings.tls = UpstreamTls::VerifyFull;
+    for role in ["demo_ro", "demo_rw"] {
+        settings
+            .roles
+            .insert(pgate_common::RoleName::of(role), RoleSettings::default());
+    }
+
+    // Without tls_server_name, verifying against `127.0.0.1` fails.
+    let server = proxy_to(
+        Target::new(
+            &pgate_common::DatabaseName::of("demo"),
+            &settings,
+            ca.as_deref(),
+        )
+        .unwrap(),
+    )
+    .await;
+    let mut client = server.tls(Some(&server.login(&alice()))).await;
+    let refusal = connect_as(&mut client, "demo_ro", "demo").await;
+    assert_eq!(refusal.code, "08006", "{refusal:?}");
+    target.assert_untouched().await;
+
+    // With tls_server_name = "localhost", verification succeeds against the same IP endpoint.
+    settings.tls_server_name = Some("localhost".into());
+    let server = proxy_to(
+        Target::new(
+            &pgate_common::DatabaseName::of("demo"),
+            &settings,
+            ca.as_deref(),
+        )
+        .unwrap(),
+    )
+    .await;
+    let mut client = server.tls(Some(&server.login(&alice()))).await;
+    open(&mut client, "demo_ro", "demo").await;
+    assert!(matches!(target.next_event().await, Event::Startup(_)));
+}
+
+#[tokio::test]
 async fn the_session_ends_when_the_target_hangs_up() {
     let target = FakePostgres::start(Script::HangUp).await;
     let server = proxy_in_front_of(&target).await;

@@ -117,8 +117,12 @@ impl Target {
                 let roots = Arc::new(roots);
                 let config =
                     client_config(roots.clone(), key_exchange, None).map_err(|e| e.to_string())?;
-                let server_name = ServerName::try_from(settings.host.clone())
-                    .map_err(|e| format!("host `{}`: {e}", settings.host))?;
+                let (name_field, raw_name) = match settings.tls_server_name.as_deref() {
+                    Some(name) => ("tls_server_name", name),
+                    None => ("host", settings.host.as_str()),
+                };
+                let server_name = ServerName::try_from(raw_name.to_owned())
+                    .map_err(|e| format!("{name_field} `{raw_name}`: {e}"))?;
                 Some(TargetTls {
                     connector: TlsConnector::from(Arc::new(config)),
                     roots,

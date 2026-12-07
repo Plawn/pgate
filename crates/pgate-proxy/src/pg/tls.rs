@@ -18,6 +18,7 @@ use rustls::{DigitallySignedStruct, DistinguishedName, ServerConfig, SignatureSc
 use tokio_rustls::TlsAcceptor;
 
 use crate::config::{KeyExchange, PgateSettings};
+use crate::pem_source;
 use crate::pg::kx;
 
 /// ALPN protocol of PostgreSQL, mandatory for direct TLS (PostgreSQL 17+).
@@ -140,10 +141,6 @@ impl ClientCertVerifier for DeferredClientAuth {
     }
 }
 
-fn read(path: &str, what: &str) -> Result<String, BootError> {
-    std::fs::read_to_string(path).map_err(|e| format!("{what} {path}: {e}").into())
-}
-
 #[producer]
 pub async fn load_pg_tls(settings: PgateSettings) -> Result<PgTls, BootError> {
     let listener = &settings.listener;
@@ -155,15 +152,15 @@ pub async fn load_pg_tls(settings: PgateSettings) -> Result<PgTls, BootError> {
         );
     };
     let tls = PgTls::from_pem(
-        &read(cert, "server certificate")?,
-        &read(key, "server private key")?,
+        &pem_source::read(cert, "server certificate")?,
+        &pem_source::read(key, "server private key")?,
         listener.tls_key_exchange,
     )
-    .map_err(|e| format!("PostgreSQL port TLS ({cert}): {e}"))?;
+    .map_err(|e| format!("PostgreSQL port TLS ({}): {e}", pem_source::describe(cert)))?;
     match &listener.tls_ca {
         Some(ca) => tls
-            .with_ca(&read(ca, "server CA")?)
-            .map_err(|e| format!("PostgreSQL port TLS ({ca}): {e}").into()),
+            .with_ca(&pem_source::read(ca, "server CA")?)
+            .map_err(|e| format!("PostgreSQL port TLS ({}): {e}", pem_source::describe(ca)).into()),
         None => Ok(tls),
     }
 }

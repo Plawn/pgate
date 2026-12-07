@@ -118,5 +118,18 @@ fn the_user_ca_is_refused_as_database_ca() {
     let error = DatabaseCa::from_settings(&settings).err().expect("same CA");
     assert!(error.contains("user CA"), "{error}");
 
+    // Inline PEM works the same way, including the user CA comparison.
+    settings.ca.cert = Some(user.cert_pem.clone());
+    settings.database_ca.cert = Some(db.cert_pem.clone());
+    settings.database_ca.key = Some(db.key_pem.clone());
+    assert!(DatabaseCa::from_settings(&settings).unwrap().is_some());
+
+    settings.database_ca.cert = Some(user.cert_pem.clone());
+    settings.database_ca.key = Some(user.key_pem.clone());
+    let error = DatabaseCa::from_settings(&settings)
+        .err()
+        .expect("inline same CA");
+    assert!(error.contains("user CA"), "{error}");
+
     std::fs::remove_dir_all(&dir).ok();
 }

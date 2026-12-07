@@ -19,6 +19,7 @@ pub mod directory_sync;
 pub mod locks;
 pub mod memberships;
 pub mod metrics;
+pub mod pem_source;
 pub mod pg;
 pub mod policy;
 pub mod rate_limit;

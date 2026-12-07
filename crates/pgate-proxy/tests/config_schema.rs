@@ -213,3 +213,34 @@ fn a_key_exchange_is_one_of_three_policies() {
     let error = refusal("listener: { tls_key_exchange: X25519 }\n");
     assert!(error.contains("prefer-pq"), "{error}");
 }
+
+#[test]
+fn inline_pem_keys_are_redacted_in_debug_output() {
+    let settings = read(concat!(
+        "listener:\n",
+        "  tls_cert: |\n",
+        "    -----BEGIN CERTIFICATE-----\n",
+        "    PUBLICCERT\n",
+        "    -----END CERTIFICATE-----\n",
+        "  tls_key: |\n",
+        "    -----BEGIN PRIVATE KEY-----\n",
+        "    TOPSECRETKEY1\n",
+        "    -----END PRIVATE KEY-----\n",
+        "ca:\n",
+        "  key: |\n",
+        "    -----BEGIN PRIVATE KEY-----\n",
+        "    TOPSECRETKEY2\n",
+        "    -----END PRIVATE KEY-----\n",
+        "database_ca:\n",
+        "  key: |\n",
+        "    -----BEGIN PRIVATE KEY-----\n",
+        "    TOPSECRETKEY3\n",
+        "    -----END PRIVATE KEY-----\n",
+    ))
+    .unwrap();
+    let rendered = format!("{settings:?}");
+    assert!(!rendered.contains("TOPSECRETKEY1"), "{rendered}");
+    assert!(!rendered.contains("TOPSECRETKEY2"), "{rendered}");
+    assert!(!rendered.contains("TOPSECRETKEY3"), "{rendered}");
+    assert!(rendered.contains("inline PEM"), "{rendered}");
+}

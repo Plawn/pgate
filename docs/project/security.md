@@ -36,8 +36,12 @@ sont dans le [runbook](../deploy/runbook.md#incident-de-sécurité).
 | URL du webhook des demandes d'accès | le service appelé | l'annonce d'une demande | de fausses annonces chez qui la reçoit ; aucune demande n'est approuvée par là ([Accès temporaire sur demande](../access/access-requests.md)) |
 | Clé du certificat serveur | la PKI | l'authenticité du port PostgreSQL | se faire passer pour le port PostgreSQL |
 
-Comment les monter : [Déploiement](../deploy/deployment.md#secrets). La CA
-utilisateurs et la CA bases ne sont jamais la même : `pgated` refuse de
+Comment les monter : [Déploiement](../deploy/deployment.md#secrets). Quand les
+certificats et clés sont livrés en PEM en ligne dans `application-site.yaml`
+faute de secrets montés, ce fichier porte lui-même les clés privées et demande
+les mêmes protections (droits d'accès, stockage chiffré) ; `pgated` ne recopie
+jamais une valeur PEM en ligne dans ses messages d'erreur ni dans ses logs. La
+CA utilisateurs et la CA bases ne sont jamais la même : `pgated` refuse de
 démarrer sinon ([pourquoi](../connections/upstream-cert-auth.md#deux-ca-jamais-la-même)).
 
 ## Sur le poste de l'utilisateur

@@ -8,6 +8,7 @@ use r2e::prelude::*;
 
 use super::{Issuers, Target};
 use crate::config::{PgateSettings, UpstreamTls};
+use crate::pem_source;
 
 /// The targets of `pgate.databases`.
 #[derive(Clone, Default)]
@@ -38,10 +39,10 @@ pub async fn load_targets(settings: PgateSettings) -> Result<Targets, BootError>
     let mut targets = Vec::new();
     for (name, database) in &settings.databases {
         let ca = match (&database.tls, &database.tls_ca) {
-            (UpstreamTls::VerifyFull, Some(path)) => Some(
-                std::fs::read_to_string(path)
-                    .map_err(|e| format!("pgate.databases.{name}.tls_ca {path}: {e}"))?,
-            ),
+            (UpstreamTls::VerifyFull, Some(source)) => Some(pem_source::read(
+                source,
+                &format!("pgate.databases.{name}.tls_ca"),
+            )?),
             _ => None,
         };
         let target = Target::with_issuers(name, database, ca.as_deref(), &issuers)

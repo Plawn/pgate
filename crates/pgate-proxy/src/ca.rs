@@ -8,6 +8,7 @@ use pgate_ca::{CertificateAuthority, TrustStore};
 use r2e::prelude::*;
 
 use crate::config::PgateSettings;
+use crate::pem_source;
 
 #[derive(Clone)]
 pub struct UserCa {
@@ -65,10 +66,6 @@ impl UserCa {
     }
 }
 
-fn read(path: &str, what: &str) -> Result<String, BootError> {
-    std::fs::read_to_string(path).map_err(|e| format!("{what} {path}: {e}").into())
-}
-
 #[producer]
 pub async fn load_user_ca(settings: PgateSettings) -> Result<UserCa, BootError> {
     let ca = &settings.ca;
@@ -80,14 +77,14 @@ pub async fn load_user_ca(settings: PgateSettings) -> Result<UserCa, BootError> 
         );
     };
     let authority = CertificateAuthority::from_pem(
-        &read(cert, "CA certificate")?,
-        &read(key, "CA private key")?,
+        &pem_source::read(cert, "CA certificate")?,
+        &pem_source::read(key, "CA private key")?,
     )
-    .map_err(|e| format!("user CA ({cert}): {e}"))?;
+    .map_err(|e| format!("user CA ({}): {e}", pem_source::describe(cert)))?;
     let trusted = ca
         .trusted
         .iter()
-        .map(|path| read(path, "trusted CA certificate"))
+        .map(|source| pem_source::read(source, "trusted CA certificate"))
         .collect::<Result<Vec<_>, _>>()?;
     let user_ca = UserCa::new(authority, &trusted, Duration::from_secs(ca.cert_ttl_secs.get()))
         .map_err(|e| format!("user CA trust store: {e}"))?;

@@ -61,22 +61,39 @@ pub struct PgateSettings {
 }
 
 /// The internal CA that signs user certificates.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct CaSettings {
-    /// Path of the signing CA certificate (PEM), as written by `pgated ca init`.
+    /// Path or inline PEM of the signing CA certificate, as written by `pgated ca init`.
     #[serde(deserialize_with = "unset::when_empty")]
     pub cert: Option<String>,
-    /// Path of the signing CA private key (PEM): a file or a mounted secret.
+    /// Path or inline PEM of the signing CA private key: a file, a mounted secret, or inline PEM.
     #[serde(deserialize_with = "unset::when_empty")]
     pub key: Option<String>,
-    /// Paths of further CA certificates (PEM) whose user certificates are
+    /// Paths or inline PEMs of further CA certificates whose user certificates are
     /// still accepted. The signing CA is always trusted; list the previous
     /// CA here while rotating.
     pub trusted: Vec<String>,
     /// Lifetime of an issued user certificate; also the most a client may
     /// ask for. Never zero: `pgated` does not start on `0`.
     pub cert_ttl_secs: NonZeroU64,
+}
+
+// Hand-written: `key` (and certificates) may hold inline PEM material.
+impl std::fmt::Debug for CaSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let trusted: Vec<&str> = self
+            .trusted
+            .iter()
+            .map(|s| crate::pem_source::describe(s))
+            .collect();
+        f.debug_struct("CaSettings")
+            .field("cert", &self.cert.as_deref().map(crate::pem_source::describe))
+            .field("key", &self.key.as_deref().map(crate::pem_source::describe))
+            .field("trusted", &trusted)
+            .field("cert_ttl_secs", &self.cert_ttl_secs)
+            .finish()
+    }
 }
 
 impl Default for CaSettings {

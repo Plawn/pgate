@@ -34,18 +34,29 @@ impl UpstreamAuthMethod {
 }
 
 /// The CA `pgated` signs its own client certificates with.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct DatabaseCaSettings {
-    /// Path of the CA certificate (PEM), as written by `pgated ca init`.
+    /// Path or inline PEM of the CA certificate, as written by `pgated ca init`.
     #[serde(deserialize_with = "unset::when_empty")]
     pub cert: Option<String>,
-    /// Path of its private key (PEM): a file or a mounted secret.
+    /// Path or inline PEM of its private key: a file, a mounted secret, or inline PEM.
     #[serde(deserialize_with = "unset::when_empty")]
     pub key: Option<String>,
     /// Lifetime of the certificate of one session. It only has to outlive
     /// the handshake. Never zero: `pgated` does not start on `0`.
     pub cert_ttl_secs: NonZeroU64,
+}
+
+// Hand-written: `key` (and certificate) may hold inline PEM material.
+impl std::fmt::Debug for DatabaseCaSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DatabaseCaSettings")
+            .field("cert", &self.cert.as_deref().map(crate::pem_source::describe))
+            .field("key", &self.key.as_deref().map(crate::pem_source::describe))
+            .field("cert_ttl_secs", &self.cert_ttl_secs)
+            .finish()
+    }
 }
 
 impl Default for DatabaseCaSettings {

@@ -7,19 +7,19 @@ use serde::Deserialize;
 use super::{KeyExchange, unset};
 
 /// The PostgreSQL port.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct ListenerSettings {
     /// `host:port` the PostgreSQL port binds to.
     pub listen: String,
-    /// Path of the server certificate presented to clients (PEM chain, leaf
-    /// first). Required: the port only speaks TLS.
+    /// Path or inline PEM of the server certificate presented to clients (PEM
+    /// chain, leaf first). Required: the port only speaks TLS.
     pub tls_cert: Option<String>,
-    /// Path of its private key (PEM).
+    /// Path or inline PEM of its private key.
     pub tls_key: Option<String>,
-    /// Path of the CA bundle (PEM) `tls_cert` chains to, handed to clients by
-    /// `GET /api/v1/proxy` so they can verify the port. Leave unset when the
-    /// certificate comes from a CA client machines already trust.
+    /// Path or inline PEM of the CA bundle `tls_cert` chains to, handed to
+    /// clients by `GET /api/v1/proxy` so they can verify the port. Leave unset
+    /// when the certificate comes from a CA client machines already trust.
     #[serde(deserialize_with = "unset::when_empty")]
     pub tls_ca: Option<String>,
     /// The key exchange of the port: `prefer-pq`, `require-pq` or
@@ -77,5 +77,34 @@ impl ListenerSettings {
 
     pub fn shutdown_timeout(&self) -> Duration {
         Duration::from_secs(self.shutdown_timeout_secs)
+    }
+}
+
+// Hand-written: `tls_key` (and certificates) may hold inline PEM material.
+impl std::fmt::Debug for ListenerSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ListenerSettings")
+            .field("listen", &self.listen)
+            .field(
+                "tls_cert",
+                &self.tls_cert.as_deref().map(crate::pem_source::describe),
+            )
+            .field(
+                "tls_key",
+                &self.tls_key.as_deref().map(crate::pem_source::describe),
+            )
+            .field(
+                "tls_ca",
+                &self.tls_ca.as_deref().map(crate::pem_source::describe),
+            )
+            .field("tls_key_exchange", &self.tls_key_exchange)
+            .field("public_host", &self.public_host)
+            .field("public_port", &self.public_port)
+            .field("proxy_protocol", &self.proxy_protocol)
+            .field("max_sessions", &self.max_sessions)
+            .field("handshake_timeout_secs", &self.handshake_timeout_secs)
+            .field("drain_timeout_secs", &self.drain_timeout_secs)
+            .field("shutdown_timeout_secs", &self.shutdown_timeout_secs)
+            .finish()
     }
 }

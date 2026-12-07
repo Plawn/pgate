@@ -14,6 +14,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 
 use super::UpstreamError;
 use crate::config::PgateSettings;
+use crate::pem_source;
 
 pub struct DatabaseCa {
     authority: CertificateAuthority,
@@ -36,22 +37,18 @@ impl DatabaseCa {
     /// The CA of `pgate.database_ca`, `None` when it is not configured.
     pub fn from_settings(settings: &PgateSettings) -> Result<Option<Arc<Self>>, String> {
         let ca = &settings.database_ca;
-        let (cert_path, key_path) = match (ca.cert.as_deref(), ca.key.as_deref()) {
+        let (cert_source, key_source) = match (ca.cert.as_deref(), ca.key.as_deref()) {
             (None, None) => return Ok(None),
             (Some(cert), Some(key)) => (cert, key),
             _ => return Err("pgate.database_ca: cert and key go together".into()),
         };
-        let read = |what: &str, path: &str| {
-            std::fs::read_to_string(path)
-                .map_err(|e| format!("pgate.database_ca.{what} {path}: {e}"))
-        };
-        let cert_pem = read("cert", cert_path)?;
-        let key_pem = read("key", key_path)?;
+        let cert_pem = pem_source::read(cert_source, "pgate.database_ca.cert")?;
+        let key_pem = pem_source::read(key_source, "pgate.database_ca.key")?;
         let user_ca = settings
             .ca
             .cert
             .as_deref()
-            .and_then(|path| std::fs::read_to_string(path).ok());
+            .and_then(|source| pem_source::read(source, "pgate.ca.cert").ok());
         if user_ca.is_some_and(|user| user.trim() == cert_pem.trim()) {
             return Err(
                 "pgate.database_ca is the user CA: it must be a CA of its own, or every user \

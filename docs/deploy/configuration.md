@@ -28,6 +28,15 @@ Dans ces fichiers :
 | `${VAR:défaut}` | une variable, avec une valeur de repli |
 | `${file:/chemin}` | le contenu d'un fichier (un secret monté) |
 
+Toutes les clés qui désignent un certificat ou une clé PEM
+(`listener.tls_cert`, `listener.tls_key`, `listener.tls_ca`, `ca.cert`,
+`ca.key`, `ca.trusted[]`, `database_ca.cert`, `database_ca.key`,
+`databases.<nom>.tls_ca`) acceptent soit un chemin de fichier, soit le PEM
+en ligne : une valeur qui commence par `-----BEGIN` (espaces de tête ignorés,
+typiquement un bloc YAML `|`) est lue comme le PEM lui-même, sinon comme un
+chemin. Une valeur en ligne n'est jamais recopiée dans les messages d'erreur
+(`inline PEM` apparaît à la place du chemin).
+
 Toutes les sections sont sous `pgate:`. Une clé inconnue arrête le démarrage :
 une faute de frappe ne passe pas inaperçue. La colonne « Défaut » donne la
 valeur prise quand la clé est absente du fichier.
@@ -93,7 +102,7 @@ du serveur HTTP : voir [Hors de `pgate`](#hors-de-pgate).
 | Clé | Défaut | Rôle |
 |---|---|---|
 | `cert` | — | Certificat de la CA qui signe. `pgated` refuse de démarrer sans elle. |
-| `key` | — | Sa clé privée (fichier ou secret monté). |
+| `key` | — | Sa clé privée (chemin, secret monté ou PEM en ligne). |
 | `trusted` | liste vide | Certificats d'autres CA encore acceptés en vérification : l'ancienne CA pendant une rotation ([Rotation de la CA utilisateurs](ca-rotation.md)). |
 | `cert_ttl_secs` | 28800 (8 h) | Durée de vie d'un certificat utilisateur, et plafond de ce qu'un client peut demander. Jamais `0` : `pgated` refuse de démarrer. |
 

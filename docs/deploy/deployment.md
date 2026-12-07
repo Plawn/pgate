@@ -100,6 +100,49 @@ docker secret create pgate_user_ca_key user-ca.key
 shred -u user-ca.key          # la seule copie est maintenant le secret
 ```
 
+### Sans fichiers montés : PEM en ligne
+
+Quand la plateforme ne permet pas de monter de fichiers ni de secrets Docker
+(un fournisseur de configuration qui ne livre que du YAML ou des variables
+d'environnement), toutes les clés PEM acceptent le contenu directement en
+ligne dans `application-site.yaml` via un bloc YAML `|` — toute valeur qui
+commence par `-----BEGIN` (espaces de tête ignorés) est interprétée comme un
+PEM plutôt que comme un chemin :
+
+```yaml
+pgate:
+  listener:
+    tls_cert: |
+      -----BEGIN CERTIFICATE-----
+      ...
+      -----END CERTIFICATE-----
+    tls_key: |
+      -----BEGIN PRIVATE KEY-----
+      ...
+      -----END PRIVATE KEY-----
+  ca:
+    cert: |
+      -----BEGIN CERTIFICATE-----
+      ...
+      -----END CERTIFICATE-----
+    key: |
+      -----BEGIN PRIVATE KEY-----
+      ...
+      -----END PRIVATE KEY-----
+  databases:
+    app:
+      host: app-db.internal
+      tls_ca: |
+        -----BEGIN CERTIFICATE-----
+        ...
+        -----END CERTIFICATE-----
+```
+
+Dans ce cas, `application-site.yaml` porte lui-même les clés privées et doit
+être protégé comme un secret (lecture seule pour l'uid 65532, jamais commité
+en clair). En cas d'erreur de lecture ou de démarrage, `pgated` affiche
+`inline PEM` à la place de la valeur pour ne jamais exposer de clé.
+
 ## Répartiteur
 
 Deux flux, deux traitements :

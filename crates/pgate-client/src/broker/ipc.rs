@@ -51,12 +51,21 @@ fn directory() -> io::Result<PathBuf> {
     }
     Ok(dir)
 }
+#[cfg(any(windows, test))]
+fn pipe_name(root: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+    let mut name = String::from("pgate-v1-");
+    for byte in Sha256::digest(root.as_os_str().as_encoded_bytes()).iter() {
+        write!(name, "{byte:02x}").expect("writing to a String");
+    }
+    name
+}
+
 #[cfg(windows)]
 fn name() -> io::Result<interprocess::local_socket::Name<'static>> {
-    use sha2::{Digest, Sha256};
     let home = crate::store::Home::locate().map_err(io::Error::other)?;
-    let hash = Sha256::digest(home.root().as_os_str().as_encoded_bytes());
-    format!("pgate-v1-{hash:x}").to_ns_name::<GenericNamespaced>()
+    pipe_name(home.root()).to_ns_name::<GenericNamespaced>()
 }
 
 impl Listener {
@@ -204,4 +213,14 @@ pub(super) fn peer(stream: &Stream) -> io::Result<Executable> {
         }
         Executable::pin(p.exe().ok_or_else(denied)?)
     }
+}
+
+#[test]
+fn windows_pipe_name_is_scoped_to_the_home() {
+    let first = pipe_name(Path::new("one"));
+    assert_eq!(first, pipe_name(Path::new("one")));
+    assert_ne!(first, pipe_name(Path::new("two")));
+    let hex = first.strip_prefix("pgate-v1-").unwrap();
+    assert_eq!(hex.len(), 64);
+    assert!(hex.bytes().all(|c| c.is_ascii_hexdigit()));
 }

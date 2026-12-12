@@ -117,6 +117,9 @@ mod tests {
 
     fn access(name: &str, roles: &[&str], requestable: &[&str]) -> DatabaseAccess {
         DatabaseAccess {
+            engine: pgate_common::Engine::Postgres,
+            protocols: vec![pgate_common::Protocol::Postgres],
+            read_only_roles: vec![],
             name: DatabaseName::of(name),
             roles: roles.iter().map(|&role| RoleName::of(role)).collect(),
             temporary: Vec::new(),

@@ -2,9 +2,7 @@ use pgate_common::api::ProxyResponse;
 use r2e::prelude::*;
 use serde::Serialize;
 
-use crate::config::PgateSettings;
 use crate::pg::listener::PgListenerHandle;
-use crate::pg::tls::PgTls;
 
 #[derive(Serialize)]
 pub struct Info {
@@ -38,28 +36,20 @@ impl InfoController {
 #[controller(path = "/api/v1/proxy")]
 pub struct ProxyController {
     #[inject]
-    settings: PgateSettings,
-    #[inject]
     listener: PgListenerHandle,
-    #[inject]
-    tls: PgTls,
 }
 
 #[routes]
 impl ProxyController {
     #[get("/")]
     async fn proxy(&self) -> Json<ProxyResponse> {
-        let listener = &self.settings.listener;
-        let bound = self.listener.local_addr().map(|addr| addr.port());
-        let configured = || listener.listen.rsplit(':').next()?.parse().ok();
+        let endpoints = self.listener.endpoints();
+        let pg = endpoints.get(&pgate_common::Protocol::Postgres);
         Json(ProxyResponse {
-            host: listener.public_host.clone(),
-            port: listener
-                .public_port
-                .or(bound)
-                .or_else(configured)
-                .unwrap_or(5432),
-            ca: self.tls.ca_pem().map(str::to_owned),
+            host: pg.and_then(|e| e.host.clone()),
+            port: pg.map_or(0, |e| e.port),
+            ca: pg.and_then(|e| e.ca.clone()),
+            endpoints,
         })
     }
 }

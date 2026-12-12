@@ -1,9 +1,10 @@
 # pgate
 
-Proxy d'accès PostgreSQL avec SSO Keycloak et certificats clients courts, à la
-manière de Teleport. L'utilisateur se connecte avec `pgate login`, reçoit un
+Proxy d'accès PostgreSQL, ClickHouse et Apache Doris avec SSO Keycloak et certificats clients courts. L'utilisateur se connecte avec `pgate login`, reçoit un
 certificat valable quelques heures, puis atteint ses bases à travers `pgated`,
-qui applique une politique *groupes Keycloak → (base, rôle PostgreSQL)*.
+qui applique une politique *groupes Keycloak → (base, rôle)*.
+
+[Configurer ClickHouse et Doris, utiliser le SDK et intégrer Hodl](docs/connections/multi-engines.md).
 
 Ce que le dépôt livre aujourd'hui :
 

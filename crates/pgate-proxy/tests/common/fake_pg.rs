@@ -141,9 +141,13 @@ impl FakePostgres {
         settings.connect_timeout_secs = 2;
         for role in ["demo_ro", "demo_rw"] {
             let password = Some(format!("secret-of-{role}"));
-            settings
-                .roles
-                .insert(pgate_common::RoleName::of(role), RoleSettings { password });
+            settings.roles.insert(
+                pgate_common::RoleName::of(role),
+                RoleSettings {
+                    password,
+                    read_only: false,
+                },
+            );
         }
         if self.cert_pem.is_some() {
             settings.tls = UpstreamTls::VerifyFull;

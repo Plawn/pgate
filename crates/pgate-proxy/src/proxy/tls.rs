@@ -1,4 +1,4 @@
-//! TLS on the PostgreSQL port.
+//! TLS and protocol-specific ALPN for the data listeners.
 //!
 //! The handshake asks for a client certificate but does not judge it: a
 //! client with an expired certificate, or none, still completes the handshake
@@ -143,7 +143,14 @@ impl ClientCertVerifier for DeferredClientAuth {
 
 #[producer]
 pub async fn load_pg_tls(settings: PgateSettings) -> Result<PgTls, BootError> {
-    let listener = &settings.listener;
+    let ports = settings.ports()?;
+    let (protocol, listener) = ports.first_key_value().ok_or("no data listener")?;
+    listener_tls(listener, *protocol)
+}
+pub(crate) fn listener_tls(
+    listener: &crate::config::ListenerSettings,
+    protocol: pgate_common::Protocol,
+) -> Result<PgTls, BootError> {
     let (Some(cert), Some(key)) = (&listener.tls_cert, &listener.tls_key) else {
         return Err(
             "pgate.listener.tls_cert and pgate.listener.tls_key are not set: the PostgreSQL \
@@ -151,12 +158,17 @@ pub async fn load_pg_tls(settings: PgateSettings) -> Result<PgTls, BootError> {
                 .into(),
         );
     };
-    let tls = PgTls::from_pem(
+    let mut tls = PgTls::from_pem(
         &pem_source::read(cert, "server certificate")?,
         &pem_source::read(key, "server private key")?,
         listener.tls_key_exchange,
     )
     .map_err(|e| format!("PostgreSQL port TLS ({}): {e}", pem_source::describe(cert)))?;
+    Arc::make_mut(&mut tls.config).alpn_protocols = match protocol {
+        pgate_common::Protocol::Postgres => vec![ALPN_POSTGRESQL.to_vec()],
+        pgate_common::Protocol::ClickhouseHttp => vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+        _ => vec![],
+    };
     match &listener.tls_ca {
         Some(ca) => tls
             .with_ca(&pem_source::read(ca, "server CA")?)

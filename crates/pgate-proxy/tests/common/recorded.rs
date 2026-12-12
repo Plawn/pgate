@@ -20,9 +20,13 @@ pub async fn proxy(target: &FakePostgres, recordings: Recordings) -> Server {
         let mut settings = DatabaseSettings::plaintext("localhost", target.addr.port());
         settings.record_sessions = recorded;
         let password = Some("secret".to_owned());
-        settings
-            .roles
-            .insert(RoleName::of("demo_ro"), RoleSettings { password });
+        settings.roles.insert(
+            RoleName::of("demo_ro"),
+            RoleSettings {
+                password,
+                read_only: false,
+            },
+        );
         settings
     };
     let targets = Targets::new([

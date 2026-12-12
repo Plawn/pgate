@@ -39,6 +39,8 @@ pub(crate) fn databases(databases: &[DatabaseAccess]) -> Value {
             });
             json!({
                 "name": database.name,
+                "engine": database.engine,
+                "protocols": database.protocols,
                 "roles": database.roles,
                 "temporary": temporary,
                 "requestable": requestable,

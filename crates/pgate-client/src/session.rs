@@ -19,6 +19,17 @@ pub const LOGIN_AGAIN: &str = "your session has expired or was revoked: run `pga
 /// token. It lives in memory only. Keycloak rotates refresh tokens: the new
 /// one replaces the old one in the store.
 pub fn access_token(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<String> {
+    let _guard = dir.lock()?;
+    let latest = dir
+        .load()?
+        .ok_or_else(|| fail_as(ErrorKind::NotLoggedIn, LOGIN_AGAIN))?;
+    if latest.server != profile.server || latest.identity.sub != profile.identity.sub {
+        return Err(fail_as(ErrorKind::NotLoggedIn, LOGIN_AGAIN));
+    }
+    *profile = latest;
+    refresh_locked(http, dir, profile)
+}
+pub fn refresh_locked(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<String> {
     let refresh_token = dir
         .load_refresh_token(profile)
         .ok_or_else(|| fail_as(ErrorKind::NotLoggedIn, LOGIN_AGAIN))?;
@@ -55,8 +66,7 @@ pub fn auth_config(http: &Http, server: &str) -> Result<AuthConfigResponse> {
 }
 
 /// `GET /api/v1/proxy`: where the PostgreSQL port of `server` is, and the CA
-/// (PEM) to verify it against when the system trust store will not do.
-pub fn pg_endpoint(http: &Http, server: &str) -> Result<(PgEndpoint, Option<String>)> {
+pub fn discover(http: &Http, server: &str) -> Result<ProxyResponse> {
     let reply = http.get(&format!("{server}/api/v1/proxy"))?;
     if !reply.is_success() {
         return Err(fail(format!(
@@ -65,7 +75,17 @@ pub fn pg_endpoint(http: &Http, server: &str) -> Result<(PgEndpoint, Option<Stri
         )));
     }
     let answer: ProxyResponse = reply.json("answer from pgated")?;
-    let host = match answer.host.filter(|host| !host.is_empty()) {
+    Ok(answer)
+}
+pub fn pg_endpoint(http: &Http, server: &str) -> Result<(PgEndpoint, Option<String>)> {
+    let answer = discover(http, server)?;
+    Ok((resolve(server, answer.host, answer.port)?, answer.ca))
+}
+pub fn resolve(server: &str, host: Option<String>, port: u16) -> Result<PgEndpoint> {
+    if port == 0 {
+        return Err(fail("protocol is unavailable"));
+    }
+    let host = match host.filter(|host| !host.is_empty()) {
         Some(host) => host,
         // Same machine as the API. An IPv6 literal comes in brackets.
         None => url::Url::parse(server)
@@ -74,11 +94,8 @@ pub fn pg_endpoint(http: &Http, server: &str) -> Result<(PgEndpoint, Option<Stri
             .map(|host| host.trim_matches(['[', ']']).to_owned())
             .ok_or_else(|| fail(format!("no host in server URL {server}")))?,
     };
-    let endpoint = PgEndpoint {
-        host,
-        port: answer.port,
-    };
-    Ok((endpoint, answer.ca.filter(|ca| !ca.trim().is_empty())))
+    let endpoint = PgEndpoint { host, port };
+    Ok(endpoint)
 }
 
 /// Asks the server where its PostgreSQL port is and records the answer in

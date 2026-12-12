@@ -10,11 +10,12 @@ use crate::error::{Result, fail};
 use crate::tunnel::{self, Tunnel};
 
 pub struct ProxyOptions {
+    pub native: bool,
     pub profile: Option<String>,
     pub database: DatabaseName,
     pub role: Option<RoleName>,
     pub bind: IpAddr,
-    pub port: u16,
+    pub port: Option<u16>,
     pub allow_remote: bool,
 }
 
@@ -29,14 +30,40 @@ pub fn proxy(options: ProxyOptions) -> Result<()> {
         )));
     }
     let access = access(options.profile, options.database, options.role)?;
-    let endpoint = access.endpoint.clone();
+    let protocol = if options.native {
+        let wire = pgate_common::Protocol::ClickhouseNative;
+        if !access
+            .profile
+            .databases
+            .iter()
+            .any(|d| d.name == access.database && d.protocols.contains(&wire))
+        {
+            return Err(fail("ClickHouse Native not enabled on this target"));
+        }
+        wire
+    } else {
+        access.engine.default_protocol()
+    };
+    let endpoint = access.profile.endpoint(protocol)?;
     let (database, user, remaining) = (
         access.database.to_string(),
         access.user.clone(),
         access.remaining,
     );
     let exposed = !options.bind.is_loopback();
+    let engine = access.engine;
+    let port = options.port.unwrap_or(match engine {
+        pgate_common::Engine::Clickhouse if options.native => 9000,
+        pgate_common::Engine::Clickhouse => 8123,
+        pgate_common::Engine::Doris => 3306,
+        _ => 5433,
+    });
     let tunnel = Tunnel {
+        protocol,
+        engine: access.engine,
+        profile_server: access.profile.server.clone(),
+        subject: access.profile.identity.sub.clone(),
+        local_password: None,
         dir: access.dir,
         host: endpoint.host.clone(),
         port: endpoint.port,
@@ -44,52 +71,57 @@ pub fn proxy(options: ProxyOptions) -> Result<()> {
         user: access.user,
         application: tunnel::ApplicationName::cli("proxy"),
     };
-    tunnel::run(
-        tunnel,
-        SocketAddr::new(options.bind, options.port),
-        move |local| {
-            // Clients on this machine are told the loopback address even when
-            // the tunnel listens more widely.
-            let shown = if local.ip().is_unspecified() || local.ip().is_loopback() {
-                SocketAddr::new(
-                    if local.is_ipv4() {
-                        IpAddr::from([127, 0, 0, 1])
-                    } else {
-                        local.ip()
-                    },
-                    local.port(),
-                )
-            } else {
-                local
-            };
-            println!(
-                "Tunnel open on {local}: database {database} as {user}, through {}:{}.",
-                endpoint.host, endpoint.port
-            );
-            println!(
-                "Certificate valid for {}; after a `pgate login` the tunnel uses the new one.",
-                human_duration(remaining)
-            );
-            println!();
-            println!("{}", connection_urls(shown, &database, &user));
-            println!();
-            println!(
-                "No TLS, no password: the tunnel authenticates for you. Database and role are \
+    tunnel::run(tunnel, SocketAddr::new(options.bind, port), move |local| {
+        // Clients on this machine are told the loopback address even when
+        // the tunnel listens more widely.
+        let shown = if local.ip().is_unspecified() || local.ip().is_loopback() {
+            SocketAddr::new(
+                if local.is_ipv4() {
+                    IpAddr::from([127, 0, 0, 1])
+                } else {
+                    local.ip()
+                },
+                local.port(),
+            )
+        } else {
+            local
+        };
+        println!(
+            "Tunnel open on {local}: database {database} as {user}, through {}:{}.",
+            endpoint.host, endpoint.port
+        );
+        println!(
+            "Certificate valid for {}; after a `pgate login` the tunnel uses the new one.",
+            human_duration(remaining)
+        );
+        println!();
+        match engine {
+            pgate_common::Engine::Clickhouse if options.native => println!("  Native   {shown}"),
+            pgate_common::Engine::Clickhouse => println!("  URL   http://{shown}/"),
+            pgate_common::Engine::Doris => println!(
+                "  URL   mysql://{}@{shown}/{}",
+                percent_encode(&user),
+                percent_encode(&database)
+            ),
+            _ => println!("{}", connection_urls(shown, &database, &user)),
+        }
+        println!();
+        println!(
+            "No TLS, no password: the tunnel authenticates for you. Database and role are \
                  the ones above, whatever the client asks for."
-            );
-            if exposed {
-                println!(
-                    "WARNING: listening on {local}: every machine that reaches it uses the \
+        );
+        if exposed {
+            println!(
+                "WARNING: listening on {local}: every machine that reaches it uses the \
                      database as you."
-                );
-            } else {
-                println!("Any program on this machine can connect while it runs.");
-            }
-            println!("Ctrl-C closes it.");
-            // Scripts wait for these lines on a pipe.
-            let _ = std::io::Write::flush(&mut std::io::stdout());
-        },
-    )
+            );
+        } else {
+            println!("Any program on this machine can connect while it runs.");
+        }
+        println!("Ctrl-C closes it.");
+        // Scripts wait for these lines on a pipe.
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+    })
 }
 
 /// What to paste in an application, in DBeaver or in DataGrip.

@@ -93,6 +93,8 @@ type SessionRow = (
     i64,
     i64,
     Option<String>,
+    String,
+    String,
 );
 
 fn secs(value: i64) -> u64 {
@@ -157,7 +159,6 @@ impl Store {
         sqlx::query("SELECT 1").execute(self.pool()?).await?;
         Ok(())
     }
-
 }
 
 /// Opens the store named by `pgate.store.url`. A store that is configured and

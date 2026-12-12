@@ -111,6 +111,12 @@ pub struct DatabasesResponse {
 /// One database the caller may reach through the proxy.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct DatabaseAccess {
+    #[serde(default = "postgres")]
+    pub engine: crate::Engine,
+    #[serde(default = "pg_protocols")]
+    pub protocols: Vec<crate::Protocol>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_only_roles: Vec<RoleName>,
     /// The name to connect to (`pgate db connect <name>`, `dbname=<name>`).
     pub name: DatabaseName,
     /// The PostgreSQL roles the caller may use there.
@@ -132,6 +138,8 @@ pub struct DatabaseAccess {
 /// trust it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ProxyResponse {
+    #[serde(default)]
+    pub endpoints: std::collections::BTreeMap<crate::Protocol, EndpointInfo>,
     /// Host of the PostgreSQL port; `None` when it is the host of this API.
     pub host: Option<String>,
     pub port: u16,
@@ -174,6 +182,10 @@ pub struct LocksResponse {
 /// One open PostgreSQL session.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SessionInfo {
+    #[serde(default = "postgres")]
+    pub engine: crate::Engine,
+    #[serde(default = "pg_protocol")]
+    pub protocol: crate::Protocol,
     pub id: SessionId,
     pub sub: Sub,
     pub username: Username,
@@ -247,4 +259,20 @@ pub struct AuditResponse {
     /// `false`: this instance has no state store and answers from its own
     /// memory, which holds the last events only and forgets on restart.
     pub persisted: bool,
+}
+
+pub(crate) fn postgres() -> crate::Engine {
+    crate::Engine::Postgres
+}
+pub(crate) fn pg_protocol() -> crate::Protocol {
+    crate::Protocol::Postgres
+}
+fn pg_protocols() -> Vec<crate::Protocol> {
+    vec![pg_protocol()]
+}
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct EndpointInfo {
+    pub host: Option<String>,
+    pub port: u16,
+    pub ca: Option<String>,
 }

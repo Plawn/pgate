@@ -142,7 +142,10 @@ mod tests {
         assert_eq!(rest, b"REST");
 
         let (source, rest) = read(b"PROXY TCP6 2001:db8::7 ::1 51234 6432\r\n").await;
-        assert_eq!(source.unwrap(), Some("[2001:db8::7]:51234".parse().unwrap()));
+        assert_eq!(
+            source.unwrap(),
+            Some("[2001:db8::7]:51234".parse().unwrap())
+        );
         assert_eq!(rest, b"REST");
 
         let (source, rest) = read(b"PROXY UNKNOWN\r\n").await;
@@ -166,7 +169,10 @@ mod tests {
         body.extend(51234u16.to_be_bytes());
         body.extend(6432u16.to_be_bytes());
         let (source, _) = read(&v2(0x21, 0x21, &body)).await;
-        assert_eq!(source.unwrap(), Some("[2001:db8::7]:51234".parse().unwrap()));
+        assert_eq!(
+            source.unwrap(),
+            Some("[2001:db8::7]:51234".parse().unwrap())
+        );
 
         // The health check of the balancer.
         let (source, rest) = read(&v2(0x20, 0x00, &[])).await;

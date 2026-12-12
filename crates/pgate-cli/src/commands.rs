@@ -21,7 +21,7 @@ use crate::error::{ErrorKind, Result, fail, fail_as};
 use crate::http::Http;
 use crate::oidc::{self, Demand, Pkce, Provider, Tokens};
 use crate::output::{self, Format, Render};
-use crate::session::{self, Credentials};
+use crate::session;
 use crate::store::{
     Home, Profile, ProfileDir, TokenStore, TokenStorePreference, is_valid_profile_name,
     profile_name_for,
@@ -53,8 +53,9 @@ pub(crate) fn not_logged_in() -> crate::error::CliError {
 
 pub fn logout(profile: Option<String>) -> Result<()> {
     let home = Home::locate()?;
-    let (dir, profile) = selected_profile(&home, profile)?;
-    let Some(profile) = profile else {
+    let (dir, _) = selected_profile(&home, profile)?;
+    let _guard = dir.lock()?;
+    let Some(profile) = dir.load()? else {
         // Nothing usable, but a half-written directory may remain.
         dir.delete(None)?;
         return Err(not_logged_in());
@@ -144,7 +145,16 @@ pub(crate) fn databases(profile: Option<String>) -> Result<Vec<DatabaseAccess>> 
     let mut profile = profile.ok_or_else(not_logged_in)?;
     let http = Http::new();
     let token = session::access_token(&http, &dir, &mut profile)?;
-    session::databases(&http, &profile.server, &token)
+    let access = session::databases(&http, &profile.server, &token)?;
+    let _guard = dir.lock()?;
+    if dir
+        .load()?
+        .is_some_and(|p| p.generation == profile.generation)
+    {
+        profile.databases = access.clone();
+        dir.save(&profile)?;
+    }
+    Ok(access)
 }
 
 /// What `pgate db ls` prints.
@@ -169,7 +179,10 @@ fn databases_table(databases: &[DatabaseAccess], now: u64) -> String {
     if databases.is_empty() {
         return "No database is open to you.\n".to_owned();
     }
-    let rows: Vec<[String; 3]> = databases
+    let multi = databases
+        .iter()
+        .any(|db| db.engine != pgate_common::Engine::Postgres);
+    let rows: Vec<[String; 4]> = databases
         .iter()
         .map(|database| {
             let held = database.roles.iter().map(|role| {
@@ -191,6 +204,7 @@ fn databases_table(databases: &[DatabaseAccess], now: u64) -> String {
             };
             [
                 database.name.to_string(),
+                database.engine.display_name().into(),
                 or_dash(held.collect()),
                 or_dash(asked.collect()),
             ]
@@ -198,19 +212,22 @@ fn databases_table(databases: &[DatabaseAccess], now: u64) -> String {
         .collect();
     // The third column only where the policy lets something be asked for.
     let columns = match databases.iter().any(|db| !db.requestable.is_empty()) {
-        true => 3,
-        false => 2,
+        true => 4,
+        false => 3,
     };
-    let header = ["DATABASE", "ROLES", "ON REQUEST"].map(str::to_owned);
-    let lines: Vec<&[String; 3]> = std::iter::once(&header).chain(&rows).collect();
+    let header = ["DATABASE", "ENGINE", "ROLES", "ON REQUEST"].map(str::to_owned);
+    let lines: Vec<&[String; 4]> = std::iter::once(&header).chain(&rows).collect();
     let width = |column: usize| {
         let cells = lines.iter().map(|line| line[column].chars().count());
         cells.max().unwrap_or_default()
     };
-    let widths = [width(0), width(1)];
+    let widths = [width(0), width(1), width(2)];
     let mut table = String::new();
     for line in lines {
         for (column, cell) in line.iter().take(columns).enumerate() {
+            if column == 1 && !multi {
+                continue;
+            }
             if column + 1 == columns {
                 table.push_str(cell);
             } else {

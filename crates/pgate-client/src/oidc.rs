@@ -13,7 +13,7 @@ use crate::error::{Result, fail};
 use crate::http::{Http, Reply};
 
 pub use self::demand::Demand;
-pub use self::device::device_login;
+pub use self::device::{DevicePrompt, device_login};
 
 const SCOPE: &str = "openid";
 

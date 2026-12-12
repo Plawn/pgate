@@ -18,14 +18,18 @@ pub fn login(options: LoginOptions) -> Result<()> {
     let home = Home::locate()?;
     let http = Http::new();
     let (dir, server) = login_target(&home, &options)?;
+    let guard = dir.load()?.map(|_| dir.lock()).transpose()?;
     let existing = dir.load()?;
 
     // A live session only needs a new certificate, not a new login.
     if !options.force
         && let Some(mut profile) = existing.clone().filter(|p| p.server == server)
-        && let Ok(access_token) = session::access_token(&http, &dir, &mut profile)
+        && let Ok(access_token) = session::refresh_locked(&http, &dir, &mut profile)
     {
         let credentials = session::request_certificate(&http, &server, &access_token)?;
+        if let Ok(dbs) = session::databases(&http, &server, &access_token) {
+            profile.databases = dbs
+        }
         let refresh_token = dir.load_refresh_token(&profile);
         let preference = match profile.token_store {
             TokenStore::Keyring => TokenStorePreference::Keyring,
@@ -46,6 +50,7 @@ pub fn login(options: LoginOptions) -> Result<()> {
         return print_logged_in(&profile);
     }
 
+    drop(guard);
     let (profile, _) = fresh_login(&http, &dir, server, existing, &options, &Demand::default())?;
     home.set_current(&dir.name)?;
     print_logged_in(&profile)
@@ -89,9 +94,14 @@ pub(super) fn fresh_login(
         not_after: 0,
         token_store: TokenStore::File,
         pg: None,
+        endpoints: Default::default(),
+        databases: vec![],
         generation: None,
         token_key: None,
     };
+    let _guard = dir.lock()?;
+    profile.databases =
+        session::databases(http, &profile.server, &tokens.access_token).unwrap_or_default();
     store_login(
         http,
         dir,
@@ -139,23 +149,7 @@ pub(super) fn login_target(home: &Home, options: &LoginOptions) -> Result<(Profi
 }
 
 /// Validates the server URL and strips what does not belong to a base URL.
-pub(crate) fn normalize_server(server: &str) -> Result<(url::Url, String)> {
-    let url =
-        url::Url::parse(server).map_err(|e| fail(format!("invalid server URL `{server}`: {e}")))?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return Err(fail(format!(
-            "invalid server URL `{server}`: expected https://host[:port]"
-        )));
-    }
-    if url.query().is_some() || url.fragment().is_some() || !url.username().is_empty() {
-        return Err(fail(format!(
-            "invalid server URL `{server}`: no credentials, query or fragment"
-        )));
-    }
-    let base = url.as_str().trim_end_matches('/').to_owned();
-    Ok((url, base))
-}
-
+pub use pgate_client::normalize_server;
 pub(super) fn browser_flow(
     http: &Http,
     provider: &Provider,
@@ -196,50 +190,7 @@ pub(super) fn device_flow(
     })
 }
 
-pub(super) fn store_login(
-    http: &Http,
-    dir: &ProfileDir,
-    profile: &mut Profile,
-    previous: Option<&Profile>,
-    credentials: &Credentials,
-    refresh_token: Option<&str>,
-    token_preference: TokenStorePreference,
-) -> Result<()> {
-    let certificate = &credentials.certificate;
-    profile.identity = certificate.identity.clone();
-    profile.serial = certificate.serial.clone();
-    profile.not_after = unix_secs(certificate.not_after);
-
-    // Best effort: a server that cannot say where its PostgreSQL port is must
-    // not cost the user the login they just went through. Keep the previous
-    // server CA when renewing if `/api/v1/proxy` could not be reached.
-    let server_ca = match session::pg_endpoint(http, &profile.server) {
-        Ok((endpoint, ca)) => {
-            profile.pg = Some(endpoint);
-            ca
-        }
-        Err(error) => {
-            eprintln!("warning: {error}");
-            previous
-                .and_then(|prev| dir.server_ca_path(prev))
-                .and_then(|path| std::fs::read_to_string(path).ok())
-        }
-    };
-
-    dir.commit_generation(
-        profile,
-        previous,
-        crate::store::NewGeneration {
-            key_pem: &credentials.key_pem,
-            cert_pem: &credentials.cert_pem,
-            ca_pem: &credentials.ca_pem,
-            server_ca_pem: server_ca.as_deref(),
-            refresh_token,
-            token_preference,
-        },
-    )
-}
-
+use pgate_client::store_login;
 pub(super) fn print_logged_in(profile: &Profile) -> Result<()> {
     let remaining = profile
         .not_after

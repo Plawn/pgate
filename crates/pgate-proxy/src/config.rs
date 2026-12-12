@@ -28,8 +28,8 @@ pub use recording::{ObjectLock, RecordingSettings};
 pub use state::*;
 pub use upstream_auth::{DatabaseCaSettings, UpstreamAuthMethod};
 
-use r2e::prelude::*;
 use pgate_common::{DatabaseName, GroupName, RoleName};
+use r2e::prelude::*;
 use serde::Deserialize;
 
 #[derive(ConfigProperties, Clone, Debug)]
@@ -42,6 +42,7 @@ pub struct RootConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct PgateSettings {
     pub listener: ListenerSettings,
+    pub listeners: BTreeMap<pgate_common::Protocol, ListenerSettings>,
     pub auth: AuthSettings,
     pub api: ApiSettings,
     pub ca: CaSettings,
@@ -88,7 +89,10 @@ impl std::fmt::Debug for CaSettings {
             .map(|s| crate::pem_source::describe(s))
             .collect();
         f.debug_struct("CaSettings")
-            .field("cert", &self.cert.as_deref().map(crate::pem_source::describe))
+            .field(
+                "cert",
+                &self.cert.as_deref().map(crate::pem_source::describe),
+            )
             .field("key", &self.key.as_deref().map(crate::pem_source::describe))
             .field("trusted", &trusted)
             .field("cert_ttl_secs", &self.cert_ttl_secs)
@@ -158,7 +162,6 @@ pub struct PolicyRule {
     /// Postgres roles members of the group may use on that database.
     pub roles: Vec<RoleName>,
 }
-
 
 /// A role nobody of the group holds, and anybody of the group may ask for.
 #[derive(Deserialize, Clone, Debug)]

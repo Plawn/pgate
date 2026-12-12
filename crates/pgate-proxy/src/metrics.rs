@@ -17,6 +17,8 @@ use r2e::r2e_prometheus::prometheus::{
 use crate::locks::Locks;
 
 pub struct Metrics {
+    pub db_active: IntGaugeVec,
+    pub db_opened: IntCounterVec,
     /// Sessions being relayed, by database.
     pub sessions_active: IntGaugeVec,
     /// Sessions opened, by database.
@@ -56,6 +58,19 @@ fn histogram(name: &str, help: &str) -> HistogramOpts {
 }
 
 pub static METRICS: LazyLock<Metrics> = LazyLock::new(|| Metrics {
+    db_active: IntGaugeVec::new(
+        opts("db_sessions_active", "Active sessions or HTTP requests"),
+        &["database", "engine", "protocol"],
+    )
+    .expect("valid metric"),
+    db_opened: IntCounterVec::new(
+        opts(
+            "db_sessions_opened_total",
+            "Authenticated sessions or HTTP requests",
+        ),
+        &["database", "engine", "protocol"],
+    )
+    .expect("valid metric"),
     sessions_active: IntGaugeVec::new(
         opts(
             "pg_sessions_active",
@@ -93,11 +108,8 @@ pub static METRICS: LazyLock<Metrics> = LazyLock::new(|| Metrics {
         &["database", "outcome"],
     )
     .expect("valid metric"),
-    certs_issued: IntCounter::with_opts(opts(
-        "certs_issued_total",
-        "Client certificates issued.",
-    ))
-    .expect("valid metric"),
+    certs_issued: IntCounter::with_opts(opts("certs_issued_total", "Client certificates issued."))
+        .expect("valid metric"),
     certs_refused: IntCounterVec::new(
         opts(
             "certs_refused_total",
@@ -163,7 +175,9 @@ impl Collector for LocksActive {
 pub fn expose(locks: &Locks) {
     *WATCHED.write().unwrap_or_else(|e| e.into_inner()) = Some(locks.clone());
     let metrics = &*METRICS;
-    let collectors: [Box<dyn Collector>; 13] = [
+    let collectors: [Box<dyn Collector>; 15] = [
+        Box::new(metrics.db_active.clone()),
+        Box::new(metrics.db_opened.clone()),
         Box::new(metrics.sessions_active.clone()),
         Box::new(metrics.connections_accepted.clone()),
         Box::new(metrics.connections_refused.clone()),
@@ -214,4 +228,12 @@ pub fn connection_refused(reason: &str) {
         .connections_refused
         .with_label_values(&[reason])
         .inc();
+}
+
+pub fn opened(db: &str, engine: &str, protocol: &str) -> ActiveSession {
+    let labels = &[db, engine, protocol];
+    METRICS.db_opened.with_label_values(labels).inc();
+    let g = METRICS.db_active.with_label_values(labels);
+    g.inc();
+    ActiveSession(g)
 }

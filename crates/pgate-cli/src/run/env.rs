@@ -4,6 +4,7 @@
 
 use super::plan::Opened;
 use crate::db::percent_encode;
+use pgate_common::Engine;
 
 /// Where one database of the run is reached on this machine.
 pub struct Local<'a> {
@@ -12,6 +13,7 @@ pub struct Local<'a> {
     pub user: &'a str,
     /// The port of its tunnel on 127.0.0.1.
     pub port: u16,
+    pub engine: Engine,
 }
 
 pub const HOST: &str = "127.0.0.1";
@@ -40,6 +42,18 @@ pub const STALE: [&str; 15] = [
 impl Local<'_> {
     /// No TLS and no password: the tunnel authenticates.
     pub fn url(&self) -> String {
+        match self.engine {
+            Engine::Clickhouse => return format!("http://{HOST}:{}/", self.port),
+            Engine::Doris => {
+                return format!(
+                    "mysql://{}@{HOST}:{}/{}",
+                    percent_encode(self.user),
+                    self.port,
+                    percent_encode(self.opened.database.as_str())
+                );
+            }
+            _ => {}
+        }
         format!(
             "postgresql://{}@{HOST}:{}/{}?sslmode=disable",
             percent_encode(self.user),
@@ -58,7 +72,30 @@ pub fn variables(locals: &[Local<'_>]) -> Vec<(String, String)> {
         .iter()
         .filter(|local| local.opened.default)
         .flat_map(|local| {
-            [
+            if matches!(local.engine, Engine::Clickhouse | Engine::Doris) {
+                let keys = if local.engine == Engine::Doris {
+                    [
+                        "MYSQL_HOST",
+                        "MYSQL_TCP_PORT",
+                        "MYSQL_DATABASE",
+                        "MYSQL_USER",
+                    ]
+                } else {
+                    [
+                        "CLICKHOUSE_HOST",
+                        "CLICKHOUSE_PORT",
+                        "CLICKHOUSE_DATABASE",
+                        "CLICKHOUSE_USER",
+                    ]
+                };
+                return vec![
+                    (keys[0], HOST.into()),
+                    (keys[1], local.port.to_string()),
+                    (keys[2], local.opened.database.to_string()),
+                    (keys[3], local.user.into()),
+                ];
+            }
+            vec![
                 ("PGHOST", HOST.to_owned()),
                 ("PGPORT", local.port.to_string()),
                 ("PGDATABASE", local.opened.database.to_string()),
@@ -95,11 +132,13 @@ mod tests {
         );
         let locals = [
             Local {
+                engine: Engine::Postgres,
                 opened: &app,
                 user: "app_rw",
                 port: 50001,
             },
             Local {
+                engine: Engine::Postgres,
                 opened: &warehouse,
                 user: "alice",
                 port: 50002,
@@ -130,6 +169,7 @@ mod tests {
     fn names_are_escaped_in_the_url() {
         let odd = opened("my db", "DATABASE_URL", true);
         let local = Local {
+            engine: Engine::Postgres,
             opened: &odd,
             user: "a@b",
             port: 5433,
@@ -144,6 +184,7 @@ mod tests {
     fn nothing_set_is_also_removed() {
         let app = opened("app", "DATABASE_URL", true);
         let local = Local {
+            engine: Engine::Postgres,
             opened: &app,
             user: "u",
             port: 1,

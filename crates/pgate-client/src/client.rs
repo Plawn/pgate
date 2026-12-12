@@ -1,0 +1,331 @@
+//! Async facade. Blocking OIDC, filesystem and keyring operations run off the host runtime.
+use super::*;
+use callback::Callback;
+use error::{fail_as, refused};
+use oidc::{Demand, Pkce, Provider, Tokens};
+use pgate_common::{
+    DatabaseName, RoleName,
+    api::{AccessRequest, DatabaseAccess, NewAccessRequest},
+};
+use std::time::{Duration, SystemTime};
+use store::{Home, is_valid_profile_name};
+use tunnel::{ApplicationName, Connection, Tunnel};
+
+#[derive(Clone)]
+pub struct PgateClient {
+    profile: String,
+    server: String,
+}
+pub struct Login {
+    client: PgateClient,
+    provider: Provider,
+    client_id: String,
+    callback: Callback,
+    pkce: Pkce,
+    state: String,
+    url: String,
+}
+#[derive(Clone)]
+pub struct Session {
+    client: PgateClient,
+    pub profile: Profile,
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| fail(e.to_string()))?
+}
+fn dir(name: &str) -> Result<ProfileDir> {
+    if !is_valid_profile_name(name) {
+        return Err(fail("invalid profile name"));
+    }
+    Ok(Home::locate()?.profile(name))
+}
+fn missing() -> Error {
+    fail_as(ErrorKind::NotLoggedIn, "sign in to pgate")
+}
+impl PgateClient {
+    pub fn new(server: &str, profile: &str) -> Result<Self> {
+        let (url, server) = normalize_server(server)?;
+        if url.scheme() != "https"
+            && !matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+        {
+            return Err(fail("HTTPS required"));
+        }
+        dir(profile)?;
+        Ok(Self {
+            profile: profile.into(),
+            server,
+        })
+    }
+    pub fn saved(profile: &str) -> Result<Self> {
+        let p = dir(profile)?.load()?.ok_or_else(missing)?;
+        Self::new(&p.server, profile)
+    }
+    pub async fn begin_login(&self, demand: Demand) -> Result<Login> {
+        let client = self.clone();
+        blocking(move || {
+            let http = Http::new();
+            let auth = session::auth_config(&http, &client.server)?;
+            let provider = oidc::discover(&http, &auth.issuer)?;
+            let callback = Callback::bind()?;
+            let pkce = Pkce::generate()?;
+            let state = oidc::random_token(24)?;
+            let client_id = auth.client_id;
+            let url = oidc::authorize_url(
+                &provider,
+                &client_id,
+                &callback.redirect_uri(),
+                &state,
+                &pkce,
+                &demand,
+            )?;
+            if !url.starts_with("https://") && !url.starts_with("http://") {
+                return Err(fail("invalid authorization URL"));
+            }
+            Ok(Login {
+                client,
+                provider,
+                client_id,
+                callback,
+                pkce,
+                state,
+                url,
+            })
+        })
+        .await
+    }
+    pub async fn device_login(
+        &self,
+        demand: Demand,
+        show: impl FnOnce(&oidc::DevicePrompt) + Send + 'static,
+    ) -> Result<Session> {
+        let client = self.clone();
+        blocking(move || {
+            let h = Http::new();
+            let auth = session::auth_config(&h, &client.server)?;
+            let p = oidc::discover(&h, &auth.issuer)?;
+            let tokens = oidc::device_login(&h, &p, &auth.client_id, &demand, show)?;
+            client.save(p, auth.client_id, tokens)
+        })
+        .await
+    }
+    fn save(self, p: Provider, client_id: String, tokens: Tokens) -> Result<Session> {
+        let dir = dir(&self.profile)?;
+        let h = Http::new();
+        let cred = session::request_certificate(&h, &self.server, &tokens.access_token)?;
+        let databases = session::databases(&h, &self.server, &tokens.access_token)?;
+        let mut profile = Profile {
+            server: self.server.clone(),
+            issuer: p.issuer,
+            client_id,
+            token_endpoint: p.token_endpoint,
+            revocation_endpoint: p.revocation_endpoint,
+            identity: cred.certificate.identity.clone(),
+            serial: String::new(),
+            not_after: 0,
+            token_store: store::TokenStore::File,
+            pg: None,
+            endpoints: Default::default(),
+            databases,
+            generation: None,
+            token_key: None,
+        };
+        let _guard = dir.lock()?;
+        let previous = dir.load()?;
+        if previous.as_ref().is_some_and(|p| p.server != self.server) {
+            return Err(fail("this profile belongs to another server"));
+        }
+        store_login(
+            &h,
+            &dir,
+            &mut profile,
+            previous.as_ref(),
+            &cred,
+            tokens.refresh_token.as_deref(),
+            TokenStorePreference::from_env()?,
+        )?;
+        Ok(Session {
+            client: self,
+            profile,
+        })
+    }
+    pub async fn session(&self) -> Result<Session> {
+        let client = self.clone();
+        blocking(move || {
+            let dir = dir(&client.profile)?;
+            let _guard = dir.lock()?;
+            let mut profile = dir
+                .load()?
+                .filter(|p| p.server == client.server)
+                .ok_or_else(missing)?;
+            let http = Http::new();
+            let token = session::refresh_locked(&http, &dir, &mut profile)?;
+            profile.databases = session::databases(&http, &client.server, &token)?;
+            if profile.not_after <= unix_secs(SystemTime::now()) + 60
+                || profile.endpoints.is_empty()
+            {
+                let previous = profile.clone();
+                let cred = session::request_certificate(&http, &client.server, &token)?;
+                let refresh = dir.load_refresh_token(&profile);
+                store_login(
+                    &http,
+                    &dir,
+                    &mut profile,
+                    Some(&previous),
+                    &cred,
+                    refresh.as_deref(),
+                    TokenStorePreference::from_env()?,
+                )?;
+            } else {
+                dir.save(&profile)?
+            }
+            Ok(Session { client, profile })
+        })
+        .await
+    }
+}
+impl Login {
+    pub fn authorization_url(&self) -> &str {
+        &self.url
+    }
+    pub async fn complete(self) -> Result<Session> {
+        blocking(move || {
+            let redirect = self.callback.redirect_uri();
+            let code = self
+                .callback
+                .wait_for_code(&self.state, Duration::from_secs(180))?;
+            let tokens = oidc::exchange_code(
+                &Http::new(),
+                &self.provider,
+                &self.client_id,
+                &code,
+                &redirect,
+                &self.pkce,
+            )?;
+            self.client.save(self.provider, self.client_id, tokens)
+        })
+        .await
+    }
+}
+impl Session {
+    pub fn databases(&self) -> &[DatabaseAccess] {
+        &self.profile.databases
+    }
+    pub async fn request(&self, request: NewAccessRequest) -> Result<AccessRequest> {
+        let mut p = self.profile.clone();
+        let name = self.client.profile.clone();
+        blocking(move || {
+            let h = Http::new();
+            let token = session::access_token(&h, &dir(&name)?, &mut p)?;
+            let reply = h.post_json(&format!("{}/api/v1/requests", p.server), &token, &request)?;
+            if !reply.is_success() {
+                return Err(refused(&reply, reply.reason()));
+            }
+            reply.json("access request")
+        })
+        .await
+    }
+    pub async fn connect(
+        &self,
+        target: &DatabaseName,
+        role: &RoleName,
+        application: &str,
+    ) -> Result<Connection> {
+        self.connect_via(target, role, application, None).await
+    }
+    pub async fn connect_via(
+        &self,
+        target: &DatabaseName,
+        role: &RoleName,
+        application: &str,
+        protocol: Option<pgate_common::Protocol>,
+    ) -> Result<Connection> {
+        let direct = self.direct(target, role, protocol)?;
+        let endpoint = direct.endpoint;
+        let protocol = direct.protocol;
+        Tunnel {
+            protocol,
+            dir: dir(&self.client.profile)?,
+            host: endpoint.host,
+            port: endpoint.port,
+            database: target.to_string(),
+            user: role.to_string(),
+            application: ApplicationName::new(application).map_err(fail)?,
+            engine: direct.engine,
+            local_password: None,
+            profile_server: self.profile.server.clone(),
+            subject: self.profile.identity.sub.clone(),
+        }
+        .open_private()
+        .await
+    }
+}
+
+/// For drivers with native support for client certificate authentication.
+/// Files belong to the current profile generation. Resolve again after renewal.
+pub struct DirectConnection {
+    pub engine: pgate_common::Engine,
+    pub protocol: pgate_common::Protocol,
+    pub endpoint: store::PgEndpoint,
+    pub database: DatabaseName,
+    pub role: RoleName,
+    pub certificate: std::path::PathBuf,
+    pub private_key: std::path::PathBuf,
+    pub server_ca: Option<std::path::PathBuf>,
+}
+
+impl Session {
+    pub fn direct(
+        &self,
+        target: &DatabaseName,
+        role: &RoleName,
+        protocol: Option<pgate_common::Protocol>,
+    ) -> Result<DirectConnection> {
+        let dir = dir(&self.client.profile)?;
+        let current = dir.load()?.ok_or_else(missing)?;
+        if current.server != self.profile.server
+            || current.serial != self.profile.serial
+            || current.identity.sub != self.profile.identity.sub
+            || current.generation != self.profile.generation
+        {
+            return Err(fail("profile changed, refresh the session"));
+        }
+        if current.not_after <= unix_secs(SystemTime::now()) {
+            return Err(fail_as(
+                ErrorKind::CertificateExpired,
+                "certificate expired",
+            ));
+        }
+        let db = self
+            .databases()
+            .iter()
+            .find(|d| d.name == *target && d.roles.contains(role))
+            .ok_or_else(|| fail_as(ErrorKind::Denied, "access denied"))?;
+        if db.step_up.as_ref().is_some_and(|s| {
+            s.check(
+                &self.profile.identity.authentication,
+                unix_secs(SystemTime::now()),
+            )
+            .is_err()
+        }) {
+            return Err(fail_as(ErrorKind::StepUp, "step-up required"));
+        }
+        let protocol = protocol.unwrap_or_else(|| db.engine.default_protocol());
+        if !db.protocols.contains(&protocol) {
+            return Err(fail("protocol unavailable for this database"));
+        }
+        let endpoint = self.profile.endpoint(protocol)?;
+        Ok(DirectConnection {
+            engine: db.engine,
+            protocol,
+            endpoint,
+            database: target.clone(),
+            role: role.clone(),
+            certificate: dir.cert_path(&current),
+            private_key: dir.key_path(&current),
+            server_ca: dir.endpoint_ca(&current, protocol),
+        })
+    }
+}

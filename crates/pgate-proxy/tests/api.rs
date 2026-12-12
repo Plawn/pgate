@@ -93,6 +93,9 @@ async fn databases_lists_only_what_the_groups_grant(app: TestApp, jwt: TestJwt) 
     };
     let demo = |roles: &[&str], requestable: &[&str]| {
         vec![DatabaseAccess {
+            engine: pgate_common::Engine::Postgres,
+            protocols: vec![pgate_common::Protocol::Postgres],
+            read_only_roles: vec![],
             name: DatabaseName::of("demo"),
             roles: roles.iter().map(|&role| RoleName::of(role)).collect(),
             temporary: Vec::new(),

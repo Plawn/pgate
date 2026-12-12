@@ -7,7 +7,7 @@ fn cli_definition_is_consistent() {
 }
 
 #[test]
-fn proxy_port_defaults_to_5433() {
+fn proxy_port_defaults_to_the_engine_port() {
     let cli = Cli::parse_from(["pgate", "db", "proxy", "analytics"]);
     match cli.command {
         Command::Db(DbCommand::Proxy {
@@ -18,7 +18,7 @@ fn proxy_port_defaults_to_5433() {
             ..
         }) => {
             assert_eq!(database.as_deref(), Some("analytics"));
-            assert_eq!(port, 5433);
+            assert_eq!(port, None);
             assert!(bind.is_loopback());
             assert!(!allow_remote);
         }

@@ -14,6 +14,9 @@ pub enum UpstreamAuthMethod {
     /// The password of each role, by SCRAM-SHA-256.
     #[default]
     Scram,
+    Password,
+    #[serde(skip)]
+    Auto,
     /// A certificate signed for the session by `pgate.database_ca`, named
     /// after the role: the `cert` method of `pg_hba.conf`.
     Cert,
@@ -26,6 +29,8 @@ impl UpstreamAuthMethod {
     /// The value as written in the configuration.
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Auto => "auto",
+            Self::Password => "password",
             Self::Scram => "scram",
             Self::Cert => "cert",
             Self::RdsIam => "rds-iam",
@@ -52,7 +57,10 @@ pub struct DatabaseCaSettings {
 impl std::fmt::Debug for DatabaseCaSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DatabaseCaSettings")
-            .field("cert", &self.cert.as_deref().map(crate::pem_source::describe))
+            .field(
+                "cert",
+                &self.cert.as_deref().map(crate::pem_source::describe),
+            )
             .field("key", &self.key.as_deref().map(crate::pem_source::describe))
             .field("cert_ttl_secs", &self.cert_ttl_secs)
             .finish()

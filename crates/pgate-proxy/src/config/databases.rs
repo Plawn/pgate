@@ -13,8 +13,13 @@ use super::{KeyExchange, UpstreamAuthMethod, unset};
 #[derive(Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct DatabaseSettings {
+    #[serde(default = "postgres")]
+    pub engine: pgate_common::Engine,
+    /// An additional ClickHouse Native endpoint. SQL inspection is unavailable on this wire.
+    #[serde(default)]
+    pub native_port: Option<u16>,
     pub host: String,
-    #[serde(default = "default_pg_port")]
+    #[serde(default)]
     pub port: u16,
     /// Database name on the target; defaults to the map key.
     pub dbname: Option<String>,
@@ -33,7 +38,7 @@ pub struct DatabaseSettings {
     #[serde(default)]
     pub tls_key_exchange: KeyExchange,
     /// How `pgated` logs in to the target.
-    #[serde(default)]
+    #[serde(default = "auto_auth")]
     pub auth: UpstreamAuthMethod,
     /// AWS region of the instance, for `auth: rds-iam`. Left out: the region
     /// of the environment `pgated` runs in (`AWS_REGION`…).
@@ -109,6 +114,8 @@ impl DatabaseSettings {
     /// the same host, and for tests.
     pub fn plaintext(host: &str, port: u16) -> Self {
         Self {
+            native_port: None,
+            engine: postgres(),
             host: host.to_owned(),
             port,
             dbname: None,
@@ -129,8 +136,8 @@ impl DatabaseSettings {
     }
 }
 
-fn default_pg_port() -> u16 {
-    5432
+fn postgres() -> pgate_common::Engine {
+    pgate_common::Engine::Postgres
 }
 
 fn default_connect_timeout_secs() -> u64 {
@@ -153,6 +160,7 @@ pub enum UpstreamTls {
 #[derive(Deserialize, Clone, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct RoleSettings {
+    pub read_only: bool,
     /// Password of the role on the target. Use a `${VAR}` placeholder.
     #[serde(deserialize_with = "unset::when_empty")]
     pub password: Option<String>,
@@ -165,4 +173,8 @@ impl std::fmt::Debug for RoleSettings {
             .field("password", &self.password.as_ref().map(|_| "<redacted>"))
             .finish()
     }
+}
+
+fn auto_auth() -> UpstreamAuthMethod {
+    UpstreamAuthMethod::Auto
 }

@@ -63,6 +63,7 @@ pub fn run(context: &Context, options: Options) -> Result<()> {
     let accesses = opened.iter().map(reach).collect::<Result<Vec<Access>>>()?;
     refuse_closed(options.profile, &opened)?;
 
+    let engines: Vec<_> = accesses.iter().map(|a| a.engine).collect();
     let users: Vec<String> = accesses.iter().map(|access| access.user.clone()).collect();
     let remaining = accesses.iter().map(|access| access.remaining).min();
     let running = Running::default();
@@ -73,6 +74,11 @@ pub fn run(context: &Context, options: Options) -> Result<()> {
         let mut listening = Vec::new();
         for access in accesses {
             let tunnel = Tunnel {
+                protocol: access.engine.default_protocol(),
+                engine: access.engine,
+                profile_server: access.profile.server.clone(),
+                subject: access.profile.identity.sub.clone(),
+                local_password: None,
                 dir: access.dir,
                 host: access.endpoint.host,
                 port: access.endpoint.port,
@@ -90,7 +96,9 @@ pub fn run(context: &Context, options: Options) -> Result<()> {
         .iter()
         .zip(&users)
         .zip(&listening)
-        .map(|((opened, user), listening)| Local {
+        .zip(engines)
+        .map(|(((opened, user), listening), engine)| Local {
+            engine,
             opened,
             user,
             port: listening.local().port(),

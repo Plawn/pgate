@@ -2,8 +2,9 @@
 
 Ce document rassemble l'étude et le plan d'exécution pour étendre `pgate` au-delà
 de PostgreSQL, en ajoutant le support d'**Apache Doris** et de **ClickHouse**.
-C'est un document de conception : aucune des évolutions décrites ici n'est encore
-implémentée.
+Ce document conserve le plan de conception initial. Le [guide de configuration](../../connections/multi-engines.md)
+décrit les fonctions livrées et leurs limites. La phase 4a est disponible en option.
+La phase 4b (inspection SQL du flux Native) reste ouverte.
 
 ## Ce qui est déjà prêt vs ce qui est couplé à PostgreSQL
 

@@ -8,6 +8,8 @@ use crate::memberships::Memberships;
 
 fn new(sub: &str) -> NewSession {
     NewSession {
+        engine: pgate_common::Engine::Postgres,
+        protocol: pgate_common::Protocol::Postgres,
         sub: Sub::of(sub),
         username: Username::of(sub.trim_start_matches("sub-")),
         database: DatabaseName::of("demo"),
@@ -45,8 +47,14 @@ async fn closing_reaches_the_right_sessions() {
     let mut bob = sessions.open(new("sub-bob")).await;
 
     let admin = Username::of("carol");
-    assert_eq!(sessions.kill("nope", &admin).await.unwrap(), KillOutcome::NotFound);
-    assert_eq!(sessions.kill(bob.id(), &admin).await.unwrap(), KillOutcome::Closed);
+    assert_eq!(
+        sessions.kill("nope", &admin).await.unwrap(),
+        KillOutcome::NotFound
+    );
+    assert_eq!(
+        sessions.kill(bob.id(), &admin).await.unwrap(),
+        KillOutcome::Closed
+    );
     assert_eq!(
         bob.closed().await,
         CloseReason::Killed {

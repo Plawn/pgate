@@ -51,6 +51,7 @@
 # Référence
 
 - [API de contrôle](reference/api.md)
+- [ClickHouse, Apache Doris et SDK Rust](connections/multi-engines.md)
 - [Port PostgreSQL](reference/proxy.md)
 - [Certificats et CA](reference/certificates.md)
 

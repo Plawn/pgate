@@ -15,6 +15,8 @@ export interface SessionInfo {
   expires_at: number;
   instance: string;
   /** What the client said it is (`psql`, `pgate-mcp/claude-code`): a declaration, not a proof. */
+  engine?: string;
+  protocol?: string;
   application_name?: string;
 }
 

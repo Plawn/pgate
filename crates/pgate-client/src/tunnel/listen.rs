@@ -55,22 +55,22 @@ impl Listening {
 
     /// Relays every client, until the process ends.
     pub async fn relay(self) -> Infallible {
+        let mut connections = tokio::task::JoinSet::new();
         loop {
-            let (stream, peer) = match self.listener.accept().await {
+            while connections.try_join_next().is_some() {}
+            let (stream, _peer) = match self.listener.accept().await {
                 Ok(accepted) => accepted,
-                Err(error) => {
+                Err(_error) => {
                     // Out of file descriptors, typically: let some close.
-                    eprintln!("pgate: cannot accept a connection: {error}");
+
                     tokio::time::sleep(Duration::from_millis(200)).await;
                     continue;
                 }
             };
             let _ = stream.set_nodelay(true);
             let tunnel = self.tunnel.clone();
-            tokio::spawn(async move {
-                if let Err(refusal) = tunnel.serve(stream).await {
-                    eprintln!("pgate: connection from {peer}: {}", refusal.message);
-                }
+            connections.spawn(async move {
+                let _ = tunnel.serve(stream).await;
             });
         }
     }

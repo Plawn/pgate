@@ -18,3 +18,5 @@ pub use identity::Identity;
 pub use names::{
     Acr, DatabaseName, GroupName, InvalidName, RequestId, RoleName, SessionId, Sub, Username,
 };
+
+pub use db_core::{Engine, Protocol};

@@ -33,9 +33,12 @@ struct TargetTls {
 pub struct Target {
     /// The key of `pgate.databases`, what users type.
     pub name: DatabaseName,
+    pub engine: pgate_common::Engine,
+    pub native_port: Option<u16>,
+    pub read_only_roles: Vec<RoleName>,
     host: String,
     port: u16,
-    pub(super) dbname: String,
+    pub(crate) dbname: String,
     tls: Option<TargetTls>,
     roles: BTreeMap<RoleName, UpstreamAuth>,
     connect_timeout: Duration,
@@ -91,6 +94,23 @@ impl Target {
         issuers: &Issuers,
     ) -> Result<Self, String> {
         let passwordless = issuers.passwordless(settings)?;
+        if let Some(port) = settings.native_port {
+            if port == 0
+                || settings.engine != pgate_common::Engine::Clickhouse
+                || passwordless.is_some()
+            {
+                return Err(
+                    "native_port requires a nonzero ClickHouse port and password authentication"
+                        .into(),
+                );
+            }
+            if settings.log_queries || settings.record_sessions {
+                return Err(
+                    "native_port cannot provide SQL logging or recording, use ClickHouse HTTP"
+                        .into(),
+                );
+            }
+        }
         let key_exchange = settings.tls_key_exchange;
         let tls = match settings.tls {
             UpstreamTls::Disable if key_exchange == KeyExchange::RequirePq => {
@@ -115,8 +135,8 @@ impl Target {
                     return Err("tls_ca: no certificate found".into());
                 }
                 let roots = Arc::new(roots);
-                let config =
-                    client_config(roots.clone(), key_exchange, None).map_err(|e| e.to_string())?;
+                let config = client_config(roots.clone(), key_exchange, None, settings.engine)
+                    .map_err(|e| e.to_string())?;
                 let (name_field, raw_name) = match settings.tls_server_name.as_deref() {
                     Some(name) => ("tls_server_name", name),
                     None => ("host", settings.host.as_str()),
@@ -132,6 +152,20 @@ impl Target {
             }
         };
         let method = settings.auth.as_str();
+        let engine = settings.engine;
+        let port = if settings.port == 0 {
+            engine
+                .default_port(engine.default_protocol(), tls.is_some())
+                .ok_or("unsupported engine")?
+        } else {
+            settings.port
+        };
+        let read_only_roles = settings
+            .roles
+            .iter()
+            .filter(|(_, r)| r.read_only)
+            .map(|(n, _)| n.clone())
+            .collect();
         let roles = settings
             .roles
             .iter()
@@ -144,6 +178,9 @@ impl Target {
                     }
                     (Some(auth), None) => auth.clone(),
                     (None, Some(password)) => UpstreamAuth::Password(password.into()),
+                    (None, None) if engine != pgate_common::Engine::Postgres => {
+                        return Err(format!("roles.{role}: password required"));
+                    }
                     (None, None) => UpstreamAuth::None,
                 };
                 Ok((role.clone(), auth))
@@ -152,11 +189,11 @@ impl Target {
         Ok(Self {
             name: name.clone(),
             host: settings.host.clone(),
-            port: settings.port,
-            dbname: settings
-                .dbname
-                .clone()
-                .unwrap_or_else(|| name.to_string()),
+            port,
+            engine,
+            read_only_roles,
+            native_port: settings.native_port,
+            dbname: settings.dbname.clone().unwrap_or_else(|| name.to_string()),
             tls,
             roles,
             connect_timeout: Duration::from_secs(settings.connect_timeout_secs),
@@ -195,7 +232,7 @@ impl Target {
     }
 
     /// What a token is signed for: the address `pgated` reaches the target at.
-    pub(super) fn endpoint(&self) -> (&str, u16) {
+    pub(crate) fn endpoint(&self) -> (&str, u16) {
         (&self.host, self.port)
     }
 
@@ -216,7 +253,7 @@ impl Target {
             .map_err(UpstreamError::Connect)?;
         // Queries are small writes waiting for an answer.
         let _ = tcp.set_nodelay(true);
-        let Some(tls) = &self.tls else {
+        let Some(_) = &self.tls else {
             return Ok(Box::new(tcp));
         };
         tcp.write_all(&SSL_REQUEST).await?;
@@ -225,11 +262,29 @@ impl Target {
             b'N' => return Err(UpstreamError::Tls("the target does not accept TLS".into())),
             _ => return Err(UpstreamError::Protocol("unexpected answer to SSLRequest")),
         }
+        self.upgrade(tcp, certificate).await
+    }
+    pub(crate) fn secure(&self) -> bool {
+        self.tls.is_some()
+    }
+    pub(crate) async fn upgrade(
+        &self,
+        tcp: TcpStream,
+        certificate: Option<(&RoleName, &DatabaseCa)>,
+    ) -> Result<Box<dyn Io>, UpstreamError> {
+        let Some(tls) = &self.tls else {
+            return Ok(Box::new(tcp));
+        };
         let connector = match certificate {
             Some((role, ca)) => {
                 let credentials = Some(ca.credentials(role)?);
-                let config = client_config(tls.roots.clone(), tls.key_exchange, credentials)
-                    .map_err(|e| UpstreamError::Tls(e.to_string()))?;
+                let config = client_config(
+                    tls.roots.clone(),
+                    tls.key_exchange,
+                    credentials,
+                    self.engine,
+                )
+                .map_err(|e| UpstreamError::Tls(e.to_string()))?;
                 TlsConnector::from(Arc::new(config))
             }
             None => tls.connector.clone(),
@@ -248,6 +303,7 @@ fn client_config(
     roots: Arc<RootCertStore>,
     key_exchange: KeyExchange,
     certificate: Option<ClientCertificate>,
+    engine: pgate_common::Engine,
 ) -> Result<ClientConfig, rustls::Error> {
     let builder = ClientConfig::builder_with_provider(kx::provider(key_exchange))
         .with_protocol_versions(kx::versions(key_exchange))?
@@ -256,6 +312,8 @@ fn client_config(
         Some((chain, key)) => builder.with_client_auth_cert(chain, key)?,
         None => builder.with_no_client_auth(),
     };
-    config.alpn_protocols = vec![ALPN_POSTGRESQL.to_vec()];
+    if engine == pgate_common::Engine::Postgres {
+        config.alpn_protocols = vec![ALPN_POSTGRESQL.to_vec()];
+    }
     Ok(config)
 }

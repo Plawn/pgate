@@ -81,6 +81,8 @@ impl Sessions {
     /// Registers a session. From now on it can be closed from the outside.
     pub async fn open(&self, new: NewSession) -> OpenSession {
         let info = SessionInfo {
+            engine: new.engine,
+            protocol: new.protocol,
             id: SessionId::new(random_id(6)).expect("a hexadecimal id is a valid name"),
             sub: new.sub,
             username: new.username,
@@ -191,7 +193,12 @@ impl Sessions {
         if !self.inner.store.is_shared() {
             return Ok(KillOutcome::NotFound);
         }
-        if self.inner.store.request_session_kill(id, author.as_str()).await? {
+        if self
+            .inner
+            .store
+            .request_session_kill(id, author.as_str())
+            .await?
+        {
             Ok(KillOutcome::Requested)
         } else {
             Ok(KillOutcome::NotFound)

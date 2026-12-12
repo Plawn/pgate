@@ -23,7 +23,10 @@ async fn proxy(target: &FakePostgres, log_queries: bool) -> Server {
     let password = Some("secret".to_owned());
     settings.roles.insert(
         pgate_common::RoleName::of("demo_ro"),
-        RoleSettings { password },
+        RoleSettings {
+            password,
+            read_only: false,
+        },
     );
     let targets =
         Targets::new([

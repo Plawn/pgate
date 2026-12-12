@@ -47,6 +47,11 @@ impl ProfileDir {
             if let Some(ca) = input.server_ca_pem {
                 write_atomic(&gen_dir.join("server-ca.pem"), ca.as_bytes(), false)?;
             }
+            for (p, e) in &profile.endpoints {
+                if let Some(ca) = &e.ca {
+                    write_atomic(&gen_dir.join(format!("{p:?}-ca.pem")), ca.as_bytes(), false)?;
+                }
+            }
             let (token_store, token_key) = match input.refresh_token {
                 Some(token) => self.stage_refresh_token(
                     &gen_dir,
@@ -167,6 +172,8 @@ mod tests {
             not_after: 4_000_000_000,
             token_store: TokenStore::File,
             pg: None,
+            endpoints: Default::default(),
+            databases: vec![],
             generation: None,
             token_key: None,
         }

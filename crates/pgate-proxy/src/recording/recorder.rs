@@ -12,13 +12,20 @@ use r2e::rt::sync::{mpsc, oneshot};
 use super::now_ms;
 use super::writer::Shared;
 use crate::metrics::METRICS;
-use crate::pg::exchange::Exchange;
+pub trait ProtocolExchange: Send {
+    fn client(&mut self, bytes: &[u8], now: u64);
+    fn server(&mut self, bytes: &[u8], now: u64, emit: &mut dyn FnMut(RecordedStatement));
+    fn finish(&mut self, now: u64, emit: &mut dyn FnMut(RecordedStatement));
+    fn lost(&self) -> bool;
+    fn statements(&self) -> u64;
+}
 
 /// What the end of a session waits for its last segment to be written.
 const LAST_SEGMENT: Duration = Duration::from_secs(15);
 
 struct Followed {
-    exchange: Exchange,
+    exchange: Option<Box<dyn ProtocolExchange>>,
+    direct: u64,
     /// The session stopped being followed, and it was said.
     lost: bool,
 }
@@ -34,14 +41,15 @@ pub struct Recorder {
 impl Recorder {
     pub(super) fn new(
         session: String,
-        max_statement: usize,
+        exchange: Option<Box<dyn ProtocolExchange>>,
         lines: mpsc::Sender<RecordingLine>,
         shared: Arc<Shared>,
         written: oneshot::Receiver<()>,
     ) -> Self {
         Self {
             followed: Mutex::new(Followed {
-                exchange: Exchange::new(max_statement),
+                exchange,
+                direct: 0,
                 lost: false,
             }),
             lines,
@@ -54,20 +62,29 @@ impl Recorder {
     /// Bytes the client sent, on their way to the target.
     pub fn client(&self, bytes: &[u8]) {
         let mut followed = self.followed.lock().unwrap_or_else(|e| e.into_inner());
-        followed.exchange.client(bytes, now_ms());
+        if let Some(ex) = &mut followed.exchange {
+            ex.client(bytes, now_ms());
+        }
         self.check(&mut followed);
     }
 
     /// Bytes the target sent, on their way to the client.
     pub fn server(&self, bytes: &[u8]) {
         let mut followed = self.followed.lock().unwrap_or_else(|e| e.into_inner());
-        followed
-            .exchange
-            .server(bytes, now_ms(), &mut |statement| self.hand(statement));
+        if let Some(ex) = &mut followed.exchange {
+            ex.server(bytes, now_ms(), &mut |statement| self.hand(statement));
+        }
         self.check(&mut followed);
     }
 
     /// No room in the queue: the statement is lost, never the relay held.
+    pub fn record(&self, statement: RecordedStatement) {
+        self.followed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .direct += 1;
+        self.hand(statement);
+    }
     fn hand(&self, statement: RecordedStatement) {
         if self
             .lines
@@ -81,7 +98,7 @@ impl Recorder {
     /// Says once that the session is no longer followed: a stream that
     /// stopped making sense, or a client pipelining without end.
     fn check(&self, followed: &mut Followed) {
-        if followed.lost || !followed.exchange.lost() {
+        if followed.lost || !followed.exchange.as_ref().is_some_and(|e| e.lost()) {
             return;
         }
         followed.lost = true;
@@ -113,15 +130,20 @@ impl Recorder {
         } = self;
         let mut followed = followed.into_inner().unwrap_or_else(|e| e.into_inner());
         let ended_at_ms = now_ms();
-        followed.exchange.finish(ended_at_ms, &mut |statement| {
-            if lines.try_send(RecordingLine::Statement(statement)).is_err() {
-                shared.dropped.fetch_add(1, Ordering::Relaxed);
-            }
-        });
+        if let Some(ex) = &mut followed.exchange {
+            ex.finish(ended_at_ms, &mut |statement| {
+                if lines.try_send(RecordingLine::Statement(statement)).is_err() {
+                    shared.dropped.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
         *shared.end.lock().unwrap_or_else(|e| e.into_inner()) = Some(RecordingEnd {
             ended_at_ms,
             reason: reason.into(),
-            statements: followed.exchange.statements(),
+            statements: followed
+                .exchange
+                .as_ref()
+                .map_or(followed.direct, |e| e.statements()),
             lost: 0,
         });
         // The writer ends once the queue is closed and empty.

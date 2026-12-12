@@ -50,9 +50,13 @@ impl Setup {
         settings.tls = UpstreamTls::VerifyFull;
         for (role, password) in passwords {
             let password = Some(password.to_owned());
-            settings
-                .roles
-                .insert(pgate_common::RoleName::of(role), RoleSettings { password });
+            settings.roles.insert(
+                pgate_common::RoleName::of(role),
+                RoleSettings {
+                    password,
+                    read_only: false,
+                },
+            );
         }
         let targets = Targets::new([Target::new(
             &pgate_common::DatabaseName::of("demo"),

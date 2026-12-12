@@ -52,6 +52,11 @@ pub struct Profile {
     /// Where the PostgreSQL port of the server is, as of the last login.
     #[serde(default)]
     pub pg: Option<PgEndpoint>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub endpoints:
+        std::collections::BTreeMap<pgate_common::Protocol, pgate_common::api::EndpointInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub databases: Vec<pgate_common::api::DatabaseAccess>,
     /// Active credential generation under `generations/<generation>/`.
     /// `None` for legacy flat profiles written before generational storage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -77,4 +82,18 @@ pub(super) fn is_valid_generation_id(id: &str) -> bool {
 pub struct PgEndpoint {
     pub host: String,
     pub port: u16,
+}
+
+impl Profile {
+    pub fn endpoint(&self, protocol: pgate_common::Protocol) -> Result<PgEndpoint> {
+        if let Some(e) = self.endpoints.get(&protocol) {
+            return crate::session::resolve(&self.server, e.host.clone(), e.port);
+        }
+        if protocol == pgate_common::Protocol::Postgres
+            && let Some(pg) = &self.pg
+        {
+            return Ok(pg.clone());
+        }
+        Err(fail("protocol unavailable, renew the login"))
+    }
 }

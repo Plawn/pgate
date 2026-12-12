@@ -15,6 +15,12 @@ export default function Sessions() {
   const columns: TableColumn<SessionInfo>[] = [
     { key: "username", header: "User", sortable: true },
     { key: "database", header: "Database", sortable: true },
+    {
+      key: "engine",
+      header: "Engine",
+      sortable: true,
+      render: (_, row) => <span title={row.protocol ?? "postgres"}>{row.engine ?? "postgres"}</span>,
+    },
     { key: "role", header: "Role", sortable: true },
     {
       key: "application_name",

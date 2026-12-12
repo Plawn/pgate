@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/pgate-client",
     "crates/pgate-common",
     "crates/pgate-ca",
     "crates/pgate-proxy",
@@ -15,6 +16,14 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+db-core = { git = "https://github.com/Plawn/db-kit.git", rev = "544a02f40695d98695dbaf50c29767f038ed0aaf" }
+db-protocol = { git = "https://github.com/Plawn/db-kit.git", rev = "544a02f40695d98695dbaf50c29767f038ed0aaf", features = ["postgres", "mysql", "clickhouse"] }
+db-catalog = { git = "https://github.com/Plawn/db-kit.git", rev = "544a02f40695d98695dbaf50c29767f038ed0aaf" }
+pgate-client = {path="crates/pgate-client"}
+hyper = { version="1", features=["client","server","http1","http2"] }
+hyper-util = {version="0.1",features=["tokio","server-auto"]}
+http-body-util = {version="0.1",features=["channel"]}
+bytes = "1"
 pgate-common = { path = "crates/pgate-common" }
 pgate-ca = { path = "crates/pgate-ca" }
 

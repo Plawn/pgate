@@ -1,24 +1,23 @@
 //! `pgate` — the user-facing CLI. No r2e here: this binary ships to laptops.
 
 mod admin;
-mod callback;
+use pgate_client::callback;
 mod cli;
 mod commands;
 mod db;
-mod error;
+use pgate_client::error;
 mod exit;
-mod http;
+use pgate_client::http;
 mod mcp;
-mod oidc;
+use pgate_client::oidc;
 mod output;
 mod project;
 mod query;
 mod resolve;
 mod run;
-mod session;
-mod store;
-mod tls;
-mod tunnel;
+use pgate_client::session;
+use pgate_client::store;
+use pgate_client::tunnel;
 
 use std::process::ExitCode;
 use std::time::Duration;
@@ -192,6 +191,7 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
             port,
             bind,
             allow_remote,
+            native,
         }) => {
             let target = context.target(database, role)?;
             db::proxy(db::ProxyOptions {
@@ -201,6 +201,7 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
                 bind,
                 port,
                 allow_remote,
+                native,
             })
         }
         Command::Db(DbCommand::Query {

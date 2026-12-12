@@ -1167,6 +1167,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
+name = "db-catalog"
+version = "0.1.0"
+source = "git+https://github.com/Plawn/db-kit.git?rev=544a02f40695d98695dbaf50c29767f038ed0aaf#544a02f40695d98695dbaf50c29767f038ed0aaf"
+
+[[package]]
+name = "db-core"
+version = "0.1.0"
+source = "git+https://github.com/Plawn/db-kit.git?rev=544a02f40695d98695dbaf50c29767f038ed0aaf#544a02f40695d98695dbaf50c29767f038ed0aaf"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "db-protocol"
+version = "0.1.0"
+source = "git+https://github.com/Plawn/db-kit.git?rev=544a02f40695d98695dbaf50c29767f038ed0aaf#544a02f40695d98695dbaf50c29767f038ed0aaf"
+dependencies = [
+ "sha1 0.11.0",
+ "tokio",
+]
+
+[[package]]
 name = "der-parser"
 version = "10.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1789,6 +1811,7 @@ dependencies = [
  "http",
  "http-body",
  "pin-project-lite",
+ "tokio",
 ]
 
 [[package]]
@@ -2630,13 +2653,44 @@ version = "0.1.3"
 dependencies = [
  "base64 0.23.1",
  "clap",
- "getrandom 0.4.3",
+ "db-catalog",
+ "futures-util",
  "keyring",
  "open",
  "pgate-ca",
+ "pgate-client",
  "pgate-common",
  "rcgen",
+ "reqwest",
  "rustix",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "time",
+ "tokio",
+ "tokio-postgres",
+ "toml",
+ "url",
+ "x509-parser",
+]
+
+[[package]]
+name = "pgate-client"
+version = "0.1.3"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "db-protocol",
+ "getrandom 0.4.3",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "keyring",
+ "pgate-ca",
+ "pgate-common",
+ "rcgen",
  "rustls",
  "rustls-platform-verifier",
  "serde",
@@ -2644,9 +2698,7 @@ dependencies = [
  "sha2",
  "time",
  "tokio",
- "tokio-postgres",
  "tokio-rustls",
- "toml",
  "ureq",
  "url",
  "x509-parser",
@@ -2656,6 +2708,7 @@ dependencies = [
 name = "pgate-common"
 version = "0.1.3"
 dependencies = [
+ "db-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2671,12 +2724,18 @@ dependencies = [
  "aws-smithy-http-client",
  "aws-smithy-types",
  "base64 0.23.1",
+ "bytes",
  "clap",
+ "db-protocol",
  "flate2",
  "getrandom 0.4.3",
  "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "md-5",
  "pgate-ca",
+ "pgate-client",
  "pgate-common",
  "postgres-protocol",
  "r2e",
@@ -2688,11 +2747,14 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "sha2",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -3960,6 +4022,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sqlx-core",
+ "sqlx-mysql",
  "sqlx-postgres",
  "syn 2.0.119",
  "thiserror 2.0.21",

@@ -24,7 +24,7 @@ use r2e::rt;
 use r2e::rt::sync::{mpsc, oneshot};
 
 pub use self::archive::{Archive, ArchiveError};
-pub use self::recorder::Recorder;
+pub use self::recorder::{ProtocolExchange, Recorder};
 use self::writer::{Shared, Writer};
 use crate::aws::AwsIdentity;
 use crate::config::{PgateSettings, RecordingSettings};
@@ -85,12 +85,29 @@ impl Recordings {
 
     /// Starts the recording of a session; `None` without an archive.
     pub fn start(&self, start: RecordingStart) -> Option<Recorder> {
+        let exchange = if start.protocol == pgate_common::Protocol::Postgres {
+            Some(
+                Box::new(crate::pg::exchange::Exchange::new(self.max_statement()))
+                    as Box<dyn ProtocolExchange>,
+            )
+        } else {
+            None
+        };
+        self.start_with(start, exchange)
+    }
+    pub fn max_statement(&self) -> usize {
+        self.0.as_ref().map_or(0, |i| i.max_statement)
+    }
+    pub fn start_with(
+        &self,
+        start: RecordingStart,
+        exchange: Option<Box<dyn ProtocolExchange>>,
+    ) -> Option<Recorder> {
         let inner = self.0.clone()?;
         let (lines, queued) = mpsc::channel(inner.queue);
         let (done, written) = oneshot::channel();
         let shared = Arc::new(Shared::default());
         let session = start.session.to_string();
-        let max_statement = inner.max_statement;
         // The first line: the queue is empty.
         let _ = lines.try_send(RecordingLine::Start(start.clone()));
         let writer = Writer::new(inner, start, queued, shared.clone());
@@ -98,7 +115,7 @@ impl Recordings {
             writer.run().await;
             let _ = done.send(());
         }));
-        Some(Recorder::new(session, max_statement, lines, shared, written))
+        Some(Recorder::new(session, exchange, lines, shared, written))
     }
 
     /// One segment of the recording of a session; `None` when the archive

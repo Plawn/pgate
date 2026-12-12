@@ -13,6 +13,49 @@ pub fn connect(
     psql_args: Vec<String>,
 ) -> Result<()> {
     let access = access(profile, database, role)?;
+    if access.engine == pgate_common::Engine::Clickhouse {
+        return super::proxy(super::ProxyOptions {
+            profile: Some(access.dir.name),
+            database: access.database,
+            role: Some(RoleName::new(access.user).map_err(|e| fail(e.to_string()))?),
+            bind: std::net::Ipv4Addr::LOCALHOST.into(),
+            port: None,
+            allow_remote: false,
+            native: false,
+        });
+    }
+    if access.engine == pgate_common::Engine::Doris {
+        let mut cmd = std::process::Command::new("mysql");
+        cmd.env_remove("MYSQL_PWD")
+            .arg("--no-defaults")
+            .arg("--protocol=TCP")
+            .arg(format!("--host={}", access.endpoint.host))
+            .arg(format!("--port={}", access.endpoint.port))
+            .arg(format!("--database={}", access.database))
+            .arg(format!("--user={}", access.user))
+            .arg("--ssl-mode=VERIFY_IDENTITY")
+            .arg(format!(
+                "--ssl-cert={}",
+                access.dir.cert_path(&access.profile).display()
+            ))
+            .arg(format!(
+                "--ssl-key={}",
+                access.dir.key_path(&access.profile).display()
+            ));
+        if let Some(ca) = access
+            .dir
+            .endpoint_ca(&access.profile, pgate_common::Protocol::Mysql)
+        {
+            cmd.arg(format!("--ssl-ca={}", ca.display()));
+        }
+        cmd.args(psql_args);
+        return match cmd.status() {
+            Ok(s) => std::process::exit(s.code().unwrap_or(1)),
+            Err(e) => Err(fail(format!(
+                "cannot run mysql: {e}. Use pgate db proxy instead"
+            ))),
+        };
+    }
     let mut psql = std::process::Command::new("psql");
     psql.args(psql_args);
     // Leftovers of the caller's shell must not send psql elsewhere or make it

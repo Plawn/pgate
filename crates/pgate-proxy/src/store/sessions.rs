@@ -9,8 +9,8 @@ impl Store {
         sqlx::query(
             "INSERT INTO pgate_sessions \
                  (id, instance, sub, username, database, role, client_addr, started_at, expires_at, \
-                  application_name, instance_seq) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8), to_timestamp($9), $10, $11) \
+                  application_name, instance_seq, engine, protocol) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8), to_timestamp($9), $10, $11, $12, $13) \
              ON CONFLICT (id) DO NOTHING",
         )
         .bind(session.id.as_str())
@@ -24,6 +24,8 @@ impl Store {
         .bind(stamp(session.expires_at) as f64)
         .bind(session.application_name.as_deref())
         .bind(stamp(seq))
+        .bind(session.engine.as_str())
+        .bind(session.protocol.as_str())
         .execute(self.pool()?)
         .await?;
         Ok(())
@@ -51,7 +53,10 @@ impl Store {
         open: &[(SessionInfo, u64)],
         watermark: u64,
     ) -> Result<(), StoreError> {
-        let ids: Vec<String> = open.iter().map(|(session, _)| session.id.to_string()).collect();
+        let ids: Vec<String> = open
+            .iter()
+            .map(|(session, _)| session.id.to_string())
+            .collect();
         let refreshed: Vec<(String,)> = sqlx::query_as(
             "UPDATE pgate_sessions SET seen_at = now() \
              WHERE instance = $1 AND id = ANY($2) RETURNING id",
@@ -134,7 +139,7 @@ impl Store {
         let rows: Vec<SessionRow> = sqlx::query_as(
             "SELECT id, instance, sub, username, database, role, client_addr, \
                     extract(epoch FROM started_at)::bigint, \
-                    extract(epoch FROM expires_at)::bigint, application_name \
+                    extract(epoch FROM expires_at)::bigint, application_name, engine, protocol \
              FROM pgate_sessions WHERE seen_at >= now() - make_interval(secs => $1) \
              ORDER BY started_at, id",
         )
@@ -154,8 +159,14 @@ impl Store {
                     started_at,
                     expires_at,
                     application_name,
+                    engine,
+                    protocol,
                 )| {
                     Ok(SessionInfo {
+                        engine: serde_json::from_value(serde_json::Value::String(engine))
+                            .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
+                        protocol: serde_json::from_value(serde_json::Value::String(protocol))
+                            .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
                         id: name(id)?,
                         sub: name(sub)?,
                         username: name(username)?,

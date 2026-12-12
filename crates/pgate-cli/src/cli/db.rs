@@ -11,25 +11,25 @@ use crate::admin;
 pub enum DbCommand {
     /// List the databases and roles you may use.
     Ls,
-    /// Open psql on a database.
+    /// Open psql or mysql, or a ClickHouse HTTP tunnel.
     Connect {
         /// Database, or its alias in the project file. Defaults to
         /// `PGATE_DATABASE`, then to the default of the project file.
         database: Option<String>,
-        /// PostgreSQL role to use. Defaults to `PGATE_ROLE`, then to the role
+        /// Database role to use. Defaults to `PGATE_ROLE`, then to the role
         /// of the project file; else the server picks it.
         #[arg(long)]
         role: Option<String>,
-        /// Passed to psql as they are, after `--`.
+        /// Passed to psql or mysql as they are, after `--`.
         #[arg(last = true)]
         psql_args: Vec<String>,
     },
-    /// Print the PG* environment of a connection, for `eval "$(pgate db env <database>)"`.
+    /// Print the client environment of a connection, for `eval "$(pgate db env <database>)"`.
     Env {
         /// Database, or its alias in the project file. Defaults to
         /// `PGATE_DATABASE`, then to the default of the project file.
         database: Option<String>,
-        /// PostgreSQL role to use. Defaults to `PGATE_ROLE`, then to the role
+        /// Database role to use. Defaults to `PGATE_ROLE`, then to the role
         /// of the project file; else the server picks it.
         #[arg(long)]
         role: Option<String>,
@@ -39,13 +39,13 @@ pub enum DbCommand {
         /// Database, or its alias in the project file. Defaults to
         /// `PGATE_DATABASE`, then to the default of the project file.
         database: Option<String>,
-        /// PostgreSQL role to use. Defaults to `PGATE_ROLE`, then to the role
+        /// Database role to use. Defaults to `PGATE_ROLE`, then to the role
         /// of the project file; else the server picks it.
         #[arg(long)]
         role: Option<String>,
-        /// Local port; 0 picks a free one.
-        #[arg(long, default_value_t = 5433)]
-        port: u16,
+        /// Local port (5433, 8123 or 3306). 0 picks a free port.
+        #[arg(long, value_name = "PORT")]
+        port: Option<u16>,
         /// Local address to listen on.
         #[arg(long, default_value = "127.0.0.1")]
         bind: IpAddr,
@@ -53,6 +53,9 @@ pub enum DbCommand {
         /// for no password: whoever reaches it uses the database as you.
         #[arg(long)]
         allow_remote: bool,
+        /// Use the optional ClickHouse Native transport on port 9000 locally.
+        #[arg(long)]
+        native: bool,
     },
     /// Run one SQL statement, read only unless --write, and print its rows.
     #[command(override_usage = "pgate db query [OPTIONS] [DATABASE] <SQL>")]
@@ -62,11 +65,11 @@ pub enum DbCommand {
         /// of the project file.
         #[arg(value_name = "SQL", num_args = 1..=2, required = true)]
         arguments: Vec<String>,
-        /// PostgreSQL role to use. Defaults to `PGATE_ROLE`, then to the role
+        /// Database role to use. Defaults to `PGATE_ROLE`, then to the role
         /// of the project file; else your only role, or the one that reads.
         #[arg(long)]
         role: Option<String>,
-        /// Commit the statement. Without it the transaction is READ ONLY.
+        /// Permit writes. The default uses engine-specific read-only controls.
         #[arg(long)]
         write: bool,
         /// statement_timeout: 30s, 2m, or seconds.
@@ -83,7 +86,7 @@ pub enum DbCommand {
         database: Option<String>,
         /// Only this table or view: `name` or `schema.name`.
         table: Option<String>,
-        /// PostgreSQL role to use. Defaults to `PGATE_ROLE`, then to the role
+        /// Database role to use. Defaults to `PGATE_ROLE`, then to the role
         /// of the project file; else your only role, or the one that reads.
         #[arg(long)]
         role: Option<String>,

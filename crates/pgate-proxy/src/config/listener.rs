@@ -11,6 +11,7 @@ use super::{KeyExchange, unset};
 #[serde(default, deny_unknown_fields)]
 pub struct ListenerSettings {
     /// `host:port` the PostgreSQL port binds to.
+    #[serde(default)]
     pub listen: String,
     /// Path or inline PEM of the server certificate presented to clients (PEM
     /// chain, leaf first). Required: the port only speaks TLS.
@@ -106,5 +107,60 @@ impl std::fmt::Debug for ListenerSettings {
             .field("drain_timeout_secs", &self.drain_timeout_secs)
             .field("shutdown_timeout_secs", &self.shutdown_timeout_secs)
             .finish()
+    }
+}
+
+use pgate_common::Protocol;
+use std::collections::{BTreeMap, BTreeSet};
+
+impl super::PgateSettings {
+    pub fn ports(&self) -> Result<BTreeMap<Protocol, ListenerSettings>, String> {
+        let mut ports = self.listeners.clone();
+        let mut needed: BTreeSet<_> = self
+            .databases
+            .values()
+            .map(|d| d.engine.default_protocol())
+            .collect();
+        if self.databases.values().any(|d| d.native_port.is_some()) {
+            needed.insert(Protocol::ClickhouseNative);
+        }
+        if needed.contains(&Protocol::Postgres) || ports.is_empty() {
+            ports
+                .entry(Protocol::Postgres)
+                .or_insert_with(|| self.listener.clone());
+        }
+        for protocol in needed {
+            if !ports.contains_key(&protocol) {
+                return Err(format!("missing listener for {protocol:?}"));
+            }
+        }
+        let base = ports
+            .get(&Protocol::Postgres)
+            .unwrap_or(&self.listener)
+            .clone();
+        let mut seen = BTreeSet::new();
+        for (protocol, l) in &mut ports {
+            let port = match protocol {
+                Protocol::Postgres => 6432,
+                Protocol::Mysql => 6306,
+                Protocol::ClickhouseHttp => 8443,
+                Protocol::ClickhouseNative => 9440,
+                _ => return Err(format!("unsupported listener {protocol:?}")),
+            };
+            if l.listen.is_empty() {
+                l.listen = format!("0.0.0.0:{port}")
+            }
+            if !l.listen.ends_with(":0") && !seen.insert(l.listen.clone()) {
+                return Err(format!("duplicated listen address {}", l.listen));
+            }
+            if l.tls_cert.is_none() && l.tls_key.is_none() {
+                l.tls_cert = base.tls_cert.clone();
+                l.tls_key = base.tls_key.clone();
+                if l.tls_ca.is_none() {
+                    l.tls_ca = base.tls_ca.clone()
+                }
+            }
+        }
+        Ok(ports)
     }
 }

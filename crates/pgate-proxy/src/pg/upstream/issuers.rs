@@ -44,11 +44,27 @@ impl Issuers {
         &self,
         settings: &DatabaseSettings,
     ) -> Result<Option<UpstreamAuth>, String> {
-        let method = settings.auth;
+        use UpstreamAuthMethod as Auth;
+        use pgate_common::Engine::*;
+        let method = match (settings.engine, settings.auth) {
+            (Postgres, Auth::Auto) => Auth::Scram,
+            (Postgres, method @ (Auth::Scram | Auth::Cert | Auth::RdsIam)) => method,
+            (Doris | Clickhouse, Auth::Auto | Auth::Password) => Auth::Password,
+            (Clickhouse, Auth::Cert) => Auth::Cert,
+            _ => {
+                return Err(format!(
+                    "unsupported engine/auth combination {:?}/{}",
+                    settings.engine,
+                    settings.auth.as_str()
+                ));
+            }
+        };
         if method != UpstreamAuthMethod::RdsIam && settings.aws_region.is_some() {
             return Err("aws_region is set, and only `auth: rds-iam` uses it".into());
         }
-        if method != UpstreamAuthMethod::Scram && settings.tls != UpstreamTls::VerifyFull {
+        if !matches!(method, Auth::Scram | Auth::Password)
+            && settings.tls != UpstreamTls::VerifyFull
+        {
             return Err(match method {
                 UpstreamAuthMethod::RdsIam => {
                     "`auth: rds-iam` needs `tls: verify-full`: the token is sent as a \
@@ -62,7 +78,7 @@ impl Issuers {
             .into());
         }
         match method {
-            UpstreamAuthMethod::Scram => Ok(None),
+            Auth::Scram | Auth::Password | Auth::Auto => Ok(None),
             UpstreamAuthMethod::Cert => match &self.database_ca {
                 Some(ca) => Ok(Some(UpstreamAuth::Certificate(ca.clone()))),
                 None => Err("`auth: cert` needs pgate.database_ca (cert and key)".into()),

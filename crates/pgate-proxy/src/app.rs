@@ -14,14 +14,15 @@ pub mod ca;
 pub mod config;
 pub mod console;
 pub mod controllers;
-pub mod env;
 pub mod directory_sync;
+pub mod env;
 pub mod locks;
 pub mod memberships;
 pub mod metrics;
 pub mod pem_source;
 pub mod pg;
 pub mod policy;
+pub mod proxy;
 pub mod rate_limit;
 pub mod recording;
 pub mod revocation;
@@ -31,7 +32,6 @@ pub mod store;
 
 use config::RootConfig;
 use controllers::admin::AdminController;
-use controllers::sync::SyncController;
 use controllers::certs::CertsController;
 use controllers::console::ConsoleController;
 use controllers::databases::DatabasesController;
@@ -39,6 +39,7 @@ use controllers::health::HealthController;
 use controllers::info::{InfoController, ProxyController};
 use controllers::recordings::RecordingsController;
 use controllers::requests::RequestsController;
+use controllers::sync::SyncController;
 use env::{AppEnv, setup_env};
 use pg::listener::PgListener;
 
@@ -55,8 +56,7 @@ impl App for PgatedApp {
         let auth_failures = rate_limit::AuthFailures::default();
         let console = console::Console::default();
         let pages = console.clone();
-        Ok(b
-            .load_config::<RootConfig>()
+        Ok(b.load_config::<RootConfig>()
             // Audit events go to the logs like the rest and, through this
             // layer, to the state store.
             .tracing_layer(audit::AuditLayer::default())

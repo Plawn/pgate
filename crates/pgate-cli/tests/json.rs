@@ -76,14 +76,14 @@ fn db_ls_has_every_key_of_every_database() {
             "version": 1,
             "databases": [
                 {
-                    "name": "analytics",
+                    "name": "analytics","engine":"postgres","protocols":["postgres"],
                     "roles": ["reader"],
                     "temporary": [],
                     "requestable": [],
                     "step_up": null,
                 },
                 {
-                    "name": "demo",
+                    "name": "demo","engine":"postgres","protocols":["postgres"],
                     "roles": ["demo_ro", "demo_rw"],
                     "temporary": [{ "role": "demo_rw", "expires_at": 4102444800u64 }],
                     "requestable": [{ "role": "demo_admin", "max_ttl_secs": 3600 }],

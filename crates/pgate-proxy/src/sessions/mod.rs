@@ -44,6 +44,8 @@ pub enum KillOutcome {
 /// What a session needs to say about itself when it opens.
 #[derive(Debug, Clone)]
 pub struct NewSession {
+    pub engine: pgate_common::Engine,
+    pub protocol: pgate_common::Protocol,
     pub sub: Sub,
     pub username: Username,
     pub database: DatabaseName,
@@ -65,6 +67,8 @@ impl NewSession {
     /// Who, where and as what; the rest is zero until it is filled in.
     pub fn new(sub: Sub, username: Username, database: DatabaseName, role: RoleName) -> Self {
         Self {
+            engine: pgate_common::Engine::Postgres,
+            protocol: pgate_common::Protocol::Postgres,
             sub,
             username,
             database,

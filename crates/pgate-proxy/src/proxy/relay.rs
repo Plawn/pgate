@@ -8,19 +8,19 @@ use r2e::rt::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 /// What a relay passed on. Kept by the caller: it is known however the
 /// session ends, the relay being dropped where it stands.
 #[derive(Default)]
-pub(super) struct Traffic {
+pub(crate) struct Traffic {
     from_client: AtomicU64,
     to_client: AtomicU64,
 }
 
 impl Traffic {
     /// Bytes passed from the client to the target.
-    pub(super) fn sent(&self) -> u64 {
+    pub(crate) fn sent(&self) -> u64 {
         self.from_client.load(Ordering::Relaxed)
     }
 
     /// Bytes passed from the target to the client.
-    pub(super) fn received(&self) -> u64 {
+    pub(crate) fn received(&self) -> u64 {
         self.to_client.load(Ordering::Relaxed)
     }
 }
@@ -32,7 +32,7 @@ impl Traffic {
 ///
 /// `seen` is shown what the client sent, once it is on its way to the target;
 /// `answered`, what the target sent, once on its way to the client.
-pub(super) async fn relay<C, S>(
+pub(crate) async fn relay<C, S>(
     client: &mut C,
     server: &mut S,
     traffic: &Traffic,

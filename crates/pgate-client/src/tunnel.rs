@@ -1,7 +1,7 @@
 //! The local tunnel of `pgate db proxy`.
 //!
 //! A client that knows nothing of pgate (DBeaver, DataGrip, an application)
-//! connects here in plain PostgreSQL. For each connection the tunnel opens
+//! connects here on a local socket using its usual protocol. For each connection the tunnel opens
 //! its own TLS connection to pgated, presents the certificate of the login,
 //! and relays. The client speaks to the target database as if it were local.
 //!
@@ -13,7 +13,10 @@
 //! another terminal renews it without restarting the tunnel, and a `pgate
 //! logout` closes the door for new connections.
 
+mod adapters;
 mod application;
+pub use adapters::Connection;
+use pgate_common::Engine;
 mod listen;
 mod startup;
 
@@ -33,12 +36,10 @@ use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
-use crate::commands::unix_secs;
 use crate::store::ProfileDir;
+use crate::unix_secs;
 
-const SSL_REQUEST: u32 = 80_877_103;
-const GSSENC_REQUEST: u32 = 80_877_104;
-const CANCEL_REQUEST: u32 = 80_877_102;
+use db_protocol::postgres::*;
 /// Same bound as pgated.
 const MAX_STARTUP_LEN: usize = 10_000;
 
@@ -53,8 +54,13 @@ const PROTOCOL_VIOLATION: &str = "08P01";
 const GONE: &str = "08003";
 
 pub struct Tunnel {
+    pub protocol: pgate_common::Protocol,
+    pub profile_server: String,
+    pub subject: pgate_common::Sub,
+    pub engine: Engine,
+    pub local_password: Option<String>,
     pub dir: ProfileDir,
-    /// The PostgreSQL port of pgated.
+    /// The data listener of pgated.
     pub host: String,
     pub port: u16,
     pub database: String,
@@ -68,8 +74,27 @@ impl Tunnel {
     /// A refusal is said to the client, then returned.
     pub async fn serve<S>(&self, mut local: S) -> Result<(), Refusal>
     where
-        S: AsyncRead + AsyncWrite + Unpin,
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
+        if !self.engine.protocols().contains(&self.protocol) {
+            return Err(Refusal::new(CONNECTION_FAILURE, "protocol/engine mismatch"));
+        }
+        if self.protocol == pgate_common::Protocol::ClickhouseNative {
+            return self.native(local).await.map_err(|_| {
+                Refusal::new(CONNECTION_FAILURE, "ClickHouse Native connection failed")
+            });
+        }
+        match self.engine {
+            Engine::Clickhouse => return self.http(local).await,
+            Engine::Doris => {
+                return self
+                    .mysql(local)
+                    .await
+                    .map_err(|_| Refusal::new(CONNECTION_FAILURE, "MySQL connection failed"));
+            }
+            Engine::Postgres => {}
+            _ => return Err(Refusal::new(CONNECTION_FAILURE, "unsupported pgate engine")),
+        }
         let first = match timeout(STARTUP_TIMEOUT, read_first(&mut local)).await {
             Ok(Ok(first)) => first,
             // A driver that wanted TLS and left, a port probe: nobody to tell.
@@ -83,6 +108,19 @@ impl Tunnel {
         };
         match first {
             First::Startup(startup) => {
+                if let Some(password) = &self.local_password {
+                    let ok = timeout(
+                        STARTUP_TIMEOUT,
+                        adapters::postgres_auth(&mut local, password),
+                    )
+                    .await;
+                    if !matches!(ok, Ok(Ok(()))) {
+                        return Err(Refusal::new(
+                            INVALID_AUTHORIZATION,
+                            "invalid local credential",
+                        ));
+                    }
+                }
                 let mut upstream = match self.connect().await {
                     Ok(upstream) => upstream,
                     Err(refusal) => {
@@ -169,6 +207,9 @@ impl Tunnel {
             .load()
             .map_err(|e| login(e.to_string()))?
             .ok_or_else(|| login("not logged in to pgate any more: run `pgate login`".into()))?;
+        if profile.server != self.profile_server || profile.identity.sub != self.subject {
+            return Err(login("profile changed identity or server".into()));
+        }
         if profile.not_after <= unix_secs(SystemTime::now()) {
             return Err(login(
                 "your pgate certificate has expired: run `pgate login` (the tunnel can stay open)"
@@ -193,7 +234,7 @@ impl Tunnel {
         let builder = ClientConfig::builder_with_provider(crate::tls::provider())
             .with_safe_default_protocol_versions()
             .map_err(tls)?;
-        let builder = match self.dir.server_ca_path(&profile) {
+        let builder = match self.dir.endpoint_ca(&profile, self.protocol) {
             Some(path) => {
                 let mut roots = RootCertStore::empty();
                 let anchors = CertificateDer::pem_file_iter(&path)

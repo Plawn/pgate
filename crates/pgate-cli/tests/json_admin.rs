@@ -65,6 +65,9 @@ fn locks_and_sessions_have_every_key() {
     let listed = document(&home.run(&["admin", "sessions", "--json"]));
     let mut expected = session(Value::Null);
     expected["application_name"] = Value::Null;
+    // Legacy control planes omit the engine and protocol.
+    expected["engine"] = json!("postgres");
+    expected["protocol"] = json!("postgres");
     assert_eq!(listed["sessions"][0], expected);
     assert_eq!(
         listed["sessions"][1]["application_name"],

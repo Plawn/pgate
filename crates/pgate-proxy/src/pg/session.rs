@@ -23,7 +23,7 @@
 
 mod handshake;
 mod refusal;
-mod relay;
+use crate::proxy::relay;
 mod serve;
 
 use std::net::SocketAddr;
@@ -56,19 +56,19 @@ const CANCEL_FORWARDS: usize = 16;
 
 /// What every connection needs, built once by the listener.
 pub struct SessionContext {
-    tls: PgTls,
-    ca: UserCa,
-    locks: Locks,
-    targets: Targets,
-    policy: Policy,
+    pub(crate) tls: PgTls,
+    pub(crate) ca: UserCa,
+    pub(crate) locks: Locks,
+    pub(crate) targets: Targets,
+    pub(crate) policy: Policy,
     cancels: Arc<CancelRegistry>,
     cancel_forwards: tokio::sync::Semaphore,
-    handshake_timeout: Duration,
-    drain_timeout: Duration,
-    proxy_protocol: bool,
-    sessions: SessionCounter,
-    registry: Sessions,
-    recordings: Recordings,
+    pub(crate) handshake_timeout: Duration,
+    pub(crate) drain_timeout: Duration,
+    pub(crate) proxy_protocol: bool,
+    pub(crate) sessions: SessionCounter,
+    pub(crate) registry: Sessions,
+    pub(crate) recordings: Recordings,
 }
 
 impl SessionContext {
@@ -126,7 +126,7 @@ impl SessionContext {
 /// Separate from the pool the connections run on: a connection over the limit
 /// still gets its handshake, so it can be told "too many connections" instead
 /// of seeing the socket close.
-struct SessionCounter {
+pub(crate) struct SessionCounter {
     active: Arc<AtomicU64>,
     max: u64,
 }
@@ -139,7 +139,7 @@ impl SessionCounter {
         }
     }
 
-    fn try_acquire(&self) -> Option<SessionSlot> {
+    pub(crate) fn try_acquire(&self) -> Option<SessionSlot> {
         let mut active = self.active.load(Ordering::Acquire);
         loop {
             if active >= self.max {

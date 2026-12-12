@@ -49,8 +49,8 @@ COPY --from=builder /src/target/release/pgated /usr/local/bin/pgated
 COPY deploy/application.yaml /etc/pgate/application.yaml
 WORKDIR /etc/pgate
 USER nonroot
-# Control API, PostgreSQL port.
-EXPOSE 8080 6432
+# Control API, PostgreSQL, MySQL (Doris), ClickHouse HTTPS.
+EXPOSE 8080 6432 6306 8443 9440
 # SIGTERM: open sessions get pgate.listener.drain_timeout_secs to finish.
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=10s --timeout=4s --start-period=20s --retries=3 \

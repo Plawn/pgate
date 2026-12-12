@@ -298,3 +298,21 @@ impl Exchange {
 fn name(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
+
+impl crate::recording::ProtocolExchange for Exchange {
+    fn client(&mut self, b: &[u8], n: u64) {
+        self.client(b, n)
+    }
+    fn server(&mut self, b: &[u8], n: u64, mut emit: &mut dyn FnMut(RecordedStatement)) {
+        self.server(b, n, &mut emit)
+    }
+    fn finish(&mut self, n: u64, mut emit: &mut dyn FnMut(RecordedStatement)) {
+        self.finish(n, &mut emit)
+    }
+    fn lost(&self) -> bool {
+        self.lost()
+    }
+    fn statements(&self) -> u64 {
+        self.statements()
+    }
+}

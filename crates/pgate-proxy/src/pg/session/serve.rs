@@ -95,6 +95,8 @@ pub(super) async fn serve(
     let mut open = ctx
         .registry
         .open(NewSession {
+            engine: pgate_common::Engine::Postgres,
+            protocol: pgate_common::Protocol::Postgres,
             sub: identity.sub.clone(),
             username: identity.username.clone(),
             database: grant.database.clone(),
@@ -102,10 +104,9 @@ pub(super) async fn serve(
             client_addr: session.peer.to_string(),
             started_at: unix_now(),
             // A role held on request ends with the request.
-            expires_at: grant
-                .request
-                .as_ref()
-                .map_or(cert_expires_at, |request| request.expires_at.min(cert_expires_at)),
+            expires_at: grant.request.as_ref().map_or(cert_expires_at, |request| {
+                request.expires_at.min(cert_expires_at)
+            }),
             granted_by: granted_by.clone(),
             cert_issued_at,
             application_name: application_name.clone(),
@@ -147,7 +148,7 @@ pub(super) async fn serve(
 
     tracing::info!(
         target: "pgate::audit",
-        event = "pg_session_start",
+        engine="postgres",protocol="postgres",event = "pg_session_start",
         peer = %session.peer,
         sub = %identity.sub,
         username = %identity.username,
@@ -163,6 +164,7 @@ pub(super) async fn serve(
     );
     let started = Instant::now();
     let started_at = unix_now();
+    let _db_active = metrics::opened(database, "postgres", "postgres");
     let _active = ActiveSession::open(&target.name);
     let traffic = Traffic::default();
     // Statements, for the databases that ask for them.
@@ -170,6 +172,8 @@ pub(super) async fn serve(
     let session_id = open.id().to_string();
     // What the session runs and how the target answers, for the same.
     let recorder = target.recorded().then(|| RecordingStart {
+        engine: pgate_common::Engine::Postgres,
+        protocol: pgate_common::Protocol::Postgres,
         session: open.id().clone(),
         sub: identity.sub.clone(),
         username: identity.username.clone(),
@@ -188,7 +192,7 @@ pub(super) async fn serve(
         tap.feed(bytes, &mut |statement| {
             tracing::info!(
                 target: "pgate::audit",
-                event = "pg_query",
+                event = "pg_query",engine="postgres",protocol="postgres",
                 sub = %identity.sub,
                 username = %identity.username,
                 session = %session_id,
@@ -253,7 +257,7 @@ pub(super) async fn serve(
 
     tracing::info!(
         target: "pgate::audit",
-        event = "pg_session_end",
+        engine="postgres",protocol="postgres",event = "pg_session_end",
         peer = %session.peer,
         sub = %identity.sub,
         username = %identity.username,
@@ -274,4 +278,3 @@ pub(super) async fn serve(
         recorder.finish(end.reason()).await;
     }
 }
-

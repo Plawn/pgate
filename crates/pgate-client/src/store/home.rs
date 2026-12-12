@@ -16,8 +16,7 @@ pub struct Home {
 }
 
 impl Home {
-    #[cfg(test)]
-    pub(super) fn from_root(root: PathBuf) -> Self {
+    pub fn from_root(root: PathBuf) -> Self {
         Self { root }
     }
 
@@ -74,6 +73,39 @@ pub struct ProfileDir {
 }
 
 impl ProfileDir {
+    /// Serialize refresh token rotation across CLI and desktop processes.
+    pub fn lock(&self) -> Result<fs::File> {
+        let parent = self
+            .dir
+            .parent()
+            .and_then(std::path::Path::parent)
+            .ok_or_else(|| fail("invalid profile"))?;
+        let io = |e: std::io::Error| fail(e.to_string());
+        super::atomic::create_private_dir(parent).map_err(io)?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(parent.join(format!(".{}.lock", self.name)))
+            .map_err(io)?;
+        file.lock().map_err(io)?;
+        Ok(file)
+    }
+    pub fn endpoint_ca(
+        &self,
+        profile: &Profile,
+        protocol: pgate_common::Protocol,
+    ) -> Option<PathBuf> {
+        if protocol == pgate_common::Protocol::Postgres {
+            return self.server_ca_path(profile);
+        }
+        let path = self
+            .active_dir(profile)
+            .join(format!("{protocol:?}-ca.pem"));
+        path.is_file().then_some(path)
+    }
+
     pub(super) fn generations_dir(&self) -> PathBuf {
         self.dir.join("generations")
     }

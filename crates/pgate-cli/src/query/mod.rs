@@ -3,6 +3,7 @@
 //! db proxy`, in memory, and announces `pgate-cli/query` or
 //! `pgate-cli/schema` as its `application_name`.
 
+mod backend;
 mod cell;
 mod decode;
 mod render;
@@ -20,12 +21,13 @@ use pgate_common::{DatabaseName, RoleName};
 
 pub(crate) use self::render::{Described, Queried};
 pub use self::schema::{Schema, TableFilter};
-pub use self::session::{Answer, Limits, Mode, Session};
+pub use self::session::{Answer, Limits, Mode};
 use crate::commands::databases;
 use crate::db;
 use crate::error::{ErrorKind, Result, fail, fail_as};
 use crate::output::{self, Format};
 use crate::tunnel::{ApplicationName, Tunnel};
+pub use backend::Session;
 
 /// The database and the role, as `Context::target` chose them.
 #[derive(Clone)]
@@ -103,6 +105,11 @@ pub(crate) fn tunnel(
         }
     };
     let tunnel = Tunnel {
+        protocol: access.engine.default_protocol(),
+        engine: access.engine,
+        profile_server: access.profile.server.clone(),
+        subject: access.profile.identity.sub.clone(),
+        local_password: None,
         dir: access.dir,
         host: access.endpoint.host,
         port: access.endpoint.port,

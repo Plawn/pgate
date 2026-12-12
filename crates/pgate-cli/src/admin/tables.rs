@@ -121,6 +121,7 @@ pub(super) fn sessions_table(sessions: &[SessionInfo], now: u64) -> String {
                     "in {}",
                     human_duration(session.expires_at.saturating_sub(now))
                 ),
+                session.engine.display_name().to_owned(),
                 session.instance.clone(),
             ]
         })
@@ -135,6 +136,7 @@ pub(super) fn sessions_table(sessions: &[SessionInfo], now: u64) -> String {
             "APPLICATION",
             "OPENED",
             "CERT EXPIRES",
+            "ENGINE",
             "INSTANCE",
         ],
         rows,

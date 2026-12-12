@@ -35,15 +35,32 @@ impl DatabasesController {
             .policy
             .accesses(identity)
             .into_iter()
-            .map(|access| DatabaseAccess {
-                step_up: self
-                    .targets
-                    .get(&access.database)
-                    .and_then(|target| target.step_up().cloned()),
-                name: access.database,
-                roles: access.roles,
-                temporary: access.temporary,
-                requestable: access.requestable,
+            .filter_map(|access| {
+                let target = self.targets.get(&access.database)?;
+                Some(DatabaseAccess {
+                    engine: target.engine,
+                    protocols: std::iter::once(target.engine.default_protocol())
+                        .chain(
+                            target
+                                .native_port
+                                .map(|_| pgate_common::Protocol::ClickhouseNative),
+                        )
+                        .collect(),
+                    read_only_roles: access
+                        .roles
+                        .iter()
+                        .filter(|r| target.read_only_roles.contains(r))
+                        .cloned()
+                        .collect(),
+                    step_up: self
+                        .targets
+                        .get(&access.database)
+                        .and_then(|target| target.step_up().cloned()),
+                    name: access.database,
+                    roles: access.roles,
+                    temporary: access.temporary,
+                    requestable: access.requestable,
+                })
             })
             .collect();
         Ok(Json(DatabasesResponse { databases }))

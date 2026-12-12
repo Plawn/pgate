@@ -17,6 +17,13 @@ dev-reload = ["r2e/dev-reload"]
 workspace = true
 
 [dependencies]
+db-protocol.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+url="2"
+sha2="0.11"
 clap = { workspace = true }
 pgate-common = { workspace = true }
 pgate-ca = { workspace = true }
@@ -55,6 +62,9 @@ md-5 = "0.11"
 rust-embed = { version = "8", features = ["interpolate-folder-path"] }
 
 [dev-dependencies]
+pgate-client.workspace = true
+tempfile = "3"
+sqlx = { version = "0.9", default-features = false, features = ["mysql"] }
 rcgen = "0.14"
 r2e-test = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }

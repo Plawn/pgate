@@ -31,6 +31,8 @@ pub(super) fn sessions(sessions: &[SessionInfo]) -> Value {
                 "sub": session.sub,
                 "username": session.username,
                 "database": session.database,
+                "engine": session.engine,
+                "protocol": session.protocol,
                 "role": session.role,
                 "client_addr": session.client_addr,
                 "application_name": session.application_name,

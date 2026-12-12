@@ -23,6 +23,10 @@ pub enum RecordingLine {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct RecordingStart {
+    #[serde(default = "crate::api::postgres")]
+    pub engine: crate::Engine,
+    #[serde(default = "crate::api::pg_protocol")]
+    pub protocol: crate::Protocol,
     pub session: SessionId,
     pub sub: Sub,
     pub username: Username,

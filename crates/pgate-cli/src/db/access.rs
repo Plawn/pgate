@@ -18,6 +18,7 @@ pub(crate) struct Access {
     pub(crate) dir: ProfileDir,
     pub(crate) profile: Profile,
     pub(crate) endpoint: PgEndpoint,
+    pub(crate) engine: pgate_common::Engine,
     pub(crate) database: DatabaseName,
     /// What goes in the `user` of the startup message: the role asked for,
     /// else the user name, for which the server picks the role.
@@ -48,16 +49,23 @@ pub(crate) fn access(
         }
     }
     // A profile written before the server said where its port is.
-    if profile.pg.is_none() {
+    let engine = profile
+        .databases
+        .iter()
+        .find(|d| d.name == database)
+        .map(|d| d.engine)
+        .unwrap_or(pgate_common::Engine::Postgres);
+    if engine == pgate_common::Engine::Postgres && profile.pg.is_none() {
         session::refresh_pg_endpoint(&Http::new(), &dir, &mut profile)?;
     }
-    let endpoint = profile.pg.clone().ok_or_else(not_logged_in)?;
+    let endpoint = profile.endpoint(engine.default_protocol())?;
     let remaining = profile.not_after - now;
     let user = role.map_or_else(
         || profile.identity.username.to_string(),
         RoleName::into_string,
     );
     Ok(Access {
+        engine,
         user,
         dir,
         profile,
@@ -71,6 +79,45 @@ impl Access {
     /// The libpq environment of a direct connection to pgated.
     pub(super) fn environment(&self) -> Vec<(&'static str, String)> {
         let path = |path: &Path| path.to_string_lossy().into_owned();
+        use pgate_common::Engine;
+        if matches!(self.engine, Engine::Doris | Engine::Clickhouse) {
+            let keys = if self.engine == Engine::Doris {
+                [
+                    "MYSQL_HOST",
+                    "MYSQL_TCP_PORT",
+                    "MYSQL_DATABASE",
+                    "MYSQL_USER",
+                    "MYSQL_SSL_CERT",
+                    "MYSQL_SSL_KEY",
+                    "MYSQL_SSL_CA",
+                ]
+            } else {
+                [
+                    "CLICKHOUSE_HOST",
+                    "CLICKHOUSE_PORT",
+                    "CLICKHOUSE_DATABASE",
+                    "CLICKHOUSE_USER",
+                    "CLICKHOUSE_SSL_CERT",
+                    "CLICKHOUSE_SSL_KEY",
+                    "CLICKHOUSE_SSL_CA",
+                ]
+            };
+            let mut vars = vec![
+                (keys[0], self.endpoint.host.clone()),
+                (keys[1], self.endpoint.port.to_string()),
+                (keys[2], self.database.to_string()),
+                (keys[3], self.user.clone()),
+                (keys[4], path(&self.dir.cert_path(&self.profile))),
+                (keys[5], path(&self.dir.key_path(&self.profile))),
+            ];
+            if let Some(ca) = self
+                .dir
+                .endpoint_ca(&self.profile, self.engine.default_protocol())
+            {
+                vars.push((keys[6], path(&ca)))
+            }
+            return vars;
+        }
         vec![
             ("PGHOST", self.endpoint.host.clone()),
             ("PGPORT", self.endpoint.port.to_string()),

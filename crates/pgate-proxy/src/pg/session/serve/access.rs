@@ -1,7 +1,7 @@
 //! What the policy opens to a client, and the connection to the target.
 
-use pgate_common::GroupName;
 use super::*;
+use pgate_common::GroupName;
 
 /// What the policy opened to a client: a target, and the role to take there.
 pub(super) struct Access<'a> {
@@ -11,7 +11,6 @@ pub(super) struct Access<'a> {
     /// for when it was defaulted; the group is why, for the audit.
     pub(super) grant: Grant,
 }
-
 
 /// Asks the policy, then the catalog. `Err` is what the client is told.
 ///
@@ -34,6 +33,7 @@ pub(super) fn authorize<'a>(
             let known = ctx
                 .targets
                 .get(database)
+                .filter(|target| target.engine == pgate_common::Engine::Postgres)
                 .and_then(|target| Some((target, target.role(&grant.role)?)));
             if let Some((target, auth)) = known {
                 // Allowed; whether they proved who they are well enough for
@@ -92,7 +92,10 @@ pub(super) fn unix_secs(at: SystemTime) -> u64 {
 
 /// Opens the session on the target, within its connect timeout. `Err` is the
 /// encoded `ErrorResponse` for the client; the details go to the audit.
-pub(super) async fn open_upstream(access: &Access<'_>, session: &ClientSession) -> Result<Upstream, Vec<u8>> {
+pub(super) async fn open_upstream(
+    access: &Access<'_>,
+    session: &ClientSession,
+) -> Result<Upstream, Vec<u8>> {
     let (target, role) = (access.target, &access.grant.role);
     let database = &session.startup.database;
     let timeout = target.connect_timeout();

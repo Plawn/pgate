@@ -251,10 +251,19 @@ impl Login {
         .await
     }
     pub(crate) fn exchange(self) -> Result<(PgateClient, Provider, String, Tokens)> {
+        self.exchange_while(|| true)
+    }
+    pub(crate) fn exchange_while(
+        self,
+        active: impl Fn() -> bool,
+    ) -> Result<(PgateClient, Provider, String, Tokens)> {
         let redirect = self.callback.redirect_uri();
         let code = self
             .callback
-            .wait_for_code(&self.state, Duration::from_secs(180))?;
+            .wait_while(&self.state, Duration::from_secs(180), &active)?;
+        if !active() {
+            return Err(fail("login cancelled"));
+        }
         let tokens = oidc::exchange_code(
             &Http::new(),
             &self.provider,

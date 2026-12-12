@@ -36,10 +36,22 @@ impl Callback {
     /// Requests that do not carry `state` are answered and ignored: only the
     /// browser we sent to the identity provider knows it.
     pub fn wait_for_code(self, state: &str, timeout: Duration) -> Result<String> {
+        self.wait_while(state, timeout, || true)
+    }
+
+    pub(crate) fn wait_while(
+        self,
+        state: &str,
+        timeout: Duration,
+        active: impl Fn() -> bool,
+    ) -> Result<String> {
         let io = |e: std::io::Error| fail(format!("login callback failed: {e}"));
         self.listener.set_nonblocking(true).map_err(io)?;
         let deadline = Instant::now() + timeout;
         loop {
+            if !active() {
+                return Err(fail("login cancelled"));
+            }
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     if let Some(outcome) = handle(stream, state) {

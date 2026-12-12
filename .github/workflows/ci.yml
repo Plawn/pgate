@@ -170,14 +170,14 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
 
+      # The tests rely on Unix file modes; the build is what is promised here.
+      - name: Build the CLI
+        run: cargo build --locked -p pgate-cli
+
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Compile the Windows Hello and session monitor
         shell: cmd
         run: cl /nologo /EHsc /std:c++20 /O2 crates\pgate-cli\native\Session.cpp /Fe:pgate-session.exe
-
-      # The tests rely on Unix file modes; the build is what is promised here.
-      - name: Build the CLI
-        run: cargo build --locked -p pgate-cli
 
   image:
     name: image

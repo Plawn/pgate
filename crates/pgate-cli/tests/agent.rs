@@ -156,3 +156,73 @@ fn isolated_login_and_scoped_tunnel_lifetime() {
     assert!(daemon.0.wait().unwrap().success());
     assert!(stub.state().refresh_tokens.is_empty());
 }
+
+// Exercise the parent/monitor protocol without asking the developer for Touch ID.
+#[cfg(target_os = "macos")]
+#[test]
+fn monitor_loss_cancels_pending_login_and_active_agent() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let stub = Stub::start();
+    let pgated = FakePgated::start(&stub.ca_pem);
+    stub.state().proxy = pgated.advertised();
+    stub.state().databases = json!([]);
+    let home = Home::new("monitor");
+    fs::create_dir(&home.0).unwrap();
+    let agent = home.0.join("pgate-agent");
+    fs::copy(env!("CARGO_BIN_EXE_pgate-agent"), &agent).unwrap();
+    let monitor = home.0.join("pgate-session");
+    fs::write(
+        &monitor,
+        r#"#!/bin/sh
+[ "$1" = verify ] && [ "$2" = watch ] || exit 1
+printf READY
+while [ ! -f "$PGATE_HOME/locked" ]; do sleep 0.05; done
+exit 1
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&monitor, fs::Permissions::from_mode(0o700)).unwrap();
+    for complete in [false, true] {
+        let locked = home.0.join("locked");
+        let mut daemon = Daemon(
+            Command::new(&agent)
+                .env("PGATE_HOME", &home.0)
+                .env("PGATE_KEY_STORE", "memory")
+                .args([
+                    "--server",
+                    &stub.url(),
+                    "--no-browser",
+                    "--stop-on-lock",
+                    "--require-user-verification",
+                    "--allow",
+                    &format!("{}=demo:demo_ro", env!("CARGO_BIN_EXE_pgate")),
+                ])
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let (url, mut log) = login_url(&mut daemon.0);
+        if complete {
+            browse(&stub.approve(&url));
+            let mut line = String::new();
+            log.read_line(&mut line).unwrap();
+            assert!(line.contains("pgate-agent ready"), "{line}");
+        }
+        fs::write(&locked, []).unwrap();
+        let mut status = None;
+        for _ in 0..100 {
+            status = daemon.0.try_wait().unwrap();
+            if status.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(
+            status.expect("agent stayed alive after lock").success(),
+            complete
+        );
+        assert!(!home.0.join("ipc/agent.sock").exists());
+        assert_eq!(stub.state().certificates, u32::from(complete));
+        fs::remove_file(locked).unwrap();
+    }
+}

@@ -5,6 +5,10 @@ session SSO et les tunnels d'un utilisateur. Il fonctionne avec les versions
 de `pgated` qui prennent déjà en charge les moteurs utilisés. Les profils
 enregistrés par `pgate login` restent indépendants.
 
+Pour les postes administrés, consulter le [guide de déploiement](enterprise.md)
+pour les signatures des exécutables, Touch ID, Windows Hello, l’arrêt au
+verrouillage et l’attestation TPM côté serveur.
+
 ## Démarrer
 
 Accorder à la CLI le rôle `demo_ro` sur `demo` pendant une heure.

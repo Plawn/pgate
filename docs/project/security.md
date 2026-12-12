@@ -10,7 +10,8 @@ sont dans le [runbook](../deploy/runbook.md#incident-de-sécurité).
   d'utilisateur.
 - Elle est portée par un certificat client court (8 h par défaut), signé par
   une CA interne à partir d'un jeton validé. La clé privée est générée sur le
-  poste et ne le quitte pas : seul un CSR transite
+  poste et ne le quitte pas. Le client transmet le CSR et, si la politique
+  l’exige, une [preuve de création de clé TPM](../usage/enterprise.md)
   ([Certificats et CA](../reference/certificates.md#ce-que-la-ca-garantit)).
 - Sur le port PostgreSQL, l'identité est celle du certificat, jamais celle du
   message de démarrage ([Port PostgreSQL](../reference/proxy.md#déroulé-dune-connexion)).

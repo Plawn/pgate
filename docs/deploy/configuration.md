@@ -87,6 +87,7 @@ Ce que Keycloak doit contenir : [Keycloak](../identity/keycloak.md).
 
 | Clé | Défaut | Rôle |
 |---|---|---|
+| `tpm_enrollment` | absent | Chemin du [registre des clés d’attestation](../usage/enterprise.md). Active le contrôle TPM pour toutes les émissions. |
 | `trust_forwarded_for` | `false` | `true` seulement si l'API n'est joignable que par un reverse proxy qui écrase `X-Forwarded-For` : l'adresse du client vient alors de l'en-tête. |
 | `cert_rate_limit.max`, `.window_secs` | 10, 60 | Certificats qu'une identité peut demander par fenêtre. |
 | `rate_limit.max`, `.window_secs` | 300, 60 | Requêtes d'une identité sur les routes d'administration, la liste des bases et les demandes d'accès. |

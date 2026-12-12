@@ -6,6 +6,7 @@ de courte durée.
 
 | Route | Authentification | Rôle |
 |---|---|---|
+| `POST /api/v1/certs/challenge` | jeton | Produit un défi à usage unique pour une identité inscrite au contrôle TPM. |
 | `POST /api/v1/certs` | jeton | Signe un CSR pour l'identité du token ([plus bas](#post-apiv1certs)). |
 | `GET /api/v1/databases` | jeton | Bases et rôles ouverts à l'identité du token ([plus bas](#get-apiv1databases)). |
 | `POST`, `GET /api/v1/requests` | jeton | Demander un rôle pour un temps, suivre ses demandes : [Accès temporaire sur demande](../access/access-requests.md#api). |
@@ -58,7 +59,21 @@ L'identité portée par le certificat vient **uniquement** du token :
 
 Les rôles de realm ou d'un autre client ne donnent pas le droit admin.
 
+## `POST /api/v1/certs/challenge`
+
+Avec [l’attestation TPM](../usage/enterprise.md) activée, envoyer `{}` avec
+le jeton de l’utilisateur. Le serveur renvoie `{"challenge":"…"}`, un défi
+de 32 octets en base64 standard lié au `sub`, valable 90 secondes.
+Une identité non inscrite ou verrouillée reçoit un refus.
+
 ## `POST /api/v1/certs`
+
+Quand `pgate.api.tpm_enrollment` est configuré, inclure le champ
+`"attestation":{"attestation":"…","signature":"…"}`. Les deux valeurs sont
+en base64 standard et contiennent respectivement le bloc `TPMS_ATTEST` de
+`CertifyCreation` et sa signature ECDSA SHA-256 en DER. Une preuve absente,
+invalide, expirée ou rejouée entraîne un refus `403`. Sans politique,
+omettre ce champ. Le corps historique reste valable.
 
 ```json
 { "csr": "-----BEGIN CERTIFICATE REQUEST-----\n…", "ttl_secs": 3600 }

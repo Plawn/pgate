@@ -344,8 +344,15 @@ impl Agent {
         }
         let listener =
             ipc::Listener::bind().map_err(|e| fail(format!("cannot bind agent: {e}")))?;
+        // Cancelling a blocking task alone leaves the browser callback alive.
+        let lifetime = Arc::new(());
+        let alive = Arc::downgrade(&lifetime);
         let exchange = tokio::task::spawn_blocking(move || {
-            let (owner, provider, client, tokens) = login.exchange()?;
+            let (owner, provider, client, tokens) =
+                login.exchange_while(|| alive.strong_count() > 0)?;
+            if alive.strong_count() == 0 {
+                return Err(fail("agent login cancelled"));
+            }
             let server = owner.server;
             let renewal = Renewal {
                 provider,
@@ -380,6 +387,7 @@ impl Agent {
             _=tokio::time::sleep_until(deadline)=>return Err(fail("user verification expired")),
             res=exchange=>res.map_err(|_|fail("agent login failed"))??,
         };
+        drop(lifetime);
         Ok(Self {
             listener,
             shared,

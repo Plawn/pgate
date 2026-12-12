@@ -2693,6 +2693,7 @@ dependencies = [
  "rcgen",
  "rustls",
  "rustls-platform-verifier",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2",

@@ -45,19 +45,18 @@ pub(super) async fn postgres_auth<S: AsyncRead + AsyncWrite + Unpin>(
 }
 type Body = UnsyncBoxBody<Bytes, hyper::Error>;
 impl Tunnel {
-    pub async fn open_private(mut self) -> crate::Result<Connection> {
-        let password = crate::oidc::random_token(32)?;
-        self.local_password = Some(password.clone());
+    pub async fn open_private(self) -> crate::Result<Connection> {
         let listener = Listening::open(self, ([127, 0, 0, 1], 0).into()).await?;
         Ok(Connection {
             address: listener.local(),
-            password,
+            password: listener.password().to_owned(),
             task: tokio::spawn(listener.relay()),
         })
     }
     async fn upgrade(&self, tcp: TcpStream) -> io::Result<TlsStream<TcpStream>> {
         let config = self
             .client_config()
+            .await
             .map_err(|e| io::Error::other(e.message))?;
         let name = ServerName::try_from(self.host.clone()).map_err(io::Error::other)?;
         TlsConnector::from(Arc::new(config))

@@ -24,6 +24,7 @@ public class Client {
         props.setProperty("user", env.get("PGUSER"));
         if ("disable".equals(env.get("PGSSLMODE"))) {
             props.setProperty("sslmode", "disable");
+            props.setProperty("password", env.get("PGPASSWORD"));
         } else {
             props.setProperty("sslmode", "verify-full");
             props.setProperty("sslrootcert", env.get("PGSSLROOTCERT"));

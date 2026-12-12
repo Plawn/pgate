@@ -93,6 +93,9 @@ mod with_tokio_postgres {
 
     async fn connect() -> Result<(Client, UnboundedReceiver<String>), tokio_postgres::Error> {
         let mut config = Config::new();
+        if let Ok(password) = std::env::var("PGPASSWORD") {
+            config.password(password);
+        }
         config
             .host(var("PGHOST"))
             .port(var("PGPORT").parse().unwrap())

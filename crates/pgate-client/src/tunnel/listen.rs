@@ -28,7 +28,10 @@ pub struct Listening {
 }
 
 impl Listening {
-    pub async fn open(tunnel: Tunnel, bind: SocketAddr) -> Result<Self> {
+    pub async fn open(mut tunnel: Tunnel, bind: SocketAddr) -> Result<Self> {
+        // Every TCP listener gets a fresh secret. In-memory duplex streams
+        // used internally by the query engine never bind a socket.
+        tunnel.local_password = Some(crate::oidc::random_token(32)?);
         let listener = TcpListener::bind(bind).await.map_err(|e| {
             if e.kind() == std::io::ErrorKind::AddrInUse {
                 fail(format!(
@@ -46,6 +49,13 @@ impl Listening {
             tunnel: Arc::new(tunnel),
             local,
         })
+    }
+
+    pub fn password(&self) -> &str {
+        self.tunnel
+            .local_password
+            .as_deref()
+            .expect("authenticated TCP listener")
     }
 
     /// The address clients connect to.
@@ -78,10 +88,14 @@ impl Listening {
 
 /// Listens on `bind` and relays until the process is interrupted.
 /// `announce` is called once the port is open, with its address.
-pub fn run(tunnel: Tunnel, bind: SocketAddr, announce: impl FnOnce(SocketAddr)) -> Result<()> {
+pub fn run(
+    tunnel: Tunnel,
+    bind: SocketAddr,
+    announce: impl FnOnce(SocketAddr, &str) -> Result<()>,
+) -> Result<()> {
     runtime()?.block_on(async {
         let listening = Listening::open(tunnel, bind).await?;
-        announce(listening.local());
+        announce(listening.local(), listening.password())?;
         match listening.relay().await {}
     })
 }

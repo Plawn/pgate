@@ -48,7 +48,7 @@ fn lines(output: &Output) -> Vec<String> {
 }
 
 #[test]
-fn the_command_finds_the_url_and_no_secret() {
+fn the_command_gets_only_a_temporary_local_secret() {
     let (_stub, _pgated, home) = logged_in("run-env");
     let script = "echo \"$DATABASE_URL\"; \
                   echo \"$PGHOST $PGDATABASE $PGUSER $PGSSLMODE\"; echo \"$PGPORT\"; \
@@ -63,12 +63,15 @@ fn the_command_finds_the_url_and_no_secret() {
     assert_success(&output);
     let lines = lines(&output);
     let port = &lines[2];
+    let secret = lines[3].split_whitespace().next().unwrap();
+    assert_eq!(secret.len(), 43);
     assert_eq!(
         lines[0],
-        format!("postgresql://demo_ro@127.0.0.1:{port}/demo?sslmode=disable")
+        format!("postgresql://demo_ro:{secret}@127.0.0.1:{port}/demo?sslmode=disable")
     );
     assert_eq!(lines[1], "127.0.0.1 demo demo_ro disable");
-    assert_eq!(lines[3], "unset unset unset");
+    assert_eq!(lines[3], format!("{secret} unset unset"));
+    assert!(!text(&output.stderr).contains(secret));
     let stderr = text(&output.stderr);
     assert!(
         stderr.contains("pgate: demo as demo_ro in DATABASE_URL"),
@@ -86,7 +89,7 @@ fn the_command_finds_the_url_and_no_secret() {
     .unwrap();
     assert_success(&output);
     // No role asked for: the user name, for which pgated picks the role.
-    let expected = "unset postgresql://alice@127.0.0.1:";
+    let expected = "unset postgresql://alice:";
     assert!(lines_start(&output, expected), "{}", text(&output.stdout));
 }
 
@@ -102,7 +105,7 @@ fn the_url_leads_to_the_database_while_the_command_runs() {
     let mut child = shell(
         &home,
         &["demo", "--role", "demo_rw"],
-        "echo \"$PGPORT\"; read line",
+        "echo \"$PGPORT $PGPASSWORD\"; read line",
     )
     .stdin(Stdio::piped())
     .stderr(Stdio::inherit())
@@ -115,8 +118,11 @@ fn the_url_leads_to_the_database_while_the_command_runs() {
     // Stopped, and its command with it, at the end of the test.
     let tunnel = Tunnel {
         child,
-        port: port.trim().parse().unwrap(),
-        banner: String::new(),
+        port: port.split_whitespace().next().unwrap().parse().unwrap(),
+        banner: format!(
+            "Local password: {}",
+            port.split_whitespace().nth(1).unwrap()
+        ),
     };
     let mut client = tunnel.startup(&[("user", "whoever"), ("database", "demo")]);
     assert_eq!(read(&mut client, WELCOME.len()), WELCOME);
@@ -152,15 +158,9 @@ fn every_database_of_the_project_has_its_variable() {
         lines(&output)
     };
     let both = run(&[]);
-    assert!(
-        both[0].starts_with("postgresql://demo_rw@127.0.0.1:"),
-        "{both:?}"
-    );
+    assert!(both[0].starts_with("postgresql://demo_rw:"), "{both:?}");
     assert!(both[0].ends_with("/demo?sslmode=disable"), "{both:?}");
-    assert!(
-        both[1].starts_with("postgresql://alice@127.0.0.1:"),
-        "{both:?}"
-    );
+    assert!(both[1].starts_with("postgresql://alice:"), "{both:?}");
     assert!(both[1].ends_with("/warehouse?sslmode=disable"), "{both:?}");
     assert_ne!(both[0].split('/').nth(2), both[1].split('/').nth(2));
     assert_eq!(both[2], "demo demo_rw");

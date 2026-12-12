@@ -188,7 +188,7 @@ pub struct Tunnel {
 
 impl Tunnel {
     pub fn open(home: &Home, args: &[&str]) -> Self {
-        let mut command = vec!["db", "proxy"];
+        let mut command = vec!["db", "proxy", "--password-stdout"];
         command.extend(args);
         command.extend(["--port", "0"]);
         let mut child = home
@@ -220,6 +220,15 @@ impl Tunnel {
 
     /// Connects as a client would and sends a startup message.
     pub fn startup(&self, parameters: &[(&str, &str)]) -> TcpStream {
+        let password = self
+            .banner
+            .lines()
+            .find_map(|s| s.strip_prefix("Local password: "))
+            .unwrap();
+        self.authenticate(parameters, password)
+    }
+
+    pub fn authenticate(&self, parameters: &[(&str, &str)], password: &str) -> TcpStream {
         let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
@@ -236,6 +245,13 @@ impl Tunnel {
             .write_all(&((body.len() + 4) as u32).to_be_bytes())
             .unwrap();
         stream.write_all(&body).unwrap();
+        assert_eq!(read(&mut stream, 9), b"R\0\0\0\x08\0\0\0\x03");
+        stream.write_all(b"p").unwrap();
+        stream
+            .write_all(&((password.len() + 5) as u32).to_be_bytes())
+            .unwrap();
+        stream.write_all(password.as_bytes()).unwrap();
+        stream.write_all(&[0]).unwrap();
         stream
     }
 }

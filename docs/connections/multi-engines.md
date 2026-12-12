@@ -88,9 +88,10 @@ pgate db proxy events --role analyst --native
 
 Après une évolution des ports ou des CA, renouveler la connexion avec
 `pgate login`. `db connect` ouvre psql, mysql ou un tunnel HTTP ClickHouse.
-`db proxy` ouvre un port local sans mot de passe, accessible à tout processus
-qui peut le joindre. `db env` fournit les paramètres du listener mTLS distant.
-Avec `pgate run`, les URL locales suivent le moteur de chaque cible.
+`db proxy` exige le mot de passe aléatoire affiché à l'ouverture du tunnel.
+Avec un [profil protégé](../usage/cli.md#ce-qui-est-stocké), les pilotes
+passent par un tunnel et pgate signe les échanges mTLS. `db env` est réservé
+aux profils explicitement créés et utilisés avec `PGATE_KEY_STORE=file`.
 
 Pour `db query` et MCP, ClickHouse utilise `readonly=1` et JSONCompact.
 Omettre toute clause FORMAT dans la requête. Sur Doris, les requêtes libres
@@ -132,8 +133,8 @@ expiration. `Session::request` demande un accès temporaire et
 tente de révoquer le jeton de renouvellement puis supprime le profil local
 partagé avec la CLI. Les sessions de base de données déjà ouvertes restent
 actives jusqu’à leur fermeture ou à la révocation de leur accès. Utiliser
-`Session::direct` pour obtenir les chemins mTLS d'un pilote compatible, ou
-`connect` et `connect_via` pour un port privé avec mot de passe aléatoire.
+`connect` ou `connect_via` pour un port privé avec mot de passe aléatoire.
+`Session::direct` exige un profil fichier et `PGATE_KEY_STORE=file`.
 Conserver le garde `Connection` aussi longtemps que le pool du pilote.
 La suppression du garde ferme le relais.
 
@@ -162,7 +163,7 @@ utilise le SDK verrouillé par Hodl. Il n’ouvre aucune fenêtre et n’utilise
 que des profils temporaires.
 
 Les pilotes Python peuvent se connecter directement aux listeners mTLS
-du même scénario, avec le certificat temporaire de la CLI. Psycopg et
+du même scénario, avec un profil fichier de test distinct du profil protégé. Psycopg et
 PyMySQL vérifient la base obtenue. Le pilote ClickHouse lit 100 000 lignes
 en Native avec et sans compression LZ4 sur une cible dédiée sans audit SQL.
 

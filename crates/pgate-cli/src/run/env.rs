@@ -13,6 +13,7 @@ pub struct Local<'a> {
     pub user: &'a str,
     /// The port of its tunnel on 127.0.0.1.
     pub port: u16,
+    pub password: &'a str,
     pub engine: Engine,
 }
 
@@ -21,7 +22,15 @@ pub const HOST: &str = "127.0.0.1";
 /// Variables of the caller's shell that would send a libpq client elsewhere
 /// than the tunnel, or make it ask for TLS or a password the tunnel has no
 /// use for.
-pub const STALE: [&str; 15] = [
+pub const STALE: [&str; 23] = [
+    "MYSQL_PWD",
+    "MYSQL_SSL_KEY",
+    "MYSQL_SSL_CERT",
+    "MYSQL_SSL_CA",
+    "CLICKHOUSE_PASSWORD",
+    "CLICKHOUSE_SSL_KEY",
+    "CLICKHOUSE_SSL_CERT",
+    "CLICKHOUSE_SSL_CA",
     "PGHOSTADDR",
     "PGSERVICE",
     "PGSERVICEFILE",
@@ -40,14 +49,19 @@ pub const STALE: [&str; 15] = [
 ];
 
 impl Local<'_> {
-    /// No TLS and no password: the tunnel authenticates.
+    /// Each URL carries only its own ephemeral tunnel credential.
     pub fn url(&self) -> String {
+        let login = format!(
+            "{}:{}",
+            percent_encode(self.user),
+            percent_encode(self.password)
+        );
         match self.engine {
-            Engine::Clickhouse => return format!("http://{HOST}:{}/", self.port),
+            Engine::Clickhouse => return format!("http://{login}@{HOST}:{}/", self.port),
             Engine::Doris => {
                 return format!(
                     "mysql://{}@{HOST}:{}/{}",
-                    percent_encode(self.user),
+                    login,
                     self.port,
                     percent_encode(self.opened.database.as_str())
                 );
@@ -56,7 +70,7 @@ impl Local<'_> {
         }
         format!(
             "postgresql://{}@{HOST}:{}/{}?sslmode=disable",
-            percent_encode(self.user),
+            login,
             self.port,
             percent_encode(self.opened.database.as_str())
         )
@@ -79,6 +93,7 @@ pub fn variables(locals: &[Local<'_>]) -> Vec<(String, String)> {
                         "MYSQL_TCP_PORT",
                         "MYSQL_DATABASE",
                         "MYSQL_USER",
+                        "MYSQL_PWD",
                     ]
                 } else {
                     [
@@ -86,6 +101,7 @@ pub fn variables(locals: &[Local<'_>]) -> Vec<(String, String)> {
                         "CLICKHOUSE_PORT",
                         "CLICKHOUSE_DATABASE",
                         "CLICKHOUSE_USER",
+                        "CLICKHOUSE_PASSWORD",
                     ]
                 };
                 return vec![
@@ -93,6 +109,7 @@ pub fn variables(locals: &[Local<'_>]) -> Vec<(String, String)> {
                     (keys[1], local.port.to_string()),
                     (keys[2], local.opened.database.to_string()),
                     (keys[3], local.user.into()),
+                    (keys[4], local.password.into()),
                 ];
             }
             vec![
@@ -101,6 +118,7 @@ pub fn variables(locals: &[Local<'_>]) -> Vec<(String, String)> {
                 ("PGDATABASE", local.opened.database.to_string()),
                 ("PGUSER", local.user.to_owned()),
                 ("PGSSLMODE", "disable".to_owned()),
+                ("PGPASSWORD", local.password.into()),
             ]
         })
         .map(|(name, value)| (name.to_owned(), value));
@@ -133,12 +151,14 @@ mod tests {
         let locals = [
             Local {
                 engine: Engine::Postgres,
+                password: "ephemeral",
                 opened: &app,
                 user: "app_rw",
                 port: 50001,
             },
             Local {
                 engine: Engine::Postgres,
+                password: "ephemeral",
                 opened: &warehouse,
                 user: "alice",
                 port: 50002,
@@ -150,17 +170,18 @@ mod tests {
             [
                 pair(
                     "DATABASE_URL",
-                    "postgresql://app_rw@127.0.0.1:50001/app?sslmode=disable"
+                    "postgresql://app_rw:ephemeral@127.0.0.1:50001/app?sslmode=disable"
                 ),
                 pair(
                     "ANALYTICS_DATABASE_URL",
-                    "postgresql://alice@127.0.0.1:50002/warehouse?sslmode=disable"
+                    "postgresql://alice:ephemeral@127.0.0.1:50002/warehouse?sslmode=disable"
                 ),
                 pair("PGHOST", "127.0.0.1"),
                 pair("PGPORT", "50001"),
                 pair("PGDATABASE", "app"),
                 pair("PGUSER", "app_rw"),
                 pair("PGSSLMODE", "disable"),
+                pair("PGPASSWORD", "ephemeral"),
             ]
         );
     }
@@ -170,27 +191,32 @@ mod tests {
         let odd = opened("my db", "DATABASE_URL", true);
         let local = Local {
             engine: Engine::Postgres,
+            password: "ephemeral",
             opened: &odd,
             user: "a@b",
             port: 5433,
         };
         assert_eq!(
             local.url(),
-            "postgresql://a%40b@127.0.0.1:5433/my%20db?sslmode=disable"
+            "postgresql://a%40b:ephemeral@127.0.0.1:5433/my%20db?sslmode=disable"
         );
     }
 
     #[test]
-    fn nothing_set_is_also_removed() {
+    fn only_local_passwords_replace_stale_secrets() {
         let app = opened("app", "DATABASE_URL", true);
         let local = Local {
             engine: Engine::Postgres,
+            password: "ephemeral",
             opened: &app,
             user: "u",
             port: 1,
         };
         for (name, _) in variables(&[local]) {
-            assert!(!STALE.contains(&name.as_str()), "{name}");
+            assert!(
+                name == "PGPASSWORD" || !STALE.contains(&name.as_str()),
+                "{name}"
+            );
         }
     }
 }

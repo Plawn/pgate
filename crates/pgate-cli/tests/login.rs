@@ -84,6 +84,41 @@ fn browser_login_stores_a_certificate_for_a_local_key() {
 }
 
 #[test]
+fn protected_login_replaces_file_keys_and_blocks_direct_export() {
+    let stub = Stub::start();
+    let home = Home::new("migration");
+    assert_success(&home.login(&stub, &[]));
+    let name = format!("127.0.0.1-{}", stub.addr.port());
+    let old = home.generation(&name);
+    assert!(old.join("key.pem").exists());
+    let mut child = home
+        .pgate(&["login", "--no-browser", "--server", &stub.url()])
+        .env("PGATE_KEY_STORE", "memory")
+        .spawn()
+        .unwrap();
+    let (url, stderr) = login_url(&mut child);
+    browse(&stub.approve(&url));
+    assert_success(&finish(child, stderr));
+    assert!(!old.exists());
+    assert!(home.generation(&name).join("cert.pem").exists());
+    assert!(!files_under(&home.0).iter().any(|p| p.ends_with("key.pem")));
+    for mode in ["memory", "file"] {
+        let out = home
+            .pgate(&["db", "env", "demo"])
+            .env("PGATE_KEY_STORE", mode)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        assert!(
+            text(&out.stderr).contains("direct mTLS"),
+            "{}",
+            text(&out.stderr)
+        );
+    }
+}
+
+#[test]
 fn a_live_session_renews_the_certificate_without_a_new_login() {
     let stub = Stub::start();
     let home = Home::new("renew");

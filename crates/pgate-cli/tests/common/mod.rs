@@ -173,6 +173,7 @@ impl Home {
             .env("PGATE_HOME", &self.0)
             // Tests must never touch the keyring of whoever runs them.
             .env("PGATE_TOKEN_STORE", "file")
+            .env("PGATE_KEY_STORE", "file")
             .env_remove("PGATE_PROFILE")
             .env_remove("PGATE_SERVER")
             .env_remove("PGATE_DATABASE")

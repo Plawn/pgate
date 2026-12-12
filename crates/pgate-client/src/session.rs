@@ -30,6 +30,15 @@ pub fn access_token(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Res
     refresh_locked(http, dir, profile)
 }
 pub fn refresh_locked(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<String> {
+    profile.check_storage()?;
+    if profile.token_store == crate::store::TokenStore::File
+        && TokenStorePreference::from_env()? != TokenStorePreference::File
+    {
+        return Err(fail_as(
+            ErrorKind::NotLoggedIn,
+            "file token disabled. Run pgate login to use the system keyring",
+        ));
+    }
     let refresh_token = dir
         .load_refresh_token(profile)
         .ok_or_else(|| fail_as(ErrorKind::NotLoggedIn, LOGIN_AGAIN))?;
@@ -109,10 +118,17 @@ pub fn refresh_pg_endpoint(http: &Http, dir: &ProfileDir, profile: &mut Profile)
 
 /// A freshly issued certificate with its private key.
 pub struct Credentials {
-    pub key_pem: String,
+    pub(crate) key: crate::agent::Key,
+    pub(crate) tls: std::sync::Arc<rustls::sign::CertifiedKey>,
     pub cert_pem: String,
     pub ca_pem: String,
     pub certificate: VerifiedCertificate,
+}
+
+impl Credentials {
+    pub fn requires_refresh(&self) -> bool {
+        self.key.store != crate::store::KeyStore::File
+    }
 }
 
 /// `GET /api/v1/databases`: what the identity of `access_token` may use.
@@ -146,8 +162,21 @@ pub fn databases(http: &Http, server: &str, access_token: &str) -> Result<Vec<Da
 /// Generates a key pair here, has pgated sign its CSR for the identity of
 /// `access_token`. The private key never leaves this process.
 pub fn request_certificate(http: &Http, server: &str, access_token: &str) -> Result<Credentials> {
+    issue(
+        http,
+        server,
+        access_token,
+        crate::store::KeyStore::from_env()?,
+    )
+}
+pub(crate) fn issue(
+    http: &Http,
+    server: &str,
+    access_token: &str,
+    store: crate::store::KeyStore,
+) -> Result<Credentials> {
     let crypto = |e: rcgen::Error| fail(format!("could not generate a key pair: {e}"));
-    let key = rcgen::KeyPair::generate().map_err(crypto)?;
+    let key = crate::agent::Key::new(store)?;
     let csr = rcgen::CertificateParams::default()
         .serialize_request(&key)
         .and_then(|csr| csr.pem())
@@ -203,7 +232,8 @@ pub fn request_certificate(http: &Http, server: &str, access_token: &str) -> Res
         .map_err(|e| fail(format!("pgated returned an unusable certificate: {e}")))?;
 
     Ok(Credentials {
-        key_pem: key.serialize_pem(),
+        tls: key.certified(&response.certificate)?,
+        key,
         cert_pem: response.certificate,
         ca_pem: response.ca_chain,
         certificate,

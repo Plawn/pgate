@@ -41,7 +41,14 @@ impl ProfileDir {
 
         let mut staged_keyring_account: Option<String> = None;
         let result = (|| -> Result<(TokenStore, Option<String>)> {
-            write_atomic(&gen_dir.join("key.pem"), input.key_pem.as_bytes(), true)?;
+            if profile.key_store == super::KeyStore::File {
+                if input.key_pem.is_empty() {
+                    return Err(fail("missing file key"));
+                }
+                write_atomic(&gen_dir.join("key.pem"), input.key_pem.as_bytes(), true)?;
+            } else if !input.key_pem.is_empty() {
+                return Err(fail("protected profiles cannot store private key material"));
+            }
             write_atomic(&gen_dir.join("cert.pem"), input.cert_pem.as_bytes(), false)?;
             write_atomic(&gen_dir.join("ca.pem"), input.ca_pem.as_bytes(), false)?;
             if let Some(ca) = input.server_ca_pem {
@@ -55,7 +62,7 @@ impl ProfileDir {
             let (token_store, token_key) = match input.refresh_token {
                 Some(token) => self.stage_refresh_token(
                     &gen_dir,
-                    &gen_id,
+                    profile.bound_account(&self.name, &gen_id),
                     token,
                     input.token_preference,
                     &mut staged_keyring_account,
@@ -89,13 +96,12 @@ impl ProfileDir {
     fn stage_refresh_token(
         &self,
         gen_dir: &Path,
-        gen_id: &str,
+        account: String,
         token: &str,
         preference: TokenStorePreference,
         staged_keyring_account: &mut Option<String>,
     ) -> Result<(TokenStore, Option<String>)> {
         if preference != TokenStorePreference::File {
-            let account = format!("{}:{gen_id}", self.name);
             match keyring::Entry::new(KEYRING_SERVICE, &account)
                 .and_then(|entry| entry.set_password(token))
             {
@@ -103,11 +109,11 @@ impl ProfileDir {
                     *staged_keyring_account = Some(account.clone());
                     return Ok((TokenStore::Keyring, Some(account)));
                 }
-                Err(e) if preference == TokenStorePreference::Keyring => {
-                    return Err(fail(format!("the system keyring refused the token: {e}")));
+                Err(_) => {
+                    return Err(fail(
+                        "the system keyring refused the token. No file fallback was used",
+                    ));
                 }
-                // No keyring on this machine (headless Linux…): use the file.
-                Err(_) => {}
             }
         }
         write_atomic(&gen_dir.join("refresh_token"), token.as_bytes(), true)?;
@@ -175,6 +181,7 @@ mod tests {
             endpoints: Default::default(),
             databases: vec![],
             generation: None,
+            key_store: Default::default(),
             token_key: None,
         }
     }
@@ -184,6 +191,75 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let home = Home::from_root(root.clone());
         (root, home)
+    }
+
+    #[test]
+    fn protected_generation_rejects_export_and_binds_the_keyring_destination() {
+        let (root, home) = temp_home("protected");
+        let dir = home.profile("local");
+        let mut profile = sample_profile("test");
+        profile.key_store = crate::store::KeyStore::Memory;
+        let inputs = |key_pem| NewGeneration {
+            key_pem,
+            cert_pem: "cert",
+            ca_pem: "ca",
+            server_ca_pem: None,
+            refresh_token: None,
+            token_preference: TokenStorePreference::Keyring,
+        };
+        assert!(
+            dir.commit_generation(&mut profile, None, inputs("forbidden"))
+                .is_err()
+        );
+        assert!(dir.load().unwrap().is_none());
+        dir.commit_generation(&mut profile, None, inputs(""))
+            .unwrap();
+        assert!(!dir.key_path(&profile).exists());
+        profile.token_key =
+            Some(profile.bound_account("local", profile.generation.as_deref().unwrap()));
+        profile.token_store = TokenStore::Keyring;
+        dir.save(&profile).unwrap();
+        assert!(dir.load().unwrap().is_some());
+        profile.token_endpoint.push_str("/changed");
+        dir.save(&profile).unwrap();
+        assert!(dir.load().is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires a working OS keyring. Uses only a random disposable account"]
+    fn keyring_round_trip_and_logout() {
+        let (root, home) = temp_home("keyring");
+        let dir = home.profile("test");
+        let mut profile = sample_profile("test");
+        profile.key_store = crate::store::KeyStore::Memory;
+        dir.commit_generation(
+            &mut profile,
+            None,
+            NewGeneration {
+                key_pem: "",
+                cert_pem: "cert",
+                ca_pem: "ca",
+                server_ca_pem: None,
+                refresh_token: Some("synthetic"),
+                token_preference: TokenStorePreference::Auto,
+            },
+        )
+        .unwrap();
+        let reread = dir.load().unwrap().unwrap();
+        let first = dir.load_refresh_token(&reread);
+        let rotated = dir.save_refresh_token(&reread, "rotated", TokenStorePreference::Keyring);
+        let second = dir.load_refresh_token(&reread);
+        let files = fs::read_dir(dir.generation_dir(reread.generation.as_deref().unwrap()))
+            .unwrap()
+            .count();
+        dir.delete(Some(&reread)).unwrap();
+        assert_eq!(files, 2);
+        assert_eq!(first.as_deref(), Some("synthetic"));
+        assert_eq!(rotated.unwrap(), TokenStore::Keyring);
+        assert_eq!(second.as_deref(), Some("rotated"));
+        assert!(dir.load_refresh_token(&reread).is_none());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

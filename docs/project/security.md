@@ -46,13 +46,24 @@ démarrer sinon ([pourquoi](../connections/upstream-cert-auth.md#deux-ca-jamais-
 
 ## Sur le poste de l'utilisateur
 
-`~/.pgate` contient la clé privée, le certificat et, sans trousseau système,
-le refresh token Keycloak ([CLI `pgate`](../usage/cli.md#ce-qui-est-stocké)). Le jeton
-d'accès n'est jamais écrit sur disque.
+Par défaut, `~/.pgate` conserve le certificat public, les CA et les
+métadonnées. Le trousseau du système conserve le jeton de renouvellement.
+Le jeton d'accès reste en mémoire. Chaque processus pgate ou hôte du SDK
+obtient sa propre clé mTLS. Sur macOS la Secure Enclave effectue les
+signatures. Le mode logiciel conserve la clé en mémoire sans garantie
+matérielle de non-exportabilité. Les [modes fichier](../usage/cli.md#ce-qui-est-stocké)
+sont des choix explicites qui changent cette protection.
 
-Qui a le poste a les accès de la personne jusqu'à l'expiration du certificat.
-La réponse est de verrouiller l'identité et de désactiver le compte dans
-Keycloak ([runbook](../deploy/runbook.md#un-poste-ou-un-compte-est-compromis)).
+Un tunnel local exige son propre mot de passe temporaire. Quiconque peut
+le lire et joindre le port peut utiliser la base et le rôle de ce tunnel.
+Éviter de journaliser les URL et l'environnement de `pgate run`. Le client
+local communique en clair avec pgate, qui établit le mTLS vers `pgated`.
+
+Il n'y a pas de démon séparé ni de contrôle d'identité par application.
+Un programme exécuté avec le même compte peut, selon les permissions du
+système, utiliser le trousseau ou lancer pgate pour obtenir sa propre session.
+En cas de compromission du poste, verrouiller l'identité et désactiver le
+compte dans Keycloak ([runbook](../deploy/runbook.md#un-poste-ou-un-compte-est-compromis)).
 
 ## Ce qu'un attaquant obtient
 

@@ -67,9 +67,10 @@ impl Home {
     }
 }
 
+#[derive(Clone)]
 pub struct ProfileDir {
     pub name: String,
-    pub(super) dir: PathBuf,
+    pub(crate) dir: PathBuf,
 }
 
 impl ProfileDir {
@@ -187,6 +188,16 @@ impl ProfileDir {
                 path.display()
             )));
         }
+        if let Some(key) = profile.token_key.as_deref()
+            && key.starts_with("v2:")
+            && key
+                != profile.bound_account(
+                    &self.name,
+                    profile.generation.as_deref().unwrap_or_default(),
+                )
+        {
+            return Err(fail("this profile does not match the keyring account"));
+        }
         Ok(Some(profile))
     }
 
@@ -212,11 +223,11 @@ impl ProfileDir {
                     let _ = fs::remove_file(self.token_path(profile));
                     return Ok(TokenStore::Keyring);
                 }
-                Err(e) if preference == TokenStorePreference::Keyring => {
-                    return Err(fail(format!("the system keyring refused the token: {e}")));
+                Err(_) => {
+                    return Err(fail(
+                        "the system keyring refused the token. No file fallback was used",
+                    ));
                 }
-                // No keyring on this machine (headless Linux…): use the file.
-                Err(_) => {}
             }
         }
         write_atomic(&self.token_path(profile), token.as_bytes(), true)?;
@@ -239,6 +250,7 @@ impl ProfileDir {
         {
             delete_keyring_account(profile.keyring_account(&self.name));
         }
+        crate::agent::forget(self);
         match fs::remove_dir_all(&self.dir) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

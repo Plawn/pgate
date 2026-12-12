@@ -5,6 +5,47 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, fail};
 
+/// The key of a protected profile lives only in the issuing process.
+/// The default for deserializing a legacy profile is deliberately separate
+/// from the default for new logins.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum KeyStore {
+    #[default]
+    File,
+    Memory,
+    SecureEnclave,
+}
+
+impl KeyStore {
+    pub fn from_env() -> Result<Self> {
+        match std::env::var("PGATE_KEY_STORE").as_deref() {
+            Err(std::env::VarError::NotPresent) | Ok("" | "auto") => {
+                if cfg!(target_os = "macos") {
+                    Ok(Self::SecureEnclave)
+                } else {
+                    Ok(Self::Memory)
+                }
+            }
+            Ok("file") => Ok(Self::File),
+            Ok("memory") => Ok(Self::Memory),
+            Ok("secure-enclave") if cfg!(target_os = "macos") => Ok(Self::SecureEnclave),
+            _ => Err(fail(
+                "PGATE_KEY_STORE must be memory, secure-enclave (macOS), or file",
+            )),
+        }
+    }
+
+    pub fn require_direct(self) -> Result<()> {
+        if self == Self::File && Self::from_env()? == Self::File {
+            return Ok(());
+        }
+        Err(fail(
+            "direct mTLS requires an explicitly enabled file key. Use pgate db proxy or pgate run",
+        ))
+    }
+}
+
 /// Where the refresh token of a profile lives.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -13,7 +54,7 @@ pub enum TokenStore {
     File,
 }
 
-/// `PGATE_TOKEN_STORE`: `auto` (keyring when it works, else a 0600 file),
+/// `PGATE_TOKEN_STORE`: `auto` (system keyring, no fallback),
 /// `keyring` or `file`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TokenStorePreference {
@@ -25,7 +66,8 @@ pub enum TokenStorePreference {
 impl TokenStorePreference {
     pub fn from_env() -> Result<Self> {
         match std::env::var("PGATE_TOKEN_STORE").as_deref() {
-            Err(_) | Ok("") | Ok("auto") => Ok(Self::Auto),
+            Err(std::env::VarError::NotPresent) | Ok("") | Ok("auto") => Ok(Self::Keyring),
+            Err(_) => Err(fail("invalid PGATE_TOKEN_STORE")),
             Ok("keyring") => Ok(Self::Keyring),
             Ok("file") => Ok(Self::File),
             Ok(other) => Err(fail(format!(
@@ -48,6 +90,8 @@ pub struct Profile {
     pub serial: String,
     /// End of validity of the certificate, seconds since the Unix epoch.
     pub not_after: u64,
+    #[serde(default)]
+    pub key_store: KeyStore,
     pub token_store: TokenStore,
     /// Where the PostgreSQL port of the server is, as of the last login.
     #[serde(default)]
@@ -68,6 +112,51 @@ pub struct Profile {
 }
 
 impl Profile {
+    /// Refuse legacy files until the user signs in again or explicitly
+    /// opts into their use. Status and logout remain available.
+    pub fn check_storage(&self) -> Result<()> {
+        if self.key_store == KeyStore::File && KeyStore::from_env()? != KeyStore::File {
+            return Err(fail(
+                "this login uses a file key. Run pgate login to create a protected profile, or explicitly set PGATE_KEY_STORE=file",
+            ));
+        }
+        if self.token_store == TokenStore::File
+            && self.key_store != KeyStore::File
+            && TokenStorePreference::from_env()? != TokenStorePreference::File
+        {
+            return Err(fail(
+                "file token storage disabled. Run pgate login to use the system keyring",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Scope lookup to the immutable login and OIDC destinations. Altering
+    /// a URL in profile.json cannot redirect a keyring token to another host.
+    pub(super) fn bound_account(&self, name: &str, generation: &str) -> String {
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new();
+        for field in [
+            name,
+            generation,
+            &self.server,
+            &self.issuer,
+            &self.client_id,
+            &self.token_endpoint,
+            self.revocation_endpoint.as_deref().unwrap_or(""),
+            self.identity.sub.as_str(),
+            match self.key_store {
+                KeyStore::File => "file",
+                KeyStore::Memory => "memory",
+                KeyStore::SecureEnclave => "secure-enclave",
+            },
+        ] {
+            digest.update((field.len() as u64).to_be_bytes());
+            digest.update(field.as_bytes());
+        }
+        format!("v2:{}", URL_SAFE_NO_PAD.encode(digest.finalize()))
+    }
     /// Account identifier in the system keyring for this profile generation.
     pub fn keyring_account<'a>(&'a self, profile_name: &'a str) -> &'a str {
         self.token_key.as_deref().unwrap_or(profile_name)

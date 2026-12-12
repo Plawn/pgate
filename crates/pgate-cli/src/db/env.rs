@@ -9,6 +9,7 @@ use crate::error::Result;
 /// `eval "$(pgate db env <database>)"`.
 pub fn env(profile: Option<String>, database: DatabaseName, role: Option<RoleName>) -> Result<()> {
     let access = access(profile, database, role)?;
+    access.profile.key_store.require_direct()?;
     let mut lines = String::new();
     for (name, value) in access.environment() {
         lines.push_str(&format!("export {name}={}\n", shell_quote(&value)));

@@ -33,7 +33,7 @@ cli_run() {
   agent_case run_env 0 \
     '^postgresql://e2e_rw@127\.0\.0\.1:[0-9]+/e2e\?sslmode=disable 127\.0\.0\.1 e2e e2e_rw disable none$' -- \
     env PGSSLCERT=/elsewhere/cert.pem "${bob[@]}" run e2e --role e2e_rw -- \
-    sh -c 'echo "$DATABASE_URL $PGHOST $PGDATABASE $PGUSER $PGSSLMODE ${PGSSLCERT-none}"'
+    sh -c 'test -n "$PGPASSWORD" && echo "${DATABASE_URL%:*@*}@${DATABASE_URL#*@} $PGHOST $PGDATABASE $PGUSER $PGSSLMODE ${PGSSLCERT-none}"'
   agent_case run_query 0 '^e2e e2e_rw$' -- \
     "${bob[@]}" run e2e --role e2e_rw -- \
     sh -c "$query \"\$DATABASE_URL\" 'select current_database(), current_user'"

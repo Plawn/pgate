@@ -191,16 +191,11 @@ En développement, `dev/gen-certs.sh` crée un certificat serveur auto-signé
 
 ## Se connecter à la main
 
-`pgate db connect`, `pgate db env` et `pgate db proxy` le font tout seuls (voir
-[CLI `pgate`](../usage/cli.md#ouvrir-une-base)). Ce qu'ils font, avec les fichiers écrits
-par `pgate login` (`~/.pgate/profiles/<profil>/`) :
-
-```sh
-psql "host=localhost port=6432 dbname=demo user=demo_ro sslmode=verify-full \
-      sslrootcert=$HOME/.pgate/profiles/localhost-8080/server-ca.pem \
-      sslcert=$HOME/.pgate/profiles/localhost-8080/cert.pem \
-      sslkey=$HOME/.pgate/profiles/localhost-8080/key.pem"
-```
+Par défaut, `pgate db connect demo` ouvre un tunnel privé puis lance
+`psql`. Pour un autre client, `pgate db proxy demo` affiche le port local
+et le mot de passe temporaire. Le mTLS direct avec libpq nécessite un
+[profil fichier explicite](../usage/cli.md#ouvrir-une-base). `pgate db env`
+fournit les chemins de la génération courante à ce client.
 
 `sslrootcert` vérifie le **serveur** : `server-ca.pem` est la CA annoncée par
 `pgate.listener.tls_ca`. `ca.pem` du profil est la CA des certificats

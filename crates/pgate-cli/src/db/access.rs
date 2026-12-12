@@ -36,11 +36,16 @@ pub(crate) fn access(
     let (dir, profile) = selected_profile(&home, profile)?;
     let mut profile = profile.ok_or_else(not_logged_in)?;
 
+    profile.check_storage()?;
     let now = unix_secs(SystemTime::now());
     if profile.not_after <= now {
         return Err(fail_as(ErrorKind::CertificateExpired, CERTIFICATE_EXPIRED));
     }
-    for path in [dir.key_path(&profile), dir.cert_path(&profile)] {
+    let mut paths = vec![dir.cert_path(&profile)];
+    if profile.key_store == crate::store::KeyStore::File {
+        paths.push(dir.key_path(&profile));
+    }
+    for path in paths {
         if !path.is_file() {
             return Err(fail(format!(
                 "{} is missing: run `pgate login`",

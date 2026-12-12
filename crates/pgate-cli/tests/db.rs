@@ -34,6 +34,12 @@ fn the_tunnel_relays_plain_clients_with_the_login_certificate() {
         "  JDBC  jdbc:postgresql://{local}/demo?user=demo_ro&sslmode=disable\n"
     )));
 
+    // No database handshake is forwarded on an incorrect local password.
+    let mut wrong = tunnel.authenticate(&[("user", "alice")], "wrong");
+    let mut byte = [0];
+    assert!(!matches!(std::io::Read::read(&mut wrong, &mut byte), Ok(1)));
+    assert!(pgated.seen.lock().unwrap().is_empty());
+
     // A driver that first offers TLS is told no, and carries on in clear.
     let mut probe = TcpStream::connect(&local).unwrap();
     probe.write_all(&SSL_REQUEST).unwrap();
@@ -138,6 +144,9 @@ fn the_tunnel_stays_on_the_loopback_unless_told_otherwise() {
         &home.run(&["db", "proxy", "demo", "--bind", "0.0.0.0"]),
         "refusing to listen on 0.0.0.0",
     );
+    let redirected = home.run(&["db", "proxy", "demo", "--port", "0"]);
+    assert_fails_with(&redirected, "refusing to print a tunnel password");
+    assert!(redirected.stdout.is_empty());
     let taken = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port().to_string();
     assert_fails_with(

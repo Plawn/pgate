@@ -21,8 +21,12 @@ pub fn connect(
             bind: std::net::Ipv4Addr::LOCALHOST.into(),
             port: None,
             allow_remote: false,
+            password_stdout: false,
             native: false,
         });
+    }
+    if access.profile.key_store.require_direct().is_err() {
+        return local_connect(access, psql_args);
     }
     if access.engine == pgate_common::Engine::Doris {
         let mut cmd = std::process::Command::new("mysql");
@@ -102,4 +106,66 @@ fn launch_error(error: &std::io::Error) -> CliError {
     } else {
         fail(format!("cannot run psql: {error}"))
     }
+}
+
+/// Keep the relay in this process. The child receives only a local password.
+fn local_connect(access: super::Access, args: Vec<String>) -> Result<()> {
+    use crate::tunnel::{self, ApplicationName, Tunnel};
+    let mysql = access.engine == pgate_common::Engine::Doris;
+    let tunnel = Tunnel {
+        engine: access.engine,
+        protocol: access.engine.default_protocol(),
+        dir: access.dir,
+        profile_server: access.profile.server,
+        subject: access.profile.identity.sub,
+        host: access.endpoint.host,
+        port: access.endpoint.port,
+        database: access.database.to_string(),
+        user: access.user.clone(),
+        local_password: None,
+        application: ApplicationName::cli("connect"),
+    };
+    let runtime = tunnel::runtime()?;
+    let running = crate::run::child::Running::default();
+    let relay = runtime.block_on(async {
+        crate::run::child::take_signals(&running).map_err(|e| fail(e.to_string()))?;
+        tunnel.open_private().await
+    })?;
+    let mut command = std::process::Command::new(if mysql { "mysql" } else { "psql" });
+    for name in crate::run::env::STALE {
+        command.env_remove(name);
+    }
+    let port = relay.endpoint().port();
+    if mysql {
+        command
+            .arg("--no-defaults")
+            .arg("--protocol=TCP")
+            .arg("--host=127.0.0.1")
+            .arg(format!("--port={port}"))
+            .arg(format!("--user={}", access.user))
+            .arg(format!("--database={}", access.database))
+            .env("MYSQL_PWD", relay.password());
+    } else {
+        command
+            .env("PGHOST", "127.0.0.1")
+            .env("PGPORT", port.to_string())
+            .env("PGDATABASE", access.database.as_str())
+            .env("PGUSER", access.user)
+            .env("PGSSLMODE", "disable")
+            .env("PGPASSWORD", relay.password());
+    }
+    let mut child = command.args(args).spawn().map_err(|e| {
+        if mysql {
+            fail(format!("cannot run mysql: {e}"))
+        } else {
+            launch_error(&e)
+        }
+    })?;
+    let _ = running.set(child.id());
+    let status = runtime
+        .block_on(async move { tokio::task::spawn_blocking(move || child.wait()).await })
+        .map_err(|e| fail(e.to_string()))?
+        .map_err(|e| fail(e.to_string()))?;
+    drop(relay);
+    std::process::exit(crate::run::child::exit_code(status))
 }

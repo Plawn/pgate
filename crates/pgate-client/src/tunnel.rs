@@ -154,7 +154,7 @@ impl Tunnel {
 
     /// A TLS connection to pgated carrying the current certificate.
     async fn connect(&self) -> Result<TlsStream<TcpStream>, Refusal> {
-        let config = self.client_config()?;
+        let config = self.client_config().await?;
         let (host, port) = (self.host.as_str(), self.port);
         let unreachable =
             |why: String| Refusal::new(CONNECTION_FAILURE, format!("cannot reach pgated: {why}"));
@@ -200,7 +200,7 @@ impl Tunnel {
     }
 
     /// The TLS setup of one connection, from what the profile holds now.
-    fn client_config(&self) -> Result<ClientConfig, Refusal> {
+    async fn client_config(&self) -> Result<ClientConfig, Refusal> {
         let login = |what: String| Refusal::new(INVALID_AUTHORIZATION, what);
         let profile = self
             .dir
@@ -222,15 +222,26 @@ impl Tunnel {
                 path.display()
             ))
         };
-        let cert_path = self.dir.cert_path(&profile);
-        let key_path = self.dir.key_path(&profile);
-        let certificates = CertificateDer::pem_file_iter(&cert_path)
-            .and_then(Iterator::collect::<Result<Vec<_>, _>>)
-            .map_err(|e| unreadable(cert_path, e))?;
-        let key = PrivateKeyDer::from_pem_file(&key_path).map_err(|e| unreadable(key_path, e))?;
-
         let tls =
             |e: rustls::Error| Refusal::new(CONNECTION_FAILURE, format!("cannot set up TLS: {e}"));
+        let private = if profile.key_store != crate::store::KeyStore::File {
+            crate::agent::identity(&self.dir, &profile)
+                .await
+                .map_err(|e| login(e.to_string()))?
+        } else {
+            let cert_path = self.dir.cert_path(&profile);
+            let key_path = self.dir.key_path(&profile);
+            let certificates = CertificateDer::pem_file_iter(&cert_path)
+                .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+                .map_err(|e| unreadable(cert_path, e))?;
+            let key =
+                PrivateKeyDer::from_pem_file(&key_path).map_err(|e| unreadable(key_path, e))?;
+
+            Arc::new(
+                rustls::sign::CertifiedKey::from_der(certificates, key, &crate::tls::provider())
+                    .map_err(tls)?,
+            )
+        };
         let builder = ClientConfig::builder_with_provider(crate::tls::provider())
             .with_safe_default_protocol_versions()
             .map_err(tls)?;
@@ -247,9 +258,8 @@ impl Tunnel {
             }
             None => builder.with_platform_verifier().map_err(tls)?,
         };
-        builder
-            .with_client_auth_cert(certificates, key)
-            .map_err(tls)
+        Ok(builder
+            .with_client_cert_resolver(Arc::new(rustls::sign::SingleCertAndKey::from(private))))
     }
 }
 

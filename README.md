@@ -70,7 +70,7 @@ Les choix d'architecture sont dans [`docs/project/adr/`](docs/project/adr/0001-s
 | réagir à une panne ou à un incident de sécurité | [`docs/deploy/runbook.md`](docs/deploy/runbook.md) |
 | savoir quels clients PostgreSQL sont vérifiés | [`docs/usage/compatibility.md`](docs/usage/compatibility.md) |
 | essayer pgate sur son poste | [`docs/deploy/quickstart.md`](docs/deploy/quickstart.md) |
-| lancer une application ou un ORM sans mot de passe (`pgate run`, `.pgate.toml`) | [`docs/usage/cli-run.md`](docs/usage/cli-run.md), [`docs/usage/project-file.md`](docs/usage/project-file.md) |
+| lancer une application ou un ORM avec un tunnel authentifié (`pgate run`, `.pgate.toml`) | [`docs/usage/cli-run.md`](docs/usage/cli-run.md), [`docs/usage/project-file.md`](docs/usage/project-file.md) |
 | brancher un agent en lecture seule (`pgate mcp`) | [`docs/usage/mcp.md`](docs/usage/mcp.md) |
 | écrire la politique *groupes → (base, rôle)* | [`docs/access/policy.md`](docs/access/policy.md) |
 | ouvrir un rôle sur demande, exiger un login plus fort | [`docs/access/access-requests.md`](docs/access/access-requests.md), [`docs/access/step-up.md`](docs/access/step-up.md) |
@@ -114,7 +114,7 @@ cargo run -p pgate-cli -- login --server http://localhost:8080   # alice / alice
 cargo run -p pgate-cli -- status
 cargo run -p pgate-cli -- db ls
 cargo run -p pgate-cli -- db connect demo                # psql à travers pgated
-cargo run -p pgate-cli -- db proxy demo --port 5433      # tunnel local, sans TLS ni mot de passe
+cargo run -p pgate-cli -- db proxy demo --port 5433      # tunnel local avec mot de passe temporaire
 ```
 
 Sans toolchain Rust, `docker compose --profile demo up -d --build` lance

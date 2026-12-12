@@ -117,6 +117,7 @@ async fn setup_wire(
             step_up: None,
         }],
         generation: None,
+        key_store: Default::default(),
         token_key: None,
     };
     dir.commit_generation(
@@ -360,6 +361,7 @@ async fn cli_checks(root: &tempfile::TempDir) {
             ] {
                 let out = std::process::Command::new(&bin)
                     .env("PGATE_HOME", &path)
+                    .env("PGATE_KEY_STORE", "file")
                     .args(["--profile", "test", "db"])
                     .args(&args)
                     .args(["--role", USER])

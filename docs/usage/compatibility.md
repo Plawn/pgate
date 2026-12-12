@@ -11,8 +11,8 @@ La suite `tests/e2e/run.sh` tourne en CI à chaque push (job *end to end*) :
 vrais binaires `pgated` et `pgate`, Keycloak et PostgreSQL 17 de
 `docker-compose.yml`, connexion des utilisateurs par `pgate login` (curl joue
 le navigateur). Chaque client passe deux fois : en direct sur le port de
-`pgated` avec le certificat de `pgate login` (mTLS, `verify-full`), puis à
-travers le tunnel `pgate db proxy` (sans TLS ni mot de passe côté client).
+`pgated` avec un profil de test `PGATE_KEY_STORE=file` (mTLS, `verify-full`), puis à
+travers le tunnel `pgate db proxy` (mot de passe temporaire, sans TLS local).
 La même suite joue les refus ci-dessous, puis ce qui n'est pas un client :
 le rejeu d'une session enregistrée, une base qui demande un login plus fort,
 la console web et ce que son jeton peut lire, `pgate db query` et
@@ -96,8 +96,8 @@ ou si une transaction échoue, pas sur un seuil de latence.
 
 - **pgjdbc veut la clé en PKCS#8 DER** quand il se connecte en direct :
   `openssl pkcs8 -topk8 -nocrypt -outform DER -in key.pem -out key.pk8`.
-- **À travers le tunnel, le client ne chiffre pas** (`sslmode=disable`) et ne
-  donne pas de mot de passe : c'est `pgate db proxy` qui porte le certificat.
+- **À travers le tunnel, le client ne chiffre pas** (`sslmode=disable`) et
+  présente le mot de passe temporaire. `pgate db proxy` porte le certificat.
   Un client qui impose TLS ne passe pas par le tunnel.
 - **sqlx n'annule pas de requête** : la bibliothèque n'a pas d'appel pour ça.
 - **Une session ne survit pas à son certificat** (8 h par défaut) : un

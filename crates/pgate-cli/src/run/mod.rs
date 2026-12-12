@@ -1,11 +1,11 @@
 //! `pgate run [database..] -- <command>`: the command is started with one
 //! local tunnel per database, the URL of each in the variable the project
-//! file names, and no secret in its environment. The tunnels last as long as
+//! file names, and only temporary tunnel passwords in its environment. The tunnels last as long as
 //! the command does, and `pgate` ends with its exit code.
 
 mod check;
-mod child;
-mod env;
+pub(crate) mod child;
+pub(crate) mod env;
 mod plan;
 
 use std::net::SocketAddr;
@@ -102,6 +102,7 @@ pub fn run(context: &Context, options: Options) -> Result<()> {
             opened,
             user,
             port: listening.local().port(),
+            password: listening.password(),
         })
         .collect();
     for local in &locals {

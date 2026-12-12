@@ -79,6 +79,8 @@ fn text(
         )
     };
     line("Certificate:", certificate);
+    line("Client key:", format!("{:?}", profile.key_store));
+    line("Token store:", format!("{:?}", profile.token_store));
     if !others.is_empty() {
         let _ = writeln!(text, "Other profiles: {}", others.join(", "));
     }

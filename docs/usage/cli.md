@@ -70,15 +70,34 @@ connecté à son serveur, entre `PGATE_PROFILE` et le profil courant
 |---|---|
 | `current` | Nom du profil courant. |
 | `profiles/<nom>/profile.json` | Serveur, realm, identité, série et expiration du certificat, adresse du port PostgreSQL et génération active (remplacé atomiquement). |
-| `profiles/<nom>/generations/<id>/key.pem` | Clé privée, `0600`. Régénérée à chaque certificat. |
+| `profiles/<nom>/generations/<id>/key.pem` | Clé privée en mode explicite PGATE_KEY_STORE=file uniquement (0600). |
 | `profiles/<nom>/generations/<id>/cert.pem` | Certificat client. |
 | `profiles/<nom>/generations/<id>/ca.pem` | CA des certificats utilisateurs renvoyée par `pgated`. |
 | `profiles/<nom>/generations/<id>/server-ca.pem` | CA du certificat **serveur** du port PostgreSQL, quand `pgated` en annonce une (`GET /api/v1/proxy`). Absent si le serveur a un certificat de CA publique. |
-| `profiles/<nom>/generations/<id>/refresh_token` | Refresh token, `0600` — seulement sans trousseau. |
+| `profiles/<nom>/generations/<id>/refresh_token` | Refresh token, `0600` — uniquement avec PGATE_TOKEN_STORE=file. |
 
-Le refresh token va dans le trousseau du système (service `pgate`) quand il
-fonctionne, sinon dans le fichier ci-dessus. `PGATE_TOKEN_STORE` force le
-choix : `auto` (défaut), `keyring` ou `file`.
+Le jeton de renouvellement va dans le trousseau du système (service `pgate`).
+Si le trousseau est indisponible, la connexion échoue sans écrire le jeton
+sur disque. `PGATE_TOKEN_STORE=auto` et `keyring` ont ce même comportement.
+Réserver `PGATE_TOKEN_STORE=file` aux environnements de test isolés.
+
+Sur macOS, pgate fait signer les demandes de certificat et les connexions
+mTLS par la [Secure Enclave](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave).
+Si elle est indisponible, l'utilisation d'une clé logicielle demande un choix
+explicite, `PGATE_KEY_STORE=memory`. C'est le mode par défaut sur les autres
+systèmes. La clé reste alors en mémoire dans le processus.
+
+Chaque processus qui ouvre une connexion protégée obtient sa propre clé
+et son propre certificat avec le jeton de renouvellement. Il les réutilise
+pour la durée du profil et de leur validité. Pour des connexions fréquentes,
+garder un tunnel ouvert évite de solliciter à chaque commande le service
+[d'émission des certificats](../access/rate-limits.md).
+
+**Migration** — Relancer `pgate login --force` avec le profil souhaité et
+sans les deux variables de stockage. Vérifier les modes avec `pgate status`.
+Une fois le nouveau profil enregistré, pgate supprime l'ancienne génération.
+Les copies antérieures du certificat et de la clé restent utilisables jusqu'à
+expiration ou blocage de l'identité.
 
 ## Bases accessibles
 
@@ -116,7 +135,7 @@ passe sans nouveau `pgate login`. Voir
 
 ## Ouvrir une base
 
-Trois façons de donner le certificat du login à un client PostgreSQL.
+Par défaut, pgate établit la connexion mTLS et le client utilise un tunnel local authentifié.
 
 Dans les trois, la base est facultative dans un projet doté d'un
 `.pgate.toml` ([Fichier projet `.pgate.toml`](project-file.md)) ou quand `PGATE_DATABASE`
@@ -130,40 +149,29 @@ base, et refuse en listant les rôles possibles s'il y en a plusieurs.
 ```console
 $ pgate db connect demo
 psql (17.1)
-SSL connection (protocol: TLSv1.3, …)
 demo=>
 $ pgate db connect demo --role demo_ro -- -c 'select count(*) from orders'
 ```
 
-Lance `psql` (qui doit être dans le `PATH`) vers `pgated` en
-`sslmode=verify-full`, avec le certificat, la clé et la CA serveur du profil.
-Ce qui suit `--` est passé tel quel à `psql`. `pgate` laisse sa place à `psql` :
-Ctrl-C et le code de sortie sont les siens.
+`pgate` ouvre un tunnel sur un port libre de `127.0.0.1` puis lance `psql`
+avec un mot de passe local temporaire. Il transmet à `psql` les arguments
+après `--`. Le tunnel se ferme à la fin de la commande. Doris utilise `mysql`
+et ClickHouse ouvre un tunnel HTTP. En mode fichier explicite, `psql` et
+`mysql` se connectent directement en mTLS.
 
 Si la base demande un niveau d'authentification ou un login plus récent que
 celui du profil, `db connect` repasse d'abord par Keycloak, comme
 `pgate login --step-up <base>` ; seulement dans un terminal interactif
 ([Authentification renforcée par base](../access/step-up.md#côté-utilisateur)).
 
-### `pgate db env` — tout client libpq
+### `pgate db env` — mTLS direct sur demande
 
-```console
-$ pgate db env demo
-export PGHOST=pgate.example.com
-export PGPORT=6432
-export PGDATABASE=demo
-export PGUSER=alice
-export PGSSLMODE=verify-full
-export PGSSLCERT=/home/alice/.pgate/profiles/pgate.example.com/cert.pem
-export PGSSLKEY=/home/alice/.pgate/profiles/pgate.example.com/key.pem
-export PGSSLROOTCERT=/home/alice/.pgate/profiles/pgate.example.com/server-ca.pem
-$ eval "$(pgate db env demo)" && pg_dump --schema-only > schema.sql
-```
-
-Pour `pg_dump`, `pgbench`, un script : tout ce qui lit les variables `PG*` se
-connecte directement à `pgated`, sans tunnel. Les chemins restent valables
-après un `pgate login` (les fichiers sont remplacés sur place). Sans CA
-annoncée par le serveur, `PGSSLROOTCERT=system` (libpq 16 ou plus récent).
+Pour `pg_dump`, utiliser `pgate run demo -- pg_dump --schema-only`.
+`db env` expose les chemins des fichiers mTLS à un pilote externe. La clé
+devient lisible par les programmes qui ont accès à ces fichiers. Il faut
+un profil dédié créé avec `PGATE_KEY_STORE=file` et la même option lors
+de l'utilisation. Un profil protégé refuse l'export, même avec cette option.
+Après un renouvellement, redemander les chemins de la génération active.
 
 ### `pgate db proxy` — DBeaver, DataGrip, applications
 
@@ -175,15 +183,15 @@ Certificate valid for 7h 58m; after a `pgate login` the tunnel uses the new one.
   URL   postgresql://alice@127.0.0.1:5433/demo?sslmode=disable
   JDBC  jdbc:postgresql://127.0.0.1:5433/demo?user=alice&sslmode=disable
 
-No TLS, no password: the tunnel authenticates for you. …
+Local password: <mot de passe temporaire>
 Ctrl-C closes it.
 ```
 
-Pour les clients qui ne savent pas présenter un certificat client, ou pour ne
-rien configurer : le tunnel écoute en clair sur la boucle locale et ouvre, pour
-chaque connexion, sa propre connexion mTLS à `pgated` avec le certificat du
-profil. Dans DBeaver ou DataGrip : hôte `127.0.0.1`, le port, la base, un nom
-d'utilisateur quelconque, pas de mot de passe, SSL désactivé (ou « prefer »).
+Dans DBeaver ou DataGrip, saisir l'adresse, le port, la base, l'utilisateur
+et le mot de passe affichés, avec SSL désactivé sur la boucle locale.
+Le mot de passe aléatoire n'est valable que pour ce tunnel. Pour éviter
+une fuite dans un journal, la commande refuse une sortie redirigée sauf avec
+`--password-stdout`, réservé à un canal privé. Préférer `pgate run` pour les scripts.
 
 - **La base et le rôle sont ceux de la ligne de commande**, quoi que demande le
   client : le tunnel réécrit `user` et `database` du message de démarrage. Un
@@ -198,11 +206,9 @@ d'utilisateur quelconque, pas de mot de passe, SSL désactivé (ou « prefer »)
 - `--port 0` prend un port libre et l'affiche.
 - Les sessions s'annoncent `pgate-cli/proxy`, suivi du nom que donne le
   client (`pgate-cli/proxy DBeaver`).
-- **Tout programme de la machine peut utiliser le tunnel tant qu'il tourne**,
-  sans mot de passe, avec vos droits. Il n'écoute que sur `127.0.0.1` ;
-  `--bind <adresse>` hors boucle locale est refusé sans `--allow-remote`, qui
-  ouvre la base à quiconque atteint cette adresse — à réserver à un conteneur
-  ou à un réseau qui vous appartient.
+- Par défaut, le tunnel écoute sur `127.0.0.1`. Toute application qui connaît
+  le mot de passe et peut joindre le port peut utiliser ce tunnel. Hors boucle
+  locale, `--bind` exige `--allow-remote`. La liaison locale circule en clair.
 - Un client configuré en `sslmode=require` échoue : le tunnel ne propose pas
   TLS (le chiffrement est entre le tunnel et `pgated`).
 
@@ -215,7 +221,7 @@ $ pgate run app -- cargo sqlx migrate run
 
 `pgate run [base…] -- <commande>` ouvre un tunnel par base le temps de la
 commande et lui donne `DATABASE_URL` ou les variables du fichier projet,
-sans secret dans l'environnement : [`pgate run`](cli-run.md).
+avec un mot de passe temporaire par tunnel. Voir [`pgate run`](cli-run.md).
 
 ## Interroger depuis un script ou un agent
 

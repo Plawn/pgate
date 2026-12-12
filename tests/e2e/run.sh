@@ -81,7 +81,7 @@ rm -rf "$work"
 mkdir -p "$work"/{logs,out,creds,home,pgated,pgated-short}
 results="$work/results.tsv"
 : >"$results"
-export PGATE_HOME="$work/home" PGATE_TOKEN_STORE=file
+export PGATE_HOME="$work/home" PGATE_TOKEN_STORE=file PGATE_KEY_STORE=file
 
 # ---------------------------------------------------------------- the stack
 
@@ -161,14 +161,16 @@ for user in alice bob carol; do login "$user" "$user"; done
 # ------------------------------------------------------------------- clients
 
 say "tunnel"
-"$pgate" --profile bob db proxy e2e --port "$tunnel_port" --bind 0.0.0.0 --allow-remote \
-  >"$work/logs/tunnel.log" 2>&1 &
+"$pgate" --profile bob db proxy e2e --port "$tunnel_port" --bind 0.0.0.0 --allow-remote --password-stdout \
+  >"$work/home/tunnel.private" 2>"$work/logs/tunnel.log" &
 pids+=($!)
 for _ in $(seq 1 50); do
   (exec 3<>"/dev/tcp/127.0.0.1/$tunnel_port") 2>/dev/null && break
   sleep 0.1
 done
 
+tunnel_password="$(sed -n 's/^Local password: //p' "$work/home/tunnel.private")"
+[[ -n "$tunnel_password" ]] || die "No local tunnel credential"
 say "clients"
 for client in $clients; do
   run_client "$client" direct

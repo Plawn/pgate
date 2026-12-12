@@ -179,6 +179,7 @@ impl PgateClient {
             endpoints: Default::default(),
             databases,
             generation: None,
+            key_store: Default::default(),
             token_key: None,
         };
         let _guard = dir.lock()?;
@@ -216,7 +217,7 @@ impl PgateClient {
                 || profile.endpoints.is_empty()
             {
                 let previous = profile.clone();
-                let cred = session::request_certificate(&http, &client.server, &token)?;
+                let cred = session::issue(&http, &client.server, &token, profile.key_store)?;
                 let refresh = dir.load_refresh_token(&profile);
                 store_login(
                     &http,
@@ -225,7 +226,10 @@ impl PgateClient {
                     Some(&previous),
                     &cred,
                     refresh.as_deref(),
-                    TokenStorePreference::from_env()?,
+                    match previous.token_store {
+                        store::TokenStore::File => TokenStorePreference::File,
+                        store::TokenStore::Keyring => TokenStorePreference::Keyring,
+                    },
                 )?;
             } else {
                 dir.save(&profile)?
@@ -308,7 +312,7 @@ impl Session {
         application: &str,
         protocol: Option<pgate_common::Protocol>,
     ) -> Result<Connection> {
-        let direct = self.direct(target, role, protocol)?;
+        let direct = self.resolve(target, role, protocol)?;
         let endpoint = direct.endpoint;
         let protocol = direct.protocol;
         Tunnel {
@@ -349,12 +353,22 @@ impl Session {
         role: &RoleName,
         protocol: Option<pgate_common::Protocol>,
     ) -> Result<DirectConnection> {
+        self.profile.key_store.require_direct()?;
+        self.resolve(target, role, protocol)
+    }
+    fn resolve(
+        &self,
+        target: &DatabaseName,
+        role: &RoleName,
+        protocol: Option<pgate_common::Protocol>,
+    ) -> Result<DirectConnection> {
         let dir = dir(&self.client.profile)?;
         let current = dir.load()?.ok_or_else(missing)?;
         if current.server != self.profile.server
             || current.serial != self.profile.serial
             || current.identity.sub != self.profile.identity.sub
             || current.generation != self.profile.generation
+            || current.key_store != self.profile.key_store
         {
             return Err(fail("profile changed, refresh the session"));
         }

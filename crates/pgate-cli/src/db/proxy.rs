@@ -17,15 +17,14 @@ pub struct ProxyOptions {
     pub bind: IpAddr,
     pub port: Option<u16>,
     pub allow_remote: bool,
+    pub password_stdout: bool,
 }
 
-/// `pgate db proxy`: a local port any PostgreSQL client can use, without TLS
-/// or password. Runs until interrupted.
+/// Open an authenticated tunnel until interrupted.
 pub fn proxy(options: ProxyOptions) -> Result<()> {
     if !options.bind.is_loopback() && !options.allow_remote {
         return Err(fail(format!(
-            "refusing to listen on {}: whoever reaches that address would use the database as \
-             you, without a password. Add --allow-remote if that is what you want",
+            "refusing to listen on {} without --allow-remote: the local protocol is not encrypted",
             options.bind
         )));
     }
@@ -71,57 +70,63 @@ pub fn proxy(options: ProxyOptions) -> Result<()> {
         user: access.user,
         application: tunnel::ApplicationName::cli("proxy"),
     };
-    tunnel::run(tunnel, SocketAddr::new(options.bind, port), move |local| {
-        // Clients on this machine are told the loopback address even when
-        // the tunnel listens more widely.
-        let shown = if local.ip().is_unspecified() || local.ip().is_loopback() {
-            SocketAddr::new(
-                if local.is_ipv4() {
-                    IpAddr::from([127, 0, 0, 1])
-                } else {
-                    local.ip()
-                },
-                local.port(),
-            )
-        } else {
-            local
-        };
-        println!(
-            "Tunnel open on {local}: database {database} as {user}, through {}:{}.",
-            endpoint.host, endpoint.port
-        );
-        println!(
-            "Certificate valid for {}; after a `pgate login` the tunnel uses the new one.",
-            human_duration(remaining)
-        );
-        println!();
-        match engine {
-            pgate_common::Engine::Clickhouse if options.native => println!("  Native   {shown}"),
-            pgate_common::Engine::Clickhouse => println!("  URL   http://{shown}/"),
-            pgate_common::Engine::Doris => println!(
-                "  URL   mysql://{}@{shown}/{}",
-                percent_encode(&user),
-                percent_encode(&database)
-            ),
-            _ => println!("{}", connection_urls(shown, &database, &user)),
-        }
-        println!();
-        println!(
-            "No TLS, no password: the tunnel authenticates for you. Database and role are \
-                 the ones above, whatever the client asks for."
-        );
-        if exposed {
+    tunnel::run(
+        tunnel,
+        SocketAddr::new(options.bind, port),
+        move |local, password| {
+            use std::io::IsTerminal;
+            if !options.password_stdout && !std::io::stdout().is_terminal() {
+                return Err(fail(
+                    "refusing to print a tunnel password to redirected stdout. Use --password-stdout only with a private pipe, or pgate run",
+                ));
+            }
+            // Clients on this machine are told the loopback address even when
+            // the tunnel listens more widely.
+            let shown = if local.ip().is_unspecified() || local.ip().is_loopback() {
+                SocketAddr::new(
+                    if local.is_ipv4() {
+                        IpAddr::from([127, 0, 0, 1])
+                    } else {
+                        local.ip()
+                    },
+                    local.port(),
+                )
+            } else {
+                local
+            };
             println!(
-                "WARNING: listening on {local}: every machine that reaches it uses the \
-                     database as you."
+                "Tunnel open on {local}: database {database} as {user}, through {}:{}.",
+                endpoint.host, endpoint.port
             );
-        } else {
-            println!("Any program on this machine can connect while it runs.");
-        }
-        println!("Ctrl-C closes it.");
-        // Scripts wait for these lines on a pipe.
-        let _ = std::io::Write::flush(&mut std::io::stdout());
-    })
+            println!(
+                "Certificate valid for {}; after a `pgate login` the tunnel uses the new one.",
+                human_duration(remaining)
+            );
+            println!();
+            match engine {
+                pgate_common::Engine::Clickhouse if options.native => {
+                    println!("  Native   {shown}")
+                }
+                pgate_common::Engine::Clickhouse => println!("  URL   http://{shown}/"),
+                pgate_common::Engine::Doris => println!(
+                    "  URL   mysql://{}@{shown}/{}",
+                    percent_encode(&user),
+                    percent_encode(&database)
+                ),
+                _ => println!("{}", connection_urls(shown, &database, &user)),
+            }
+            println!();
+            println!("Local password: {password}");
+            if exposed {
+                eprintln!(
+                    "WARNING: the client-to-tunnel link is unencrypted. Use only a trusted network."
+                );
+            }
+            println!("Ctrl-C closes it.");
+            // Scripts wait for these lines on a pipe.
+            std::io::Write::flush(&mut std::io::stdout()).map_err(|e| fail(e.to_string()))
+        },
+    )
 }
 
 /// What to paste in an application, in DBeaver or in DataGrip.

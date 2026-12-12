@@ -5,7 +5,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 here="$root/tests/e2e"
 work=$(mktemp -d)
-export PGATE_HOME="$work/home" PGATE_TOKEN_STORE=file
+export PGATE_HOME="$work/home" PGATE_TOKEN_STORE=file PGATE_KEY_STORE="${PGATE_TEST_KEY_STORE:-memory}"
 pgate=${PGATE_TEST_CLI:?}
 pgated="${pgate}d"
 export AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin
@@ -72,6 +72,8 @@ server:
   host: 127.0.0.1
   port: $api
 pgate:
+  api:
+    cert_rate_limit: {max: 30, window_secs: 60}
   auth:
     issuer: $issuer
     allow_insecure_jwks_url: true
@@ -153,12 +155,32 @@ YAML
 }
 start_gateway primary
 "$here/login.sh" "$pgate" "$url" desktop alice
+if [[ -n ${PGATE_DRIVER_PYTHON:-} ]]; then
+  PGATE_KEY_STORE=file "$here/login.sh" "$pgate" "$url" direct alice
+fi
+if [[ $PGATE_KEY_STORE != file ]]; then
+  [[ -z $(find "$PGATE_HOME/profiles/desktop" -name key.pem -print -quit) ]]
+  if "$pgate" --profile desktop db env demo --role demo_ro >"$work/env" 2>/dev/null; then
+    echo "a protected profile allowed direct mTLS export" >&2
+    exit 1
+  fi
+  [[ ! -s "$work/env" ]]
+fi
 start_gateway secondary
 "$here/login.sh" "$pgate" "$url" admin carol
 echo "Keycloak login OK on both nodes"
 if [[ -n ${HODL_APP:-} ]]; then
   (cd "$HODL_APP/src-tauri" && cargo test --locked -p hodl --lib pgate_live_drivers -- --ignored)
 fi
+# Neither libpq nor its child process needs the user's private key.
+"$pgate" --profile desktop run demo --role demo_ro -- sh -c '
+    test -n "$PGPASSWORD" && test -z "$PGSSLKEY" && test -z "$PGSSLCERT" &&
+    python3 "$1" "$DATABASE_URL" "SELECT 42"
+' pgate-run "$here/pgquery.py" | grep -qx 42
+if command -v psql >/dev/null; then
+  "$pgate" --profile desktop db connect demo --role demo_ro -- -X -qAt -c "SELECT 42" | grep -qx 42
+fi
+echo "Authenticated child processes OK"
 for target in demo events warehouse; do
   marker="gateway_${target}_$$"
   "$pgate" --profile desktop db query "$target" --role demo_ro "SELECT '$marker'" | grep -q "$marker"

@@ -1,5 +1,5 @@
-//! `pgate db connect`, `pgate db env`, `pgate db proxy`: three ways to hand
-//! the certificate of the current login to a PostgreSQL client.
+//! `pgate db connect`, `pgate db env`, `pgate db proxy`: authenticated local relays
+//! and optional direct mTLS with an explicitly exported key.
 
 mod access;
 mod connect;

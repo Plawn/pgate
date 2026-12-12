@@ -47,7 +47,7 @@ base de données.
 - Limites de débit sur l'API de contrôle ([Limites de débit](access/rate-limits.md)).
 - Pour les développeurs : un fichier `.pgate.toml` par dépôt
   ([Fichier projet `.pgate.toml`](usage/project-file.md)), `pgate run` qui lance une
-  application avec ses `DATABASE_URL` sans mot de passe
+  application avec ses `DATABASE_URL` et un mot de passe temporaire par tunnel
   ([`pgate run`](usage/cli-run.md)), des sorties `--json`
   ([Sorties JSON](usage/cli-json.md)).
 - Pour les agents : `pgate mcp`, un serveur MCP en lecture seule

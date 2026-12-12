@@ -188,7 +188,7 @@ run_client() { # client, mode
   if [[ "$mode" == direct ]]; then
     env="PGDATABASE=e2e PGUSER=e2e_rw PGSSLMODE=verify-full PGPORT=$pg_port"
   else
-    env="PGDATABASE=e2e PGUSER=e2e_rw PGSSLMODE=disable PGPORT=$tunnel_port"
+    env="PGDATABASE=e2e PGUSER=e2e_rw PGSSLMODE=disable PGPORT=$tunnel_port PGPASSWORD=$tunnel_password"
   fi
   case "$client" in
     tokio-postgres | sqlx)

@@ -9,10 +9,9 @@ $ pgate run app --role app_ro -- pg_dump --schema-only
 
 `pgate run` ouvre un tunnel local vers chaque base, lance la commande avec
 l'URL de chacune dans son environnement, et ferme les tunnels quand la
-commande se termine. Rien à mettre dans un `.env`, aucun port à choisir, et
-**aucun secret dans l'environnement** : ni clé, ni certificat, ni mot de
-passe. L'URL mène à un port de `127.0.0.1` qui n'existe que le temps de la
-commande.
+commande se termine. Chaque URL contient un mot de passe aléatoire propre
+au tunnel. Éviter de journaliser ces URL et les variables d'environnement.
+La clé mTLS et les jetons OIDC restent chez pgate.
 
 ```console
 $ pgate run -- npm run dev
@@ -43,9 +42,9 @@ qu'avec une seule base.
 | `<ALIAS>_DATABASE_URL`, ou le `env` du fichier projet | l'URL de chaque autre base |
 | `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGSSLMODE` | la base par défaut, pour `psql`, `pg_dump` et tout client libpq |
 
-Une URL a la forme
-`postgresql://app_rw@127.0.0.1:50731/app?sslmode=disable` : pas de mot de
-passe, et pas de TLS puisque le chiffrement est entre le tunnel et `pgated`.
+Exemple masqué avec `postgresql://app_rw:***@127.0.0.1:50731/app?sslmode=disable`.
+Pour la base par défaut, le client reçoit aussi `PGPASSWORD`, `MYSQL_PWD`
+ou `CLICKHOUSE_PASSWORD` selon le moteur. Seule la liaison locale est en clair.
 
 La base par défaut est celle que le fichier projet marque `default = true`
 si elle fait partie des bases ouvertes, sinon la première nommée. Une base
@@ -65,13 +64,10 @@ Un nom qui commence par `PG` est refusé : ces variables sont lues par libpq.
 Deux bases dans la même variable, ou `--env` avec `--env-name` : refus,
 code 2.
 
-Le reste de l'environnement est transmis tel quel, sauf les variables libpq
-qui enverraient un client ailleurs que dans le tunnel ou lui feraient
-demander un mot de passe ou TLS : `PGHOSTADDR`, `PGSERVICE`,
-`PGSERVICEFILE`, `PGPASSWORD`, `PGPASSFILE`, `PGSSLCERT`, `PGSSLKEY`,
-`PGSSLROOTCERT`, `PGSSLCRL`, `PGSSLCRLDIR`, `PGSSLNEGOTIATION`,
-`PGREQUIRESSL`, `PGCHANNELBINDING`, `PGGSSENCMODE` et `PGREQUIREAUTH` sont
-retirées.
+pgate retire les anciens mots de passe et paramètres de certificats de
+PostgreSQL, MySQL et ClickHouse avant de définir les variables des tunnels.
+Il retire aussi les paramètres libpq de service, d'adresse et de négociation
+TLS qui pourraient détourner ou bloquer la connexion.
 
 ## Avec Prisma, Drizzle, sqlx…
 
@@ -131,7 +127,7 @@ la commande démarre : `pgated` répond alors à chaque connexion.
 - Les tunnels écoutent sur `127.0.0.1`, sur des ports que le système
   choisit, et durent autant que la commande. Comme pour
   [`pgate db proxy`](cli.md#pgate-db-proxy--dbeaver-datagrip-applications),
-  tout processus du poste peut s'y connecter pendant ce temps.
+  il faut le mot de passe du tunnel pour s’y connecter.
 - Chaque connexion est une session pgate ordinaire, à votre nom, annoncée
   `pgate-cli/run` (`application_name`, dans `pgate admin sessions` et
   l'audit).

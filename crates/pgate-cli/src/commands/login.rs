@@ -21,8 +21,18 @@ pub fn login(options: LoginOptions) -> Result<()> {
     let guard = dir.load()?.map(|_| dir.lock()).transpose()?;
     let existing = dir.load()?;
 
+    let key_store = crate::store::KeyStore::from_env()?;
+    let token_store = TokenStorePreference::from_env()?;
     // A live session only needs a new certificate, not a new login.
     if !options.force
+        && existing.as_ref().is_some_and(|p| {
+            p.key_store == key_store
+                && matches!(
+                    (p.token_store, token_store),
+                    (TokenStore::Keyring, TokenStorePreference::Keyring)
+                        | (TokenStore::File, TokenStorePreference::File)
+                )
+        })
         && let Some(mut profile) = existing.clone().filter(|p| p.server == server)
         && let Ok(access_token) = session::refresh_locked(&http, &dir, &mut profile)
     {
@@ -77,6 +87,9 @@ pub(super) fn fresh_login(
     };
     let credentials = session::request_certificate(http, &server, &tokens.access_token)?;
 
+    if tokens.refresh_token.is_none() && credentials.requires_refresh() {
+        return Err(fail("protected CLI profiles require a refresh token"));
+    }
     if tokens.refresh_token.is_none() {
         eprintln!(
             "warning: the identity provider gave no refresh token; \
@@ -97,6 +110,7 @@ pub(super) fn fresh_login(
         endpoints: Default::default(),
         databases: vec![],
         generation: None,
+        key_store: Default::default(),
         token_key: None,
     };
     let _guard = dir.lock()?;
@@ -192,6 +206,12 @@ pub(super) fn device_flow(
 
 use pgate_client::store_login;
 pub(super) fn print_logged_in(profile: &Profile) -> Result<()> {
+    if profile.key_store == crate::store::KeyStore::File || profile.token_store == TokenStore::File
+    {
+        eprintln!(
+            "warning: this profile uses file credentials. Other programs running as this user can read them."
+        );
+    }
     let remaining = profile
         .not_after
         .saturating_sub(unix_secs(SystemTime::now()));

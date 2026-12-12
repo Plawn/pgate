@@ -191,6 +191,7 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
             port,
             bind,
             allow_remote,
+            password_stdout,
             native,
         }) => {
             let target = context.target(database, role)?;
@@ -201,6 +202,7 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
                 bind,
                 port,
                 allow_remote,
+                password_stdout,
                 native,
             })
         }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """`pgquery.py <url> <sql>`: the first row of a query, its columns separated
-by spaces, over a connection without TLS or password, which is what a URL of
+by spaces, over a connection with a local password and no TLS, which is what a URL of
 `pgate run` leads to. For cli-run.sh, which has no PostgreSQL client on the
 host to count on."""
 import socket
@@ -23,10 +23,14 @@ def message(sock):
     return kind, body
 
 
-def until_ready(sock):
+def until_ready(sock, password=None):
     row = None
     while True:
         kind, body = message(sock)
+        if kind == b"R" and body == struct.pack("!I", 3) and password:
+            payload = password.encode() + b"\0"
+            sock.sendall(b"p" + struct.pack("!I", len(payload) + 4) + payload)
+            password = None
         if kind == b"E":
             fields = [f[1:].decode() for f in body.split(b"\0") if f[:1] in (b"C", b"M")]
             sys.exit("error: " + " ".join(fields))
@@ -48,7 +52,7 @@ for name, value in (("user", unquote(url.username)), ("database", unquote(url.pa
     startup += name.encode() + b"\0" + value.encode() + b"\0"
 startup += b"\0"
 sock.sendall(struct.pack("!I", len(startup) + 4) + startup)
-until_ready(sock)
+until_ready(sock, unquote(url.password))
 query = sys.argv[2].encode() + b"\0"
 sock.sendall(b"Q" + struct.pack("!I", len(query) + 4) + query)
 print(" ".join(until_ready(sock) or []))

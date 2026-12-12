@@ -24,7 +24,7 @@ pub enum DbCommand {
         #[arg(last = true)]
         psql_args: Vec<String>,
     },
-    /// Print the client environment of a connection, for `eval "$(pgate db env <database>)"`.
+    /// Explicit file profiles only. Print the direct mTLS environment for `eval "$(pgate db env <database>)"`.
     Env {
         /// Database, or its alias in the project file. Defaults to
         /// `PGATE_DATABASE`, then to the default of the project file.
@@ -49,10 +49,13 @@ pub enum DbCommand {
         /// Local address to listen on.
         #[arg(long, default_value = "127.0.0.1")]
         bind: IpAddr,
-        /// Accept a --bind address other machines can reach. The tunnel asks
-        /// for no password: whoever reaches it uses the database as you.
+        /// Allow a non-loopback bind. The client-to-tunnel link has no TLS.
         #[arg(long)]
         allow_remote: bool,
+        /// Write the temporary password to stdout even when redirected.
+        /// Use only with a private pipe, never with logs.
+        #[arg(long)]
+        password_stdout: bool,
         /// Use the optional ClickHouse Native transport on port 9000 locally.
         #[arg(long)]
         native: bool,

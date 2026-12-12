@@ -18,6 +18,7 @@ fn unix_secs(t: std::time::SystemTime) -> u64 {
         .as_secs()
 }
 
+mod agent;
 mod client;
 use crate::{
     error::fail,
@@ -56,6 +57,9 @@ pub fn store_login(
     refresh_token: Option<&str>,
     token_preference: TokenStorePreference,
 ) -> Result<()> {
+    if credentials.requires_refresh() && refresh_token.is_none() {
+        return Err(fail("protected profiles require a refresh token"));
+    }
     let certificate = &credentials.certificate;
     profile.identity = certificate.identity.clone();
     profile.serial = certificate.serial.clone();
@@ -76,16 +80,20 @@ pub fn store_login(
             .and_then(|path| std::fs::read_to_string(path).ok()),
     };
 
+    profile.key_store = credentials.key.store;
+    let pem = credentials.key.file_pem();
     dir.commit_generation(
         profile,
         previous,
         crate::store::NewGeneration {
-            key_pem: &credentials.key_pem,
+            key_pem: pem.as_deref().unwrap_or_default(),
             cert_pem: &credentials.cert_pem,
             ca_pem: &credentials.ca_pem,
             server_ca_pem: server_ca.as_deref(),
             refresh_token,
             token_preference,
         },
-    )
+    )?;
+    agent::remember(dir, profile, credentials);
+    Ok(())
 }

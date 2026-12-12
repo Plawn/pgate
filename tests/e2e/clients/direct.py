@@ -11,7 +11,7 @@ from clickhouse_driver import Client
 
 
 def main(work, pg, mysql, native):
-    profile = work / "home/profiles/desktop"
+    profile = work / "home/profiles/direct"
     generation = json.loads((profile / "profile.json").read_text())["generation"]
     credentials = profile / "generations" / generation
     key = str(credentials / "key.pem")

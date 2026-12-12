@@ -47,6 +47,46 @@ pgate logout    # révoque le refresh token, supprime clé, certificat et token
 eu lieu ([codes de sortie](#codes-de-sortie)). `pgate logout` supprime toujours les fichiers locaux, même si
 Keycloak est injoignable (un avertissement le signale).
 
+## Diagnostic
+
+```sh
+pgate doctor --server https://pgate.example.com
+pgate --profile bureau doctor --agent --json
+pgate doctor --offline
+pgate support-bundle --output diagnostic.json
+```
+
+`doctor` contrôle les réglages de stockage, le profil sélectionné et la
+validité du certificat public auprès de la CA enregistrée. Sans profil,
+le contrôle local du certificat est omis. `--agent` vérifie en plus que
+la CLI est autorisée à communiquer avec l’agent. Ce test n’ouvre aucun
+tunnel SQL.
+
+La destination des trois requêtes publiques est, dans l’ordre, `--server`,
+`PGATE_SERVER` ou le serveur du profil. Les contrôles locaux gardent le
+profil sélectionné même si une autre URL est donnée. `/healthz` vérifie
+la réponse du processus, `/readyz` distingue Keycloak et la base d’état,
+`/api/v1/auth` vérifie la présence de la configuration SSO. Le délai
+maximal est de quatre secondes par requête. `--offline` ou l’absence de
+destination désactive ces trois requêtes.
+
+Chaque contrôle donne `ok`, `failed` ou `skipped`. Un contrôle omis ne
+valide rien. Le code de sortie est 1 si un contrôle échoue, 0 sinon.
+Le rapport reste lisible sur la sortie standard en cas d’échec.
+
+`support-bundle` exécute les mêmes contrôles et produit un seul document
+JSON. Sans `--output`, il est affiché sur la sortie standard. Avec cette
+option, la CLI crée un nouveau fichier, privé sous Unix, et refuse d’écraser
+un fichier existant. Le code de sortie indique si le rapport a pu être
+produit. Consulter son champ `ok` pour connaître le résultat des contrôles.
+
+Le rapport contient les versions du format et de la CLI, la plateforme,
+l’architecture, les noms des contrôles, leurs états et des conseils fixes.
+Il exclut les noms de profils, utilisateurs, bases, adresses, journaux,
+réponses brutes et données d’authentification. Aucun envoi automatique.
+Ces commandes ne renouvellent aucun certificat, ne lisent pas le trousseau
+et ne demandent pas de signature au TPM ou à la Secure Enclave.
+
 ## Profils
 
 Un profil = un serveur `pgated`. Par défaut il porte le nom de l'hôte

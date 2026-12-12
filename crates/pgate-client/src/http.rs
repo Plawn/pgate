@@ -53,8 +53,12 @@ impl Default for Http {
 
 impl Http {
     pub fn new() -> Self {
+        Self::with_timeout(Duration::from_secs(30))
+    }
+
+    pub fn with_timeout(timeout: Duration) -> Self {
         let config = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(30)))
+            .timeout_global(Some(timeout))
             // Statuses are handled by the callers, with the body.
             .http_status_as_error(false)
             // Never follow a redirect with a token or a credential in hand.

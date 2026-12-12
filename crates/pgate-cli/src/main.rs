@@ -6,6 +6,7 @@ use pgate_client::callback;
 mod cli;
 mod commands;
 mod db;
+mod diagnostics;
 use pgate_client::error;
 mod exit;
 use pgate_client::http;
@@ -35,8 +36,20 @@ fn main() -> ExitCode {
         Err(error) => return exit::usage(error, Format::of_arguments(std::env::args())),
     };
     let format = Format::new(cli.json);
-    match run(cli, format) {
-        Ok(()) => ExitCode::SUCCESS,
+    let outcome = match cli.command {
+        Command::Doctor(options) => {
+            diagnostics::execute(options, cli.profile, format, diagnostics::Mode::Doctor)
+        }
+        Command::SupportBundle { checks, output } => diagnostics::execute(
+            checks,
+            cli.profile,
+            format,
+            diagnostics::Mode::Bundle(output),
+        ),
+        _ => run(cli, format).map(|()| ExitCode::SUCCESS),
+    };
+    match outcome {
+        Ok(code) => code,
         Err(error) => exit::report(&error, format),
     }
 }
@@ -74,7 +87,7 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
         _ => context.profile_name()?,
     };
     match cli.command {
-        Command::Agent(_) => unreachable!(),
+        Command::Agent(_) | Command::Doctor(_) | Command::SupportBundle { .. } => unreachable!(),
         Command::Login {
             server,
             device,

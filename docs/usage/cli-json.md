@@ -9,6 +9,15 @@ pgate --json db query demo 'select id, name from widgets' | jq '.rows[]'
 pgate db ls --json
 ```
 
+## Diagnostic
+
+`doctor --json` et `support-bundle` produisent un rapport avec `version`,
+`cli_version`, `os`, `architecture`, `ok` et `checks`. Chaque élément de
+`checks` comporte `name`, `status` et éventuellement `hint`.
+`doctor --json` conserve le rapport sur stdout si un contrôle échoue.
+Avec `support-bundle --output FICHIER --json`, stdout contient `version`,
+`written` et `ok`. Le rapport complet se trouve dans le fichier.
+
 ## Le contrat
 
 - Chaque document commence par `"version": 1`. La version ne monte que si un

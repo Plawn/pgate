@@ -35,6 +35,16 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Check local settings and pgated availability without logging in.
+    Doctor(crate::diagnostics::Options),
+    /// Write a shareable JSON report without identities, logs or credentials.
+    SupportBundle {
+        #[command(flatten)]
+        checks: crate::diagnostics::Options,
+        /// New file to create. Without this option, print the report to stdout.
+        #[arg(long)]
+        output: Option<std::path::PathBuf>,
+    },
     /// Use the separate pgate-agent session without reading a login profile.
     #[command(subcommand)]
     Agent(crate::local_agent::Action),

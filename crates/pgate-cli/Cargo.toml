@@ -19,6 +19,7 @@ reqwest = {version="0.13",default-features=false,features=["query"]}
 sqlx = {version="0.9",default-features=false,features=["mysql","runtime-tokio"]}
 futures-util = "0.3"
 pgate-client.workspace = true
+pgate-ca.workspace = true
 db-catalog.workspace = true
 pgate-common = { workspace = true }
 clap = { workspace = true, features = ["env"] }
@@ -36,7 +37,6 @@ tokio-postgres = { version = "0.7.19", default-features = false }
 rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
-pgate-ca = { workspace = true }
 keyring = "4"
 base64 = "0.23"
 sha2 = "0.11"

@@ -69,7 +69,7 @@ pub(super) fn status(
         .as_ref()
         .and_then(|target| target.role.as_ref())
         .map(|role| json!({ "name": role.value, "source": source(&role.source) }));
-    json!({
+    let mut status = json!({
         "profile": { "name": chosen.value, "source": source(&chosen.source) },
         "server": profile.server,
         "user": identity.username,
@@ -86,7 +86,11 @@ pub(super) fn status(
         "database": database,
         "role": role,
         "project": project(context),
-    })
+    });
+    if let Some(device) = &identity.device {
+        status["device"] = json!(device);
+    }
+    status
 }
 
 /// The project file found here; `used` false when it names another server

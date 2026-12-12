@@ -41,6 +41,21 @@ Toutes les sections sont sous `pgate:`. Une clé inconnue arrête le démarrage 
 une faute de frappe ne passe pas inaperçue. La colonne « Défaut » donne la
 valeur prise quand la clé est absente du fichier.
 
+## `pgate.devices` — gestion des postes
+
+Voir [l’activation et les exemples](../usage/devices.md). Tout mode actif
+requiert `pgate.store.url`.
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `mode` | `disabled` | `manual`, `automatic`, `preapproved` ou `attested`. |
+| `default` | `approved` | Niveau minimal parmi `optional`, `approved` et `attested`. |
+| `databases.<base>.require` | Hérité | Remplace le niveau par défaut sur cette base. |
+| `databases.<base>.roles.<rôle>` | Hérité | Renforce la règle de la base pour ce rôle. |
+| `preapproved` | Vide | Table des sujets Keycloak et listes d’empreintes autorisées. |
+| `max_per_user` | Sans limite | Entier positif, appareils approuvés ou en attente. |
+| `tpm_enrollment` | Absent | Fichier JSON des clés TPM pour un parc mixte. |
+
 ## `pgate.listener` — port PostgreSQL
 
 | Clé | Défaut | Rôle |

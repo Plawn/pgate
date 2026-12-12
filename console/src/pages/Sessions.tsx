@@ -41,6 +41,13 @@ export default function Sessions() {
       sortable: true,
       render: (_, row) => <span title={when(row.expires_at)}>{relative(row.expires_at, now())}</span>,
     },
+    {
+      key: "device_id",
+      header: "Device",
+      render: (_, row) => row.device_id
+        ? <span class="mono" title={row.device_id}>{row.device_id.slice(0, 16)}…</span>
+        : "—",
+    },
     { key: "instance", header: "Instance" },
     { key: "id", header: "Session", render: (_, row) => <span class="mono">{row.id}</span> },
   ];
@@ -50,7 +57,7 @@ export default function Sessions() {
       <PageHeader
         eyebrow="Now"
         title="Open sessions"
-        description="Every PostgreSQL session open through pgated, on all its instances. The same as `pgate admin sessions`. The application is what the client says it is, not a proof."
+        description="Every database session open through pgated, on all its instances. The same as `pgate admin sessions`. The application is what the client says it is, not a proof."
         actions={<RefreshButton onClick={() => void refetch()} busy={open.loading} />}
       />
       <div class="filter-bar">

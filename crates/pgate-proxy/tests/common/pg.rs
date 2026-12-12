@@ -69,9 +69,29 @@ impl Server {
         sessions: Sessions,
         recordings: Recordings,
     ) -> Self {
+        Self::start_with_ca(
+            settings,
+            targets,
+            policy,
+            locks,
+            sessions,
+            recordings,
+            super::user_ca(),
+        )
+        .await
+    }
+
+    pub async fn start_with_ca(
+        settings: ListenerSettings,
+        targets: Targets,
+        policy: Policy,
+        locks: Locks,
+        sessions: Sessions,
+        recordings: Recordings,
+        ca: UserCa,
+    ) -> Self {
         let (server_cert, server_key) = super::server_cert();
         let tls = PgTls::from_pem(&server_cert, &server_key, settings.tls_key_exchange).unwrap();
-        let ca = super::user_ca();
         let context = Arc::new(
             SessionContext::new(
                 tls,

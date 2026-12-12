@@ -31,6 +31,7 @@ const SESSION_STALE_SECS: i64 = 60;
 
 mod access;
 mod audit;
+mod devices;
 mod identities;
 mod locks;
 mod rate;
@@ -42,6 +43,7 @@ pub type StoreError = sqlx::Error;
 
 #[derive(Clone, Default)]
 pub struct Store {
+    pub(crate) devices: std::sync::Arc<crate::devices::DeviceSettings>,
     pool: Option<PgPool>,
 }
 
@@ -95,6 +97,7 @@ type SessionRow = (
     Option<String>,
     String,
     String,
+    Option<String>,
 );
 
 fn secs(value: i64) -> u64 {
@@ -145,7 +148,10 @@ impl Store {
             .run(&pool)
             .await
             .map_err(|error| format!("cannot migrate the state store: {error}"))?;
-        Ok(Self { pool: Some(pool) })
+        Ok(Self {
+            pool: Some(pool),
+            ..Self::default()
+        })
     }
 
     pub fn is_shared(&self) -> bool {
@@ -187,6 +193,7 @@ impl Store {
 /// is locked.
 #[producer]
 pub async fn load_store(settings: PgateSettings) -> Result<Store, BootError> {
+    settings.devices.validate(&settings)?;
     let store = &settings.store;
     let Some(url) = store.url() else {
         tracing::warn!(
@@ -196,5 +203,7 @@ pub async fn load_store(settings: PgateSettings) -> Result<Store, BootError> {
         return Ok(Store::memory());
     };
     let timeout = Duration::from_secs(store.connect_timeout_secs.max(1));
-    Ok(Store::connect(url, timeout).await?)
+    let mut store = Store::connect(url, timeout).await?;
+    store.devices = std::sync::Arc::new(settings.devices);
+    Ok(store)
 }

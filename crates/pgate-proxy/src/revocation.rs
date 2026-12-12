@@ -37,11 +37,20 @@ pub async fn sync(locks: &Locks, sessions: &Sessions) -> bool {
     }
     let withdrawn = sessions.close_withdrawn(locks.memberships());
     if withdrawn > 0 {
-        tracing::info!(closed = withdrawn, "closing the sessions of withdrawn groups");
+        tracing::info!(
+            closed = withdrawn,
+            "closing the sessions of withdrawn groups"
+        );
+    }
+    if let Err(error) = sessions.close_revoked_devices().await {
+        tracing::warn!(%error,"cannot check revoked devices");
     }
     match sessions.apply_pending_kills().await {
         Ok(0) => {}
-        Ok(killed) => tracing::info!(closed = killed, "closing sessions requested by an administrator"),
+        Ok(killed) => tracing::info!(
+            closed = killed,
+            "closing sessions requested by an administrator"
+        ),
         Err(error) => {
             tracing::warn!(%error, "cannot read pending session kills from the state store");
         }

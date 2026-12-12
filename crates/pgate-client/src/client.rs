@@ -279,6 +279,27 @@ impl Session {
     pub fn databases(&self) -> &[DatabaseAccess] {
         &self.profile.databases
     }
+    /// Device bound to this session by the issuing CA, if enabled.
+    pub fn device(&self) -> Option<&pgate_common::devices::DeviceBinding> {
+        self.profile.identity.device.as_ref()
+    }
+
+    /// The caller's enrolled devices across all their workstations.
+    pub async fn devices(&self) -> Result<pgate_common::devices::Inventory> {
+        let mut p = self.profile.clone();
+        let name = self.client.profile.clone();
+        blocking(move || {
+            let h = Http::new();
+            let token = session::access_token(&h, &dir(&name)?, &mut p)?;
+            let reply = h.get_auth(&format!("{}/api/v1/devices", p.server), &token)?;
+            if !reply.is_success() {
+                return Err(refused(&reply, reply.reason()));
+            }
+            reply.json("device inventory")
+        })
+        .await
+    }
+
     /// The caller's own requests, most recent first.
     pub async fn requests(&self) -> Result<Vec<AccessRequest>> {
         let mut p = self.profile.clone();

@@ -1,5 +1,8 @@
 # Déployer pgate sur des postes administrés
 
+Pour approuver chaque appareil et isoler un poste perdu, voir la
+[gestion des appareils](devices.md). Elle fonctionne avec un serveur unique.
+
 Pour un parc mixte, commencer par la politique locale et les tunnels de
 [pgate-agent](agent.md). Conserver le certificat et sa clé dans le processus
 de l’agent. Autoriser uniquement les exécutables et les rôles nécessaires.
@@ -124,7 +127,7 @@ de connexion aux bases et les tunnels restent identiques.
    ```
 
 3. Activer la politique sur **tous** les nœuds émetteurs d’une même CA.
-   Utiliser une base d’état PostgreSQL commune en haute disponibilité.
+   Utiliser une base d’état PostgreSQL commune pour partager les défis.
 
    ```yaml
    pgate:

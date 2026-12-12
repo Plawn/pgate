@@ -3,6 +3,8 @@
 //! access requests, for who asks and who answers.
 
 mod audit;
+mod devices;
+pub use devices::devices;
 pub(crate) mod json;
 mod replay;
 pub mod requests;

@@ -118,6 +118,13 @@ pub fn serve(stream: TcpStream, addr: SocketAddr, state: &Mutex<State>, ca: &Cer
             (200, json!({ "host": null, "port": 1, "ca": null }))
         }
         ("GET", "/api/v1/proxy") => (200, state.proxy.clone()),
+        ("GET", "/api/v1/devices")
+            if bearer
+                .as_ref()
+                .is_some_and(|token| state.access_tokens.contains(token)) =>
+        {
+            (200, json!({"enabled":true,"devices":[]}))
+        }
         ("GET", "/api/v1/databases") => {
             if !bearer.is_some_and(|token| state.access_tokens.contains(&token)) {
                 (401, json!({ "error": "Unauthorized" }))
@@ -193,6 +200,21 @@ pub fn serve(stream: TcpStream, addr: SocketAddr, state: &Mutex<State>, ca: &Cer
                 )
             } else {
                 match (method, &path[ADMIN.len()..]) {
+                    ("GET", "devices") => (200, json!({"enabled":false,"devices":[]})),
+                    ("POST", verb @ ("devices/approve" | "devices/revoke")) => {
+                        let decision: pgate_common::devices::DeviceDecision =
+                            serde_json::from_slice(&body).unwrap();
+                        let status = if verb == "devices/approve" {
+                            "approved"
+                        } else {
+                            "revoked"
+                        };
+                        if decision.reason.is_empty() {
+                            (400, json!({"error":"missing reason"}))
+                        } else {
+                            (200, json!({"id":decision.id,"status":status}))
+                        }
+                    }
                     ("GET", "locks") => (200, json!({ "locks": state.locks })),
                     ("POST", "locks") => {
                         let request: Value = serde_json::from_slice(&body).unwrap();

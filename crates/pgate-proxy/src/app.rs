@@ -16,6 +16,7 @@ pub mod config;
 pub mod console;
 pub mod controllers;
 pub mod directory_sync;
+pub mod devices;
 pub mod env;
 pub mod locks;
 pub mod memberships;

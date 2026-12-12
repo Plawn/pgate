@@ -51,6 +51,9 @@ fn text(
     line("Server:", profile.server.clone());
     line("User:", identity.username.to_string());
     line("Subject:", identity.sub.to_string());
+    if let Some(device) = &identity.device {
+        line("Device:", device.id.clone());
+    }
     let groups = identity.groups.iter().map(ToString::to_string);
     let groups: Vec<String> = groups.collect();
     line(

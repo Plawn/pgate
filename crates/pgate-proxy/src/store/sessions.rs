@@ -9,8 +9,8 @@ impl Store {
         sqlx::query(
             "INSERT INTO pgate_sessions \
                  (id, instance, sub, username, database, role, client_addr, started_at, expires_at, \
-                  application_name, instance_seq, engine, protocol) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8), to_timestamp($9), $10, $11, $12, $13) \
+                  application_name, instance_seq, engine, protocol, device_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8), to_timestamp($9), $10, $11, $12, $13, $14) \
              ON CONFLICT (id) DO NOTHING",
         )
         .bind(session.id.as_str())
@@ -26,6 +26,7 @@ impl Store {
         .bind(stamp(seq))
         .bind(session.engine.as_str())
         .bind(session.protocol.as_str())
+        .bind(&session.device_id)
         .execute(self.pool()?)
         .await?;
         Ok(())
@@ -139,7 +140,7 @@ impl Store {
         let rows: Vec<SessionRow> = sqlx::query_as(
             "SELECT id, instance, sub, username, database, role, client_addr, \
                     extract(epoch FROM started_at)::bigint, \
-                    extract(epoch FROM expires_at)::bigint, application_name, engine, protocol \
+                    extract(epoch FROM expires_at)::bigint, application_name, engine, protocol, device_id \
              FROM pgate_sessions WHERE seen_at >= now() - make_interval(secs => $1) \
              ORDER BY started_at, id",
         )
@@ -161,8 +162,10 @@ impl Store {
                     application_name,
                     engine,
                     protocol,
+                    device_id,
                 )| {
                     Ok(SessionInfo {
+                        device_id,
                         engine: serde_json::from_value(serde_json::Value::String(engine))
                             .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
                         protocol: serde_json::from_value(serde_json::Value::String(protocol))

@@ -10,6 +10,8 @@ use crate::names::{GroupName, InvalidName, Sub, Username};
 /// same user.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Identity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<crate::devices::DeviceBinding>,
     /// Keycloak `sub`: stable, never reused. The key for locks and audit.
     pub sub: Sub,
     /// Keycloak `preferred_username`: for humans (logs, `pgate status`).
@@ -32,6 +34,7 @@ impl Identity {
         Self {
             sub,
             username,
+            device: None,
             groups: groups.into_iter().collect(),
             is_admin: false,
             authentication: Authentication::unknown(),
@@ -67,6 +70,11 @@ impl Identity {
                 .into_iter()
                 .map(|group| GroupName::of(group.as_ref())),
         )
+    }
+
+    pub fn with_device(mut self, device: Option<crate::devices::DeviceBinding>) -> Self {
+        self.device = device;
+        self
     }
 
     pub fn with_admin(mut self, is_admin: bool) -> Self {

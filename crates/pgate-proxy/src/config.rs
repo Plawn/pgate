@@ -41,6 +41,7 @@ pub struct RootConfig {
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct PgateSettings {
+    pub devices: crate::devices::DeviceSettings,
     pub listener: ListenerSettings,
     pub listeners: BTreeMap<pgate_common::Protocol, ListenerSettings>,
     pub auth: AuthSettings,

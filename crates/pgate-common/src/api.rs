@@ -27,6 +27,9 @@ pub struct TpmProof {
 /// Body of `POST /api/v1/certs`.
 #[derive(Serialize, Clone, Debug)]
 pub struct CertRequest {
+    pub device_capable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<crate::devices::DeviceProof>,
     /// PKCS#10 request (PEM). Only its public key is used: the identity comes
     /// from the caller's token.
     pub csr: String,
@@ -42,6 +45,10 @@ pub struct CertRequest {
 /// server answers `400` with the reason, not a deserialization error.
 #[derive(Deserialize, Clone, Debug)]
 pub struct CertBody {
+    #[serde(default)]
+    pub device_capable: bool,
+    #[serde(default)]
+    pub device: Option<crate::devices::DeviceProof>,
     pub csr: String,
     #[serde(default)]
     pub ttl_secs: Option<u64>,
@@ -64,6 +71,8 @@ impl TryFrom<CertBody> for CertRequest {
             Some(secs) => Some(NonZeroU64::new(secs).ok_or(InvalidCertRequest::Ttl)?),
         };
         Ok(Self {
+            device: body.device,
+            device_capable: body.device_capable,
             csr: body.csr,
             attestation: body.attestation,
             ttl_secs,
@@ -199,6 +208,8 @@ pub struct LocksResponse {
 /// One open PostgreSQL session.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SessionInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
     #[serde(default = "postgres")]
     pub engine: crate::Engine,
     #[serde(default = "pg_protocol")]

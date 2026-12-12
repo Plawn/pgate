@@ -58,6 +58,7 @@ objet JSON :
 | `groups`   | Groupes Keycloak (noms courts), entrée de la politique d'accès.|
 | `admin`    | Détient le rôle client `pgate-admin`.                          |
 | `acr`      | Niveau d'authentification du login (claim `acr`), omis si le token n'en dit rien. |
+| `device` | Champ optionnel signé portant `id` et `tpm_attested` pour un [poste inscrit](../usage/devices.md). |
 | `auth_time`| Heure du login chez Keycloak (claim `auth_time`, secondes Unix), omise de même. Les deux servent à [`require_acr` et `max_auth_age_secs`](../access/step-up.md). |
 
 Bornes, vérifiées à l'émission avec une erreur explicite : 128 groupes et

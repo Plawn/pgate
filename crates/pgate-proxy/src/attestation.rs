@@ -57,7 +57,11 @@ pub async fn load_attestation(
     settings: PgateSettings,
     store: Store,
 ) -> Result<Attestation, BootError> {
-    let keys = if let Some(path) = settings.api.tpm_enrollment {
+    let keys = if let Some(path) = settings
+        .api
+        .tpm_enrollment
+        .or(settings.devices.tpm_enrollment)
+    {
         let data = std::fs::read(path).map_err(|e| format!("cannot load TPM enrollment: {e}"))?;
         Some(Arc::new(parse_keys(&data)?))
     } else {
@@ -109,6 +113,9 @@ impl Attestation {
     }
 
     pub async fn check(&self, sub: &str, request: &CertRequest) -> Result<(), HttpError> {
+        if self.store.devices.tpm_enrollment.is_some() && request.attestation.is_none() {
+            return Ok(());
+        }
         let Some(keys) = &self.keys else {
             return if request.attestation.is_none() {
                 Ok(())
@@ -224,6 +231,8 @@ mod tests {
         };
         assert!(policy.challenge("unknown").await.is_err());
         let mut request = CertRequest {
+            device: None,
+            device_capable: false,
             csr: rcgen::CertificateParams::default()
                 .serialize_request(&client)
                 .unwrap()

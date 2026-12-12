@@ -64,6 +64,7 @@ async fn the_console_opens_for_an_administrator_and_its_token_only_reads(
     // Every page of the console is a read of `pgate admin`.
     for path in [
         "/api/v1/admin/sessions",
+        "/api/v1/admin/devices",
         "/api/v1/admin/locks",
         "/api/v1/admin/audit?limit=5",
     ] {
@@ -76,6 +77,16 @@ async fn the_console_opens_for_an_administrator_and_its_token_only_reads(
     requests.assert_status(r2e::prelude::StatusCode::NOT_IMPLEMENTED);
 
     // Nothing else: not a lock, not a session closed, not a certificate.
+    for action in ["approve", "revoke"] {
+        let reply = app
+            .post(&format!("/api/v1/admin/devices/{action}"))
+            .bearer(&carol)
+            .json(&json!({"id":"dev_example","reason":"test"}))
+            .send()
+            .await;
+        reply.assert_forbidden();
+        reply.assert_json_path("error", "the web console is read-only: use the pgate CLI");
+    }
     let lock = json!({ "sub": "sub-alice", "reason": "from the console" });
     let locked = app
         .post("/api/v1/admin/locks")
@@ -97,7 +108,7 @@ async fn the_console_opens_for_an_administrator_and_its_token_only_reads(
         .await
         .assert_forbidden();
     let refusals = events(&app, &from_cli, "console_write_refused").await;
-    assert_eq!(refusals.len(), 3);
+    assert_eq!(refusals.len(), 5);
     let asked: Vec<_> = refusals
         .iter()
         .map(|event| {
@@ -111,6 +122,12 @@ async fn the_console_opens_for_an_administrator_and_its_token_only_reads(
         asked.contains(&(Some("POST"), Some("/api/v1/admin/locks"))),
         "{asked:?}"
     );
+    for path in [
+        "/api/v1/admin/devices/approve",
+        "/api/v1/admin/devices/revoke",
+    ] {
+        assert!(asked.contains(&(Some("POST"), Some(path))), "{asked:?}");
+    }
     // Nothing of the token is believed before its signature is.
     assert!(refusals.iter().all(|event| event.username.is_none()));
     let locks: LocksResponse = app

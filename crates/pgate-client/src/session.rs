@@ -182,15 +182,23 @@ pub(crate) fn issue(
         .and_then(|csr| csr.pem())
         .map_err(crypto)?;
 
-    let reply = http.post_json(
-        &format!("{server}/api/v1/certs"),
-        access_token,
-        &CertRequest {
-            csr,
-            ttl_secs: None,
-            attestation: key.attest(http, server, access_token)?,
-        },
-    )?;
+    let endpoint = format!("{server}/api/v1/certs");
+    let mut request = CertRequest {
+        csr,
+        ttl_secs: None,
+        attestation: key.attest(http, server, access_token)?,
+        device_capable: true,
+        device: None,
+    };
+    let mut reply = http.post_json(&endpoint, access_token, &request)?;
+    let mut expected = None;
+    if reply.status == 202 {
+        let challenge: pgate_common::devices::DeviceChallenge = reply.json("device challenge")?;
+        let (id, proof) = crate::devices::prove(server, challenge.clone(), &request.csr, store)?;
+        expected = Some((challenge.sub, id));
+        request.device = Some(proof);
+        reply = http.post_json(&format!("{endpoint}/device"), access_token, &request)?;
+    }
     match reply.status {
         200 => {}
         401 => {
@@ -232,6 +240,16 @@ pub(crate) fn issue(
         .and_then(|trust| trust.verify_pem(&response.certificate, SystemTime::now()))
         .map_err(|e| fail(format!("pgated returned an unusable certificate: {e}")))?;
 
+    if let Some((sub, id)) = expected
+        && (certificate.identity.sub.as_str() != sub
+            || certificate
+                .identity
+                .device
+                .as_ref()
+                .is_none_or(|d| d.id != id || d.tpm_attested != request.attestation.is_some()))
+    {
+        return Err(fail("issued certificate does not match device enrollment"));
+    }
     Ok(Credentials {
         tls: key.certified(&response.certificate)?,
         key,

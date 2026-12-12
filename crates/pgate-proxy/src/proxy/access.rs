@@ -94,6 +94,14 @@ impl Peer {
             .ok_or("access denied")?
             .clone();
         let role = grant.role;
+        if !ctx
+            .locks
+            .store()
+            .device_allowed(id, database, role.as_str())
+            .await
+        {
+            return Err("device not authorized for this role");
+        }
         let auth = target.role(&role).ok_or("access denied")?.clone();
         if target
             .step_up()
@@ -118,6 +126,7 @@ impl Peer {
         let open = ctx
             .registry
             .open(NewSession {
+                device_id: id.device.as_ref().map(|d| d.id.clone()),
                 engine,
                 protocol,
                 sub: id.sub.clone(),
@@ -132,7 +141,12 @@ impl Peer {
                 application_name: app.clone(),
             })
             .await;
-        if !free()
+        if !ctx
+            .locks
+            .store()
+            .device_allowed(id, database, role.as_str())
+            .await
+            || !free()
             || memberships
                 .revokes(&id.sub, cert_issued_at, &grant.granted_by)
                 .is_some()
@@ -157,6 +171,7 @@ impl Peer {
         tracing::info!(
             target: "pgate::audit",
             event = "db_session_start",
+            device_id = id.device.as_ref().map(|d|d.id.as_str()),
             engine = name,
             protocol = wire,
             sub = %id.sub,
@@ -206,6 +221,7 @@ impl Access {
         tracing::info!(
             target: "pgate::audit",
             event = "db_session_end",
+            device_id = self.peer.certificate.identity.device.as_ref().map(|d|d.id.as_str()),
             engine = s.engine.as_str(),
             protocol = s.protocol.as_str(),
             session = %s.session,

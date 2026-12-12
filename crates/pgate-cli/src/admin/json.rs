@@ -26,7 +26,7 @@ pub(super) fn sessions(sessions: &[SessionInfo]) -> Value {
     let sessions: Vec<Value> = sessions
         .iter()
         .map(|session| {
-            json!({
+            let mut item = json!({
                 "id": session.id,
                 "sub": session.sub,
                 "username": session.username,
@@ -39,7 +39,11 @@ pub(super) fn sessions(sessions: &[SessionInfo]) -> Value {
                 "started_at": session.started_at,
                 "expires_at": session.expires_at,
                 "instance": session.instance,
-            })
+            });
+            if let Some(id) = &session.device_id {
+                item["device_id"] = json!(id);
+            }
+            item
         })
         .collect();
     json!({ "sessions": sessions })

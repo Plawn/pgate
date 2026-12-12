@@ -47,6 +47,8 @@ const TAG_UTF8_STRING: u8 = 0x0c;
 
 #[derive(Serialize, Deserialize)]
 struct Payload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device: Option<pgate_common::devices::DeviceBinding>,
     v: u8,
     username: String,
     #[serde(default)]
@@ -88,6 +90,7 @@ pub(crate) fn encode(identity: &Identity) -> Result<Vec<u8>, CaError> {
     }
     let json = serde_json::to_vec(&Payload {
         v: IDENTITY_VERSION,
+        device: identity.device.clone(),
         username: identity.username.to_string(),
         groups: identity.groups.iter().map(ToString::to_string).collect(),
         admin: identity.is_admin,
@@ -154,6 +157,7 @@ pub(crate) fn decode(sub: &str, value: &[u8]) -> Result<Identity, CaError> {
     Identity::parse(sub, payload.username, payload.groups)
         .map(|identity| {
             identity
+                .with_device(payload.device)
                 .with_admin(payload.admin)
                 .with_authentication(authentication)
         })

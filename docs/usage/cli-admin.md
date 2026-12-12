@@ -8,6 +8,9 @@ ferment des sessions ; réservé au rôle `pgate-admin`. Voir
 |---|---|
 | `pgate admin lock <nom> --reason "…" [--ttl 8h] [--sub]` | verrouille ; `--reason` est obligatoire, `--ttl` (`30m`, `8h`, `7d`) lève le verrou tout seul, `--sub` dit que `<nom>` est un identifiant Keycloak, pour quelqu'un que pgate n'a jamais vu |
 | `pgate admin unlock <nom ou sub>` | lève le verrou |
+| `pgate admin devices` | inventaire des [appareils](devices.md) |
+| `pgate admin devices approve <id> [--reason "…"]` | approuve une inscription après vérification |
+| `pgate admin devices revoke <id> --reason "…"` | révoque définitivement l’empreinte et ferme ses sessions |
 | `pgate admin locks` | les verrous en vigueur |
 | `pgate admin sessions` | les sessions ouvertes, toutes instances confondues |
 | `pgate admin sessions kill <id>` | ferme une session |

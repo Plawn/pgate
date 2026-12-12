@@ -6,6 +6,10 @@ de courte durée.
 
 | Route | Authentification | Rôle |
 |---|---|---|
+| `POST /api/v1/certs/device` | jeton | Complète une émission avec preuve du poste. |
+| `GET /api/v1/devices` | jeton | Inventaire du seul sujet connecté. |
+| `GET /api/v1/admin/devices` | administrateur | Inventaire complet. |
+| `POST /api/v1/admin/devices/approve`, `…/revoke` | administrateur | Approuve ou révoque une empreinte. |
 | `POST /api/v1/certs/challenge` | jeton | Produit un défi à usage unique pour une identité inscrite au contrôle TPM. |
 | `POST /api/v1/certs` | jeton | Signe un CSR pour l'identité du token ([plus bas](#post-apiv1certs)). |
 | `GET /api/v1/databases` | jeton | Bases et rôles ouverts à l'identité du token ([plus bas](#get-apiv1databases)). |
@@ -67,6 +71,20 @@ de 32 octets en base64 standard lié au `sub`, valable 90 secondes.
 Une identité non inscrite ou verrouillée reçoit un refus.
 
 ## `POST /api/v1/certs`
+
+Avec `device_capable: true` et la [gestion des postes](../usage/devices.md)
+active, le premier appel répond `202` avec `{"nonce":"…","sub":"…"}`.
+Renvoyer le même CSR à `POST /api/v1/certs/device` avec le champ `device`
+construit par le SDK. Le nonce de 32 octets est lié au sujet, valable
+90 secondes et à usage unique. La signature Ed25519 couvre le sujet, le
+nonce, les métadonnées et le CSR exact selon `DeviceProof::message`.
+La première requête utilise le quota de certificats, la seconde le quota
+d’API. Un poste en attente ou révoqué reçoit `403`.
+
+Les inventaires renvoient `{"enabled":true,"devices":[…]}`. Les décisions
+attendent `{"id":"dev_…","reason":"…"}` avec l’empreinte complète et un
+motif de 1 à 500 octets. Une transition impossible ou un identifiant
+inconnu renvoie `409`. Le jeton de la console reste en lecture seule.
 
 Quand `pgate.api.tpm_enrollment` est configuré, inclure le champ
 `"attestation":{"attestation":"…","signature":"…"}`. Les deux valeurs sont

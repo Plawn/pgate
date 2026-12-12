@@ -34,6 +34,8 @@ enum Reply {
 /// Only data the calling executable has been granted.
 #[derive(Serialize, Deserialize)]
 pub struct Access {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<pgate_common::devices::DeviceBinding>,
     pub username: String,
     pub expires: u64,
     pub key_store: KeyStore,

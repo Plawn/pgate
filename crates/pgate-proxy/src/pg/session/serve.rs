@@ -62,6 +62,29 @@ pub(super) async fn serve(
         Ok(access) => access,
         Err(refusal) => return refuse(&mut client, &refusal).await,
     };
+    let device_allowed = || {
+        ctx.locks.store().device_allowed(
+            &session.identity,
+            access.grant.database.as_str(),
+            access.grant.role.as_str(),
+        )
+    };
+    if !device_allowed().await {
+        audit_refusal(
+            session.peer,
+            "device",
+            Some(&session.identity),
+            Some(&session.startup),
+        );
+        return refuse(
+            &mut client,
+            &ErrorResponse::fatal(
+                sqlstate::INVALID_AUTHORIZATION,
+                "device not authorized for this role",
+            ),
+        )
+        .await;
+    }
     let connected = rt::select! {
         _ = shutdown.cancelled() => return,
         connected = open_upstream(&access, session) => connected,
@@ -95,6 +118,7 @@ pub(super) async fn serve(
     let mut open = ctx
         .registry
         .open(NewSession {
+            device_id: identity.device.as_ref().map(|d| d.id.clone()),
             engine: pgate_common::Engine::Postgres,
             protocol: pgate_common::Protocol::Postgres,
             sub: identity.sub.clone(),
@@ -112,6 +136,22 @@ pub(super) async fn serve(
             application_name: application_name.clone(),
         })
         .await;
+    if !ctx
+        .locks
+        .store()
+        .device_allowed(identity, database, role.as_str())
+        .await
+    {
+        open.finish().await;
+        return refuse(
+            &mut client,
+            &ErrorResponse::fatal(
+                sqlstate::INVALID_AUTHORIZATION,
+                "device authorization expired",
+            ),
+        )
+        .await;
+    }
     if let Some((reason, refusal)) = lock_refusal(&ctx.locks, identity) {
         audit_refusal(session.peer, reason, Some(identity), Some(&session.startup));
         open.finish().await;
@@ -153,6 +193,7 @@ pub(super) async fn serve(
         sub = %identity.sub,
         username = %identity.username,
         serial = %session.cert_serial,
+        device_id = identity.device.as_ref().map(|d| d.id.as_str()),
         session = %open.id(),
         %database,
         %role,
@@ -262,6 +303,7 @@ pub(super) async fn serve(
         sub = %identity.sub,
         username = %identity.username,
         serial = %session.cert_serial,
+        device_id = identity.device.as_ref().map(|d| d.id.as_str()),
         session = %session_id,
         %database,
         %role,

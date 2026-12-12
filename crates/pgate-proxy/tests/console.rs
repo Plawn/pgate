@@ -42,6 +42,7 @@ async fn the_page_is_served_under_console_with_the_headers_of_a_page_that_holds_
     for inside in [
         "/console/",
         "/console/audit",
+        "/console/devices",
         "/console/auth/callback?code=c&state=s",
     ] {
         let same = app.get(inside).send().await;

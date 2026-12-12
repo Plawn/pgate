@@ -79,6 +79,15 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
         }
         return local_agent::execute(cmd, cli.json);
     }
+    if let Command::Device(cli::DeviceCommand::Id { server, sub }) = &cli.command {
+        let id = pgate_client::devices::device_id(server, sub)?;
+        output::show(
+            format,
+            || format!("{id}\n"),
+            || serde_json::json!({"id":id}),
+        );
+        return Ok(());
+    }
     let context = resolve::Context::load(cli.profile)?;
     // `login` and `status` say themselves what they make of a project whose
     // server has no login; every other command needs the profile.
@@ -127,6 +136,11 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
             })
         }),
         Command::Admin(AdminCommand::Unlock { user }) => admin::unlock(profile, user),
+        Command::Device(cli::DeviceCommand::Id { .. }) => unreachable!(),
+        Command::Device(cli::DeviceCommand::Ls) => admin::devices(profile, format, false, None),
+        Command::Admin(AdminCommand::Devices { action }) => {
+            admin::devices(profile, format, true, action)
+        }
         Command::Admin(AdminCommand::Locks) => admin::locks(profile, format),
         Command::Admin(AdminCommand::Sessions { action: None }) => admin::sessions(profile, format),
         Command::Admin(AdminCommand::Audit {

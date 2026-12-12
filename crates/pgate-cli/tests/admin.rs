@@ -14,6 +14,36 @@ fn admin(name: &str) -> (Stub, Home) {
 }
 
 #[test]
+fn device_commands_keep_personal_and_admin_inventories_separate() {
+    let (stub, home) = admin("admin-devices");
+    let mine = home.run(&["device", "ls", "--json"]);
+    assert_success(&mine);
+    let list: serde_json::Value = serde_json::from_slice(&mine.stdout).unwrap();
+    assert_eq!(list["enabled"], true);
+    let all = home.run(&["admin", "devices"]);
+    assert_success(&all);
+    assert_eq!(text(&all.stdout), "Device management is disabled.\n");
+    let id = format!("dev_{}", "a".repeat(64));
+    let approve = home.run(&["admin", "devices", "approve", &id, "--json"]);
+    assert_success(&approve);
+    let reply: serde_json::Value = serde_json::from_slice(&approve.stdout).unwrap();
+    assert_eq!(reply["status"], "approved");
+    assert_eq!(reply["id"], id);
+    assert!(
+        !home
+            .run(&["admin", "devices", "revoke", &id])
+            .status
+            .success()
+    );
+    let revoke = home.run(&["admin", "devices", "revoke", &id, "--reason", "lost"]);
+    assert_success(&revoke);
+    assert_eq!(text(&revoke.stdout), format!("{id} revoked\n"));
+    stub.state().admin = false;
+    assert!(!home.run(&["admin", "devices", "ls"]).status.success());
+    assert_success(&home.run(&["device", "ls"]));
+}
+
+#[test]
 fn lock_then_list_then_unlock() {
     let (stub, home) = admin("admin-lock");
     let output = home.run(&["admin", "locks"]);

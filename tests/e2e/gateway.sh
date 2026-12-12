@@ -61,6 +61,8 @@ docker run --rm --network "container:$container" \
 wait_url "$issuer/.well-known/openid-configuration"
 docker exec "$postgres" psql -U postgres -v ON_ERROR_STOP=1 \
   -c "CREATE ROLE demo_ro LOGIN PASSWORD 'test-only'" -c "CREATE DATABASE demo"
+PGATE_TEST_STORE_URL="postgres://postgres:test-only@127.0.0.1:$state_port/postgres" \
+  cargo test --locked -p pgate-proxy --test devices -- --ignored
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
   -subj '/CN=localhost' -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
   -addext 'basicConstraints=critical,CA:FALSE' -addext 'extendedKeyUsage=serverAuth' \
@@ -276,7 +278,11 @@ PY_CHECK
     echo "new connection accepted with stale state" >&2
     exit 1
   fi
-  grep -q '57P03' "$work/denial" || { echo "unexpected refusal during store outage" >&2; exit 1; }
+  if ! grep -q '57P03' "$work/denial"; then
+    echo "unexpected refusal during store outage" >&2
+    grep -Eo 'error: [[:alnum:]]{5} |connection closed|[Tt]imed out|agent connection closed|denied|Connection reset by peer' "$work/denial" >&2 || true
+    exit 1
+  fi
   resume_fixture
   agent_query | grep -qx 42
   echo "Stale revocation data blocked new sessions, recovery OK"

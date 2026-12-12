@@ -74,6 +74,50 @@ impl Sessions {
         self.lock().sessions.remove(id);
     }
 
+    pub(crate) fn close_device(&self, device: &str, author: Option<Username>) -> usize {
+        self.local()
+            .into_iter()
+            .filter(|s| {
+                s.device_id.as_deref() == Some(device)
+                    && self.close(
+                        s.id.as_str(),
+                        CloseReason::Killed {
+                            author: author.clone(),
+                        },
+                    )
+            })
+            .count()
+    }
+
+    pub(crate) async fn close_revoked_devices(&self) -> Result<(), StoreError> {
+        if !self.store().devices.enabled() {
+            return Ok(());
+        }
+        let active = self.local();
+        let ids: std::collections::BTreeSet<_> = active
+            .iter()
+            .filter_map(|s| s.device_id.as_deref())
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let approved = self
+            .store()
+            .approved_devices(&ids.into_iter().collect::<Vec<_>>())
+            .await?
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>();
+        for s in active {
+            if s.device_id
+                .as_ref()
+                .is_some_and(|id| !approved.contains(id))
+            {
+                self.close(s.id.as_str(), CloseReason::Killed { author: None });
+            }
+        }
+        Ok(())
+    }
+
     pub fn instance(&self) -> &str {
         &self.inner.instance
     }
@@ -81,6 +125,7 @@ impl Sessions {
     /// Registers a session. From now on it can be closed from the outside.
     pub async fn open(&self, new: NewSession) -> OpenSession {
         let info = SessionInfo {
+            device_id: new.device_id,
             engine: new.engine,
             protocol: new.protocol,
             id: SessionId::new(random_id(6)).expect("a hexadecimal id is a valid name"),

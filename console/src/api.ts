@@ -4,7 +4,28 @@
 
 import { accessToken, closed } from "./auth";
 
+export interface Device {
+  id: string;
+  username: string;
+  sub: string;
+  label: string;
+  os: string;
+  key_store: string;
+  version: string;
+  enrolled_at: number;
+  last_seen: number;
+  tpm_attested: boolean;
+  status: "pending" | "approved" | "revoked";
+  decided_by: string | null;
+  decided_at: number | null;
+  reason: string | null;
+}
+
+export const devices = () =>
+  read<{ enabled: boolean; devices: Device[] }>("/api/v1/admin/devices");
+
 export interface SessionInfo {
+  device_id?: string;
   id: string;
   sub: string;
   username: string;

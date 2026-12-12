@@ -108,6 +108,9 @@ pub enum Command {
     /// Temporary access to a role, on request.
     #[command(subcommand)]
     Request(RequestCommand),
+    /// List this user's devices or prepare an enrollment.
+    #[command(subcommand)]
+    Device(DeviceCommand),
     /// Locks, open sessions, audit trail (administrator role) and access
     /// requests to answer (approvers).
     #[command(subcommand)]
@@ -134,7 +137,42 @@ pub enum RequestCommand {
 }
 
 #[derive(Subcommand)]
+pub enum DeviceCommand {
+    /// Print the local public fingerprint before logging in (Keycloak subject).
+    Id {
+        #[arg(long)]
+        server: String,
+        #[arg(long)]
+        sub: String,
+    },
+    /// List your enrolled devices.
+    Ls,
+}
+
+#[derive(Subcommand)]
+pub enum DeviceAction {
+    Ls,
+    /// Approve a pending device after verifying its fingerprint.
+    Approve {
+        id: String,
+        #[arg(long, default_value = "approved by administrator")]
+        reason: String,
+    },
+    /// Permanently revoke a device and close its active database sessions.
+    Revoke {
+        id: String,
+        #[arg(long)]
+        reason: String,
+    },
+}
+
+#[derive(Subcommand)]
 pub enum AdminCommand {
+    /// List devices, approve enrollment or revoke access.
+    Devices {
+        #[command(subcommand)]
+        action: Option<DeviceAction>,
+    },
     /// Lock a user: no certificate, no new session, open sessions closed.
     Lock {
         /// User name, as pgate last saw it (or a Keycloak id with --sub).

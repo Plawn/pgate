@@ -20,6 +20,7 @@ fn new(sub: &str) -> NewSession {
         granted_by: vec![GroupName::of("readers")],
         cert_issued_at: unix_now() - 60,
         application_name: None,
+        device_id: None,
     }
 }
 

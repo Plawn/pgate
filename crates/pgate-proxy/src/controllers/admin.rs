@@ -1,8 +1,8 @@
+use pgate_common::Username;
 use pgate_common::api::{
     AuditQuery, AuditResponse, LockBody, LockInfo, LockRequest, LockResponse, LockTarget,
     LocksResponse, SessionInfo, SessionsResponse,
 };
-use pgate_common::Username;
 use r2e::prelude::*;
 
 use crate::rate_limit::ApiRateLimit;
@@ -41,6 +41,39 @@ pub struct AdminController {
 
 #[routes]
 impl AdminController {
+    #[get("/devices")]
+    #[guard(ApiRateLimit::spec())]
+    async fn devices(&self) -> Result<Json<pgate_common::devices::Inventory>, HttpError> {
+        admin(&self.user, &self.locks)?;
+        crate::devices::inventory(self.locks.store(), None)
+            .await
+            .map(Json)
+    }
+
+    #[post("/devices/approve")]
+    #[guard(ApiRateLimit::spec())]
+    async fn approve_device(
+        &self,
+        Json(body): Json<pgate_common::devices::DeviceDecision>,
+    ) -> Result<Json<serde_json::Value>, HttpError> {
+        let author = admin(&self.user, &self.locks)?;
+        crate::devices::decide(self.locks.store(), &self.sessions, author, body, false)
+            .await
+            .map(Json)
+    }
+
+    #[post("/devices/revoke")]
+    #[guard(ApiRateLimit::spec())]
+    async fn revoke_device(
+        &self,
+        Json(body): Json<pgate_common::devices::DeviceDecision>,
+    ) -> Result<Json<serde_json::Value>, HttpError> {
+        let author = admin(&self.user, &self.locks)?;
+        crate::devices::decide(self.locks.store(), &self.sessions, author, body, true)
+            .await
+            .map(Json)
+    }
+
     /// The audit trail, newest first. Every filter is an exact match but
     /// `application`, a part of the `application_name`, case aside.
     #[get("/audit")]

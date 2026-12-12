@@ -217,6 +217,7 @@ impl Shared {
             return Ok(Authorized::Access(Access {
                 databases,
                 username: who.username.to_string(),
+                device: who.device.clone(),
                 expires: snapshot.expires(),
                 key_store: self.store,
                 session: self.session.clone(),

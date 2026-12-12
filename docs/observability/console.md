@@ -1,7 +1,7 @@
 # Console web
 
 Une vue en **lecture seule**, pour les administrateurs, de ce que montre
-`pgate admin` : les sessions ouvertes, les verrous, la piste d'audit et les
+`pgate admin` : les sessions ouvertes, les appareils, les verrous, la piste d'audit et les
 demandes d'accès. Elle est servie par `pgated` sous `/console`, sur le port de
 l'API de contrôle, et se connecte par le SSO Keycloak.
 
@@ -18,6 +18,7 @@ refuse à un jeton de la console quoi que fasse la page.
 | Page | Ce qu'elle lit | Équivalent |
 |---|---|---|
 | Sessions | `GET /api/v1/admin/sessions` | `pgate admin sessions` |
+| [Devices](../usage/devices.md) | `GET /api/v1/admin/devices` | `pgate admin devices` |
 | Locks | `GET /api/v1/admin/locks` | `pgate admin locks` |
 | Access requests | `GET /api/v1/admin/requests` (`?all=true` pour celles déjà traitées) | `pgate admin requests` |
 | Audit trail | `GET /api/v1/admin/audit` | `pgate admin audit` |

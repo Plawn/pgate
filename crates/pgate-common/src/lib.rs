@@ -6,6 +6,7 @@
 pub mod access;
 pub mod api;
 pub mod authentication;
+pub mod devices;
 pub mod error;
 pub mod identity;
 pub mod lock;

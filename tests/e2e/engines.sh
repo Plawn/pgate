@@ -3,6 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 cargo build --locked -p pgate-cli
+if [[ ${GATEWAY_TEST:-0} == 1 ]]; then
+  cargo build --locked -p pgate-proxy
+fi
 cargo test --locked -p pgate-proxy --test engines --no-run
 target=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
 export PGATE_TEST_CLI="$target/debug/pgate"
@@ -34,3 +37,6 @@ PGATE_CLICKHOUSE_PORT=$(port "$ch" 8123)
 PGATE_NATIVE_PORT=$(port "$ch" 9000)
 PGATE_DORIS_PORT=$(port "$doris" 9030)
 cargo test --locked -p pgate-proxy --test engines -- --include-ignored
+if [[ ${GATEWAY_TEST:-0} == 1 ]]; then
+  bash tests/e2e/gateway.sh
+fi

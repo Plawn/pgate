@@ -66,8 +66,8 @@ jobs:
 
       - name: ClickHouse and Apache Doris
         if: runner.os == 'Linux'
-        timeout-minutes: 12
-        run: bash tests/e2e/engines.sh
+        timeout-minutes: 18
+        run: GATEWAY_TEST=1 bash tests/e2e/engines.sh
 
       - name: Build release binaries
         run: cargo build --release --locked -p pgate-proxy -p pgate-cli

@@ -123,6 +123,12 @@ start_pgated() { # directory, api port, pg port, certificate lifetime
 login() { # profile, user, [api port]
   "$here/login.sh" "$pgate" "http://localhost:${3:-$api_port}" "$1" "$2"
   local profile="$work/home/profiles/$1" creds="$work/creds/$1"
+  local generation
+  generation="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("generation") or "")' "$profile/profile.json")"
+  if [[ -n "$generation" ]]; then
+    [[ "$generation" =~ ^[[:xdigit:]]+$ ]] || die "invalid profile generation"
+    profile="$profile/generations/$generation"
+  fi
   mkdir -p "$creds"
   cp "$profile/cert.pem" "$profile/key.pem" "$profile/server-ca.pem" "$creds/"
   # pgjdbc reads a PKCS#8 key in DER, not in PEM.

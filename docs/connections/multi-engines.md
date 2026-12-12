@@ -127,7 +127,11 @@ labels `database`, `engine` et `protocol`.
 `pgate-client` s'intègre sans lancer la CLI. `PgateClient::saved` réutilise
 un profil. `begin_login` et `Login::complete` pilotent la connexion navigateur.
 `session` actualise les accès et renouvelle un certificat proche de son
-expiration. `Session::request` demande un accès temporaire. Utiliser
+expiration. `Session::request` demande un accès temporaire et
+`Session::requests` liste les demandes de l’utilisateur. `PgateClient::logout`
+tente de révoquer le jeton de renouvellement puis supprime le profil local
+partagé avec la CLI. Les sessions de base de données déjà ouvertes restent
+actives jusqu’à leur fermeture ou à la révocation de leur accès. Utiliser
 `Session::direct` pour obtenir les chemins mTLS d'un pilote compatible, ou
 `connect` et `connect_via` pour un port privé avec mot de passe aléatoire.
 Conserver le garde `Connection` aussi longtemps que le pool du pilote.
@@ -148,3 +152,11 @@ verrouillées de pgate.
 locaux, exécute la CLI et les tests de transport puis arrête les conteneurs.
 Les tests utilisent une CA éphémère et un profil isolé. Ils n'exigent pas
 Keycloak et ne remplacent pas le scénario SSO complet de `tests/e2e/run.sh`.
+
+Avec `GATEWAY_TEST=1 bash tests/e2e/engines.sh`, le test ajoute Keycloak,
+PostgreSQL, MinIO et deux instances de pgated. Sur les trois moteurs, il
+vérifie la lecture d’un enregistrement S3 et la fermeture d’une session
+depuis la seconde instance. Pour tester aussi les pools de pilotes du
+bureau, définir `HODL_APP` sur le chemin absolu de `hodl/app`. Le test
+utilise le SDK verrouillé par Hodl. Il n’ouvre aucune fenêtre et n’utilise
+que des profils temporaires.

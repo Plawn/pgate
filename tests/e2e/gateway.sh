@@ -61,7 +61,9 @@ docker run --rm --network "container:$container" \
 wait_url "$issuer/.well-known/openid-configuration"
 docker exec "$postgres" psql -U postgres -v ON_ERROR_STOP=1 \
   -c "CREATE ROLE demo_ro LOGIN PASSWORD 'test-only'" -c "CREATE DATABASE demo"
-PGATE_TEST_STORE_URL="postgres://postgres:test-only@127.0.0.1:$state_port/postgres" \
+# Separate synthetic enrollment records from the Keycloak users tested below.
+docker exec "$postgres" psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE device_test"
+PGATE_TEST_STORE_URL="postgres://postgres:test-only@127.0.0.1:$pgport/device_test" \
   cargo test --locked -p pgate-proxy --test devices -- --ignored
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
   -subj '/CN=localhost' -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \

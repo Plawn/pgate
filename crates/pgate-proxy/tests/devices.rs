@@ -220,5 +220,10 @@ async fn enrollment_and_selective_revocation(
     let open = server.sessions.local();
     assert_eq!(open.len(), 1);
     assert_eq!(open[0].device_id.as_deref(), devices[1].0["id"].as_str());
+    drop(clients);
+    common::relay::wait_until("the second device session was not released", || {
+        server.sessions.local().is_empty()
+    })
+    .await;
     server.shutdown.cancel();
 }

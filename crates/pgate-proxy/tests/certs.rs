@@ -280,3 +280,29 @@ async fn login_parameters_are_public(app: TestApp) {
     assert_eq!(body.client_id, "pgate-cli");
     assert!(body.issuer.ends_with("/realms/pgate"), "{}", body.issuer);
 }
+
+#[r2e::test(app = PgatedApp, with = |b| b
+    .override_config_value("pgate.api.tpm_enrollment",concat!(env!("CARGO_MANIFEST_DIR"),"/tests/fixtures/tpm.json"))
+    .override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()))]
+async fn enrolled_subject_must_prove_key_creation(app: TestApp, jwt: TestJwt) {
+    let alice = token(&jwt, "sub-alice", "alice", &[]);
+    let bob = token(&jwt, "sub-bob", "bob", &[]);
+    let url = "/api/v1/certs/challenge";
+    app.post(url).send().await.assert_unauthorized();
+    app.post(url).bearer(&bob).send().await.assert_forbidden();
+    let response = app.post(url).bearer(&alice).send().await;
+    response.assert_ok();
+    let challenge: pgate_common::api::TpmChallenge = response.json();
+    assert_eq!(challenge.challenge.len(), 44);
+    for body in [
+        json!({"csr":common::csr()}),
+        json!({"csr":common::csr(),"attestation":{"attestation":challenge.challenge,"signature":""}}),
+    ] {
+        app.post("/api/v1/certs")
+            .bearer(&alice)
+            .json(&body)
+            .send()
+            .await
+            .assert_forbidden();
+    }
+}

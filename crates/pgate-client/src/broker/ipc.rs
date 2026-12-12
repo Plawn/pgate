@@ -134,7 +134,7 @@ pub async fn connect() -> io::Result<Stream> {
             }
         }
     };
-    if !Executable::pin(&expected)?.matches(&peer(&s)?) {
+    if !Executable::trusted(&expected, "agent")?.matches(&peer(&s)?) {
         return Err(io::Error::other("unexpected pgate-agent executable"));
     }
     Ok(s)
@@ -146,7 +146,17 @@ pub(super) struct Executable {
     modified: SystemTime,
 }
 impl Executable {
-    pub fn pin(path: &Path) -> io::Result<Self> {
+    pub fn trusted(path: &Path, role: &str) -> io::Result<Self> {
+        let exe = Self::pin(path)?;
+        crate::enterprise::policy()
+            .map_err(io::Error::other)?
+            .verify(&exe.path, role)?;
+        if !exe.matches(&Self::pin(path)?) {
+            return Err(io::Error::other("executable changed during verification"));
+        }
+        Ok(exe)
+    }
+    fn pin(path: &Path) -> io::Result<Self> {
         if !path.is_absolute() || !path.is_file() {
             return Err(io::Error::other(
                 "expected an absolute executable file path",

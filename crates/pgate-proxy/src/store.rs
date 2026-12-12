@@ -111,6 +111,27 @@ impl Store {
         Self::default()
     }
 
+    pub(crate) async fn save_challenge(&self, sub: &str, nonce: &[u8]) -> Result<(), StoreError> {
+        sqlx::query("DELETE FROM pgate_tpm_challenges WHERE expires_at <= now()")
+            .execute(self.pool()?)
+            .await?;
+        sqlx::query("INSERT INTO pgate_tpm_challenges (subject, nonce) VALUES ($1, $2)")
+            .bind(sub)
+            .bind(nonce)
+            .execute(self.pool()?)
+            .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn consume_challenge(
+        &self,
+        sub: &str,
+        nonce: &[u8],
+    ) -> Result<bool, StoreError> {
+        Ok(sqlx::query("DELETE FROM pgate_tpm_challenges WHERE subject = $1 AND nonce = $2 AND expires_at > now()")
+            .bind(sub).bind(nonce).execute(self.pool()?).await?.rows_affected() == 1)
+    }
+
     /// Connects and brings the schema up to date.
     pub async fn connect(url: &str, timeout: Duration) -> Result<Self, String> {
         let pool = PgPoolOptions::new()

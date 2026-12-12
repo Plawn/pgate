@@ -17,6 +17,12 @@ struct Args {
     /// Print the login link on stderr instead of opening a browser.
     #[arg(long)]
     no_browser: bool,
+    /// Require Touch ID or Windows Hello before opening the browser.
+    #[arg(long)]
+    require_user_verification: bool,
+    /// Close all leases and exit on session lock or loss of the monitor.
+    #[arg(long)]
+    stop_on_lock: bool,
     /// Maximum lifetime in seconds. Stopping closes every lease.
     #[arg(long,default_value_t=28800,value_parser=clap::value_parser!(u64).range(1..=86400))]
     lifetime: u64,
@@ -41,6 +47,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .map(|arg| arg.parse())
         .collect::<Result<Vec<_>, String>>()?;
+    let unlock =
+        pgate_client::broker::Unlock::new(args.require_user_verification, args.stop_on_lock)
+            .await?;
     let login = PgateClient::new(&args.server, "agent")?
         .begin_login(Demand::default())
         .await?;
@@ -49,7 +58,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         open::that(login.authorization_url())?
     }
-    let agent = Agent::start(login, grants).await?;
+    let agent = Agent::start_unlocked(login, grants, unlock).await?;
     eprintln!("pgate-agent ready");
     agent
         .run(shutdown(), Duration::from_secs(args.lifetime))

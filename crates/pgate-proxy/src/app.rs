@@ -9,6 +9,7 @@ use r2e::r2e_prometheus::Prometheus;
 
 pub mod access_requests;
 pub mod audit;
+pub mod attestation;
 pub mod aws;
 pub mod ca;
 pub mod config;
@@ -69,6 +70,7 @@ impl App for PgatedApp {
             .provide(console.clone())
             .register::<security::CreateJwtValidator>()
             .register::<store::LoadStore>()
+            .register::<attestation::LoadAttestation>()
             .register::<locks::CreateLocks>()
             .register::<sessions::CreateSessions>()
             .register::<access_requests::CreateGrants>()

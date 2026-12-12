@@ -12,6 +12,18 @@ use crate::authentication::StepUp;
 pub use crate::lock::{InvalidLockRequest, LockBody, LockRequest, LockTarget};
 use crate::names::{DatabaseName, RoleName, SessionId, Sub, Username};
 
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct TpmChallenge {
+    pub challenge: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct TpmProof {
+    pub attestation: String,
+    pub signature: String,
+}
+
 /// Body of `POST /api/v1/certs`.
 #[derive(Serialize, Clone, Debug)]
 pub struct CertRequest {
@@ -22,6 +34,8 @@ pub struct CertRequest {
     /// when absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ttl_secs: Option<NonZeroU64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attestation: Option<TpmProof>,
 }
 
 /// [`CertRequest`] as it comes off the wire, before it is checked: the
@@ -31,6 +45,8 @@ pub struct CertBody {
     pub csr: String,
     #[serde(default)]
     pub ttl_secs: Option<u64>,
+    #[serde(default)]
+    pub attestation: Option<TpmProof>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -49,6 +65,7 @@ impl TryFrom<CertBody> for CertRequest {
         };
         Ok(Self {
             csr: body.csr,
+            attestation: body.attestation,
             ttl_secs,
         })
     }

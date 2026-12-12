@@ -12,7 +12,7 @@ env:
   CARGO_INCREMENTAL: "0"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   cli:
@@ -69,14 +69,26 @@ jobs:
           AWS_LC_SYS_PREBUILT_NASM: "1"
         run: cargo build --release --locked -p pgate-cli --target ${{ matrix.target }}
 
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Windows Hello and session monitor
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: cl /nologo /EHsc /std:c++20 /O2 crates\pgate-cli\native\Session.cpp /Fe:pgate-session.exe
+
       - name: Package
         run: |
           name="pgate-${GITHUB_REF_NAME}-${{ matrix.target }}"
           out="target/${{ matrix.target }}/release"
           mkdir dist
           if [ "${{ runner.os }}" = "Windows" ]; then
-            cp "$out/pgate.exe" "$out/pgate-agent.exe" dist/
-            (cd dist && 7z a -bso0 "$name.zip" pgate.exe pgate-agent.exe && rm pgate.exe pgate-agent.exe)
+            cp "$out/pgate.exe" "$out/pgate-agent.exe" pgate-session.exe dist/
+            (cd dist && 7z a -bso0 "$name.zip" pgate.exe pgate-agent.exe pgate-session.exe && rm pgate.exe pgate-agent.exe pgate-session.exe)
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            arch="$(echo "$out" | cut -d/ -f2 | cut -d- -f1)"
+            if [ "$arch" = aarch64 ]; then arch=arm64; fi
+            swiftc -O -target "$arch-apple-macosx12.0" crates/pgate-cli/native/Session.swift -o "$out/pgate-session"
+            tar -C "$out" -czf "dist/$name.tar.gz" pgate pgate-agent pgate-session
           else
             tar -C "$out" -czf "dist/$name.tar.gz" pgate pgate-agent
           fi
@@ -90,6 +102,10 @@ jobs:
   publish:
     name: publish
     needs: cli
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -105,6 +121,10 @@ jobs:
           cd dist
           sha256sum pgate-* > SHA256SUMS
           cat SHA256SUMS
+
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: dist/*
 
       - name: Create the release
         env:

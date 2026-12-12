@@ -2,6 +2,7 @@
 //! Use PgateClient for interactive authentication and profile refresh, then
 //! Session for discovery, temporary access and mTLS connection setup.
 pub mod callback;
+pub mod enterprise;
 pub mod error;
 pub mod http;
 pub mod oidc;

@@ -239,6 +239,14 @@ impl Tunnel {
         };
         let tls =
             |e: rustls::Error| Refusal::new(CONNECTION_FAILURE, format!("cannot set up TLS: {e}"));
+        crate::enterprise::policy()
+            .and_then(|p| {
+                p.check(
+                    profile.key_store,
+                    profile.token_store == crate::store::TokenStore::File,
+                )
+            })
+            .map_err(|e| login(e.to_string()))?;
         let private = if profile.key_store != crate::store::KeyStore::File {
             crate::agent::identity(dir, &profile)
                 .await

@@ -218,6 +218,8 @@ impl ProfileDir {
         token: &str,
         preference: TokenStorePreference,
     ) -> Result<TokenStore> {
+        crate::enterprise::policy()?
+            .check(profile.key_store, preference == TokenStorePreference::File)?;
         if preference != TokenStorePreference::File {
             match self
                 .keyring_entry(profile)
@@ -239,6 +241,10 @@ impl ProfileDir {
     }
 
     pub fn load_refresh_token(&self, profile: &Profile) -> Option<String> {
+        crate::enterprise::policy()
+            .ok()?
+            .check(profile.key_store, profile.token_store == TokenStore::File)
+            .ok()?;
         let token = match profile.token_store {
             TokenStore::Keyring => self.keyring_entry(profile).ok()?.get_password().ok()?,
             TokenStore::File => fs::read_to_string(self.token_path(profile)).ok()?,

@@ -63,6 +63,10 @@ mkdir -p "$dir"
 mv -f "$tmp/pgate" "$dir/pgate.new"
 chmod 755 "$dir/pgate.new"
 mv -f "$dir/pgate.new" "$dir/pgate"
+if [ -f "$tmp/pgate-session" ]; then
+    chmod 755 "$tmp/pgate-session"
+    mv -f "$tmp/pgate-session" "$dir/pgate-session"
+fi
 if [ -f "$tmp/pgate-agent" ]; then
     chmod 755 "$tmp/pgate-agent"
     mv -f "$tmp/pgate-agent" "$dir/pgate-agent"

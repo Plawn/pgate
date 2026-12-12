@@ -32,6 +32,10 @@ impl ProfileDir {
         previous: Option<&Profile>,
         input: NewGeneration<'_>,
     ) -> Result<()> {
+        crate::enterprise::policy()?.check(
+            profile.key_store,
+            input.token_preference == TokenStorePreference::File,
+        )?;
         let gen_id = random_hex(8)?;
         let gen_dir = self.generation_dir(&gen_id);
         let io = |e: std::io::Error| fail(format!("{}: {e}", gen_dir.display()));

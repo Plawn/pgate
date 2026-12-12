@@ -42,6 +42,7 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli, format: Format) -> error::Result<()> {
+    pgate_client::enterprise::verify_application()?;
     // Started by an agent, maybe before any login: it reads the project and
     // the login at each call, and says what is missing to the agent.
     if let Command::Mcp { project_dir } = &cli.command {

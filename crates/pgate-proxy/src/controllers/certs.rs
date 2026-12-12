@@ -24,10 +24,20 @@ pub struct CertsController {
     locks: Locks,
     #[inject]
     settings: PgateSettings,
+    #[inject]
+    attestation: crate::attestation::Attestation,
 }
 
 #[routes]
 impl CertsController {
+    #[post("/certs/challenge")]
+    #[guard(crate::rate_limit::ApiRateLimit::spec())]
+    async fn challenge(&self) -> Result<Json<pgate_common::api::TpmChallenge>, HttpError> {
+        let sub = &self.user.identity().sub;
+        ensure_unlocked(&self.locks, sub).map_err(|(_, err)| err)?;
+        self.attestation.challenge(sub.as_str()).await.map(Json)
+    }
+
     /// Signs the caller's CSR into a short-lived certificate carrying the
     /// identity found in the token.
     #[post("/certs")]
@@ -63,6 +73,18 @@ impl CertsController {
         let max_ttl = self.ca.cert_ttl();
         let request = CertRequest::try_from(body)
             .map_err(|error| HttpError::bad_request(error.to_string()))?;
+        if let Err(error) = self
+            .attestation
+            .check(identity.sub.as_str(), &request)
+            .await
+        {
+            METRICS
+                .certs_refused
+                .with_label_values(&["attestation"])
+                .inc();
+            tracing::warn!(target: "pgate::audit", event="cert_refused", reason="attestation", sub=%identity.sub, client_ip=%client_ip, "certificate refused");
+            return Err(error);
+        }
         let ttl = match request.ttl_secs {
             None => max_ttl,
             Some(secs) => Duration::from_secs(secs.get()).min(max_ttl),

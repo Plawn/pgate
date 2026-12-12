@@ -2,6 +2,7 @@
 //! the IPC boundary. There is deliberately no sign, export or HTTP pass-through.
 mod ipc;
 mod service;
+mod unlock;
 use crate::{Result, fail, store::KeyStore, tunnel::Connection};
 pub(crate) use ipc::Stream;
 use pgate_common::{DatabaseName, Engine, Protocol, RoleName, api::DatabaseAccess};
@@ -9,6 +10,7 @@ use serde::{Deserialize, Serialize};
 pub use service::{Agent, Grant, LiveIdentity};
 use std::time::{Duration, SystemTime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+pub use unlock::Unlock;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

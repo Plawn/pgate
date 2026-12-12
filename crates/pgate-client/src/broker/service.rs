@@ -33,7 +33,7 @@ impl FromStr for Grant {
             return Err("invalid agent scope".into());
         }
         Ok(Self {
-            exe: ipc::Executable::pin(Path::new(path))
+            exe: ipc::Executable::trusted(Path::new(path), "application")
                 .map_err(|e| format!("cannot pin {path}: {e}"))?,
             database: DatabaseName::new(db).map_err(|e| e.to_string())?,
             role: RoleName::new(role).map_err(|e| e.to_string())?,
@@ -203,7 +203,11 @@ impl Shared {
             .iter()
             .filter(|g| g.exe.matches(app))
             .collect::<Vec<_>>();
-        if grants.is_empty() {
+        if grants.is_empty()
+            || crate::enterprise::policy()?
+                .verify(&app.path, "application")
+                .is_err()
+        {
             return Err(deny());
         }
         let snapshot = self.current.read().map_err(|_| deny())?;
@@ -277,12 +281,15 @@ impl Shared {
         };
         Ok(Authorized::Open(Box::new(tunnel)))
     }
-    async fn serve(&self, mut stream: Stream) -> Result<()> {
+    async fn serve(self: Arc<Self>, mut stream: Stream) -> Result<()> {
         let active = tokio::time::timeout(Duration::from_secs(8), async {
             let req = read(&mut stream, 4096).await?;
-            let answer = ipc::peer(&stream)
-                .map_err(io)
-                .and_then(|app| self.authorize(req, &app));
+            // Large signed desktop applications must not block lock notifications.
+            let peer = ipc::peer(&stream).map_err(io);
+            let answer =
+                tokio::task::spawn_blocking(move || peer.and_then(|app| self.authorize(req, &app)))
+                    .await
+                    .map_err(|_| fail("agent authorization failed"))?;
             let (reply, active) = match answer {
                 Err(_) => (Reply::Denied, None),
                 Ok(Authorized::Access(info)) => (Reply::Access(info), None),
@@ -315,11 +322,19 @@ pub struct Agent {
     listener: ipc::Listener,
     shared: Arc<Shared>,
     renewal: Renewal,
+    unlock: Unlock,
 }
 impl Agent {
     /// Complete a fresh PKCE login inside this process. No saved profile or
     /// persistent refresh token is ever created, loaded, or modified.
     pub async fn start(login: Login, grants: Vec<Grant>) -> Result<Self> {
+        Self::start_unlocked(login, grants, Unlock::new(false, false).await?).await
+    }
+    pub async fn start_unlocked(
+        login: Login,
+        grants: Vec<Grant>,
+        mut unlock: Unlock,
+    ) -> Result<Self> {
         if grants.is_empty() {
             return Err(fail("no executable grants"));
         }
@@ -329,7 +344,7 @@ impl Agent {
         }
         let listener =
             ipc::Listener::bind().map_err(|e| fail(format!("cannot bind agent: {e}")))?;
-        tokio::task::spawn_blocking(move || {
+        let exchange = tokio::task::spawn_blocking(move || {
             let (owner, provider, client, tokens) = login.exchange()?;
             let server = owner.server;
             let renewal = Renewal {
@@ -356,14 +371,21 @@ impl Agent {
                 store,
                 session: oidc::random_token(18)?,
             });
-            Ok(Self {
-                listener,
-                shared,
-                renewal,
-            })
+            Ok::<_, crate::Error>((shared, renewal))
+        });
+        let deadline = unlock.deadline(Duration::MAX);
+        let (shared, renewal) = tokio::select! {
+            biased;
+            _=unlock.stopped()=>return Err(fail("session locked during login")),
+            _=tokio::time::sleep_until(deadline)=>return Err(fail("user verification expired")),
+            res=exchange=>res.map_err(|_|fail("agent login failed"))??,
+        };
+        Ok(Self {
+            listener,
+            shared,
+            renewal,
+            unlock,
         })
-        .await
-        .map_err(|_| fail("agent login failed"))?
     }
     /// Run until shutdown, a failed renewal or expiry of the agent lifetime.
     pub async fn run(self, stop: impl Future<Output = ()>, lifetime: Duration) -> Result<()> {
@@ -371,16 +393,23 @@ impl Agent {
             listener,
             shared,
             renewal,
+            mut unlock,
         } = self;
         let mut tasks = tokio::task::JoinSet::new();
         tokio::pin!(stop);
         let refresh = renewal.maintain(shared.clone());
         tokio::pin!(refresh);
-        let deadline = tokio::time::sleep(lifetime);
+        let deadline = tokio::time::sleep_until(unlock.deadline(lifetime));
+        let locked = unlock.stopped();
+        tokio::pin!(locked);
         tokio::pin!(deadline);
         let result = loop {
             tokio::select! {
                 biased;
+                _ = &mut locked => {
+                    eprintln!("pgate-agent: session locked or monitor stopped");
+                    break Ok(())
+                },
                 _ = &mut stop => break Ok(()),
                 _ = &mut deadline => break Ok(()),
                 result = &mut refresh => break result,

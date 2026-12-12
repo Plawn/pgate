@@ -188,6 +188,7 @@ pub(crate) fn issue(
         &CertRequest {
             csr,
             ttl_secs: None,
+            attestation: key.attest(http, server, access_token)?,
         },
     )?;
     match reply.status {

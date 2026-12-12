@@ -34,6 +34,9 @@ try {
 
     Expand-Archive (Join-Path $tmp $archive) -DestinationPath $tmp
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    if (Test-Path (Join-Path $tmp 'pgate-session.exe')) {
+        Move-Item (Join-Path $tmp 'pgate-session.exe') (Join-Path $dir 'pgate-session.exe') -Force
+    }
     if (Test-Path (Join-Path $tmp 'pgate-agent.exe')) {
         Move-Item (Join-Path $tmp 'pgate-agent.exe') (Join-Path $dir 'pgate-agent.exe') -Force
     }

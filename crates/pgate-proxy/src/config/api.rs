@@ -56,6 +56,8 @@ impl AuthSettings {
 #[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct ApiSettings {
+    /// Require TPM creation attestations signed by a pre-enrolled AK for this subject.
+    pub tpm_enrollment: Option<String>,
     /// Log the leftmost `X-Forwarded-For` address as the client address.
     /// Enable only behind a reverse proxy that overwrites the header.
     pub trust_forwarded_for: bool,
@@ -71,6 +73,7 @@ pub struct ApiSettings {
 impl Default for ApiSettings {
     fn default() -> Self {
         Self {
+            tpm_enrollment: None,
             trust_forwarded_for: false,
             cert_rate_limit: RateLimitSettings::default(),
             rate_limit: RateLimitSettings {

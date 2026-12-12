@@ -85,7 +85,15 @@ impl Key {
             "/usr/bin/tpm2_createprimary",
             &[
                 "-C",
-                "n",
+                if cfg!(test) || std::env::var_os("PGATE_TPM_AK").is_some() {
+                    "o"
+                } else {
+                    "n"
+                },
+                "-d",
+                "creation.hash",
+                "-t",
+                "creation.ticket",
                 "-G",
                 "ecc256:ecdsa-sha256",
                 "-a",
@@ -108,6 +116,55 @@ impl Key {
         Ok(Self {
             public: der[26..].to_vec(),
             handle: Mutex::new(handle),
+        })
+    }
+    pub fn attest(&self, ak: &str, nonce: &[u8; 32]) -> io::Result<pgate_common::api::TpmProof> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let h = self
+            .handle
+            .lock()
+            .map_err(|_| io::Error::other("TPM unavailable"))?;
+        let path = h.dir.path();
+        fs::write(path.join("nonce"), nonce)?;
+        let status = Command::new("/usr/bin/tpm2_certifycreation")
+            .env_clear()
+            .current_dir(path)
+            .args([
+                "-T",
+                h.tcti,
+                "-Q",
+                "-C",
+                ak,
+                "-c",
+                "signing.ctx",
+                "-d",
+                "creation.hash",
+                "-t",
+                "creation.ticket",
+                "-q",
+                "nonce",
+                "-g",
+                "sha256",
+                "-s",
+                "ecdsa",
+                "-o",
+                "signature",
+                "--attestation=claim",
+                "-f",
+                "plain",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()?;
+        if !status.success() {
+            return Err(io::Error::other(
+                "cannot certify key with the configured AK",
+            ));
+        }
+        Ok(pgate_common::api::TpmProof {
+            attestation: STANDARD.encode(fs::read(path.join("claim"))?),
+            signature: STANDARD.encode(fs::read(path.join("signature"))?),
         })
     }
     pub fn sign(&self, message: &[u8]) -> io::Result<Vec<u8>> {

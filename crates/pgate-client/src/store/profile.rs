@@ -20,10 +20,13 @@ pub enum KeyStore {
 
 impl KeyStore {
     pub fn from_env() -> Result<Self> {
-        match std::env::var("PGATE_KEY_STORE").as_deref() {
+        let policy = crate::enterprise::policy()?;
+        let key = match std::env::var("PGATE_KEY_STORE").as_deref() {
             Err(std::env::VarError::NotPresent) | Ok("" | "auto") => {
                 if cfg!(target_os = "macos") {
                     Ok(Self::SecureEnclave)
+                } else if policy.require_hardware_key && cfg!(any(target_os = "linux", windows)) {
+                    Ok(Self::Tpm)
                 } else {
                     Ok(Self::Memory)
                 }
@@ -35,7 +38,9 @@ impl KeyStore {
             _ => Err(fail(
                 "PGATE_KEY_STORE must be memory, secure-enclave (macOS), tpm (Linux/Windows), or file",
             )),
-        }
+        }?;
+        policy.check(key, false)?;
+        Ok(key)
     }
 
     pub fn require_direct(self) -> Result<()> {
@@ -67,7 +72,7 @@ pub enum TokenStorePreference {
 
 impl TokenStorePreference {
     pub fn from_env() -> Result<Self> {
-        match std::env::var("PGATE_TOKEN_STORE").as_deref() {
+        let pref = match std::env::var("PGATE_TOKEN_STORE").as_deref() {
             Err(std::env::VarError::NotPresent) | Ok("") | Ok("auto") => Ok(Self::Keyring),
             Err(_) => Err(fail("invalid PGATE_TOKEN_STORE")),
             Ok("keyring") => Ok(Self::Keyring),
@@ -75,7 +80,9 @@ impl TokenStorePreference {
             Ok(other) => Err(fail(format!(
                 "PGATE_TOKEN_STORE must be auto, keyring or file (got `{other}`)"
             ))),
-        }
+        }?;
+        crate::enterprise::policy()?.check_token(pref == Self::File)?;
+        Ok(pref)
     }
 }
 
@@ -117,6 +124,7 @@ impl Profile {
     /// Refuse legacy files until the user signs in again or explicitly
     /// opts into their use. Status and logout remain available.
     pub fn check_storage(&self) -> Result<()> {
+        crate::enterprise::policy()?.check(self.key_store, self.token_store == TokenStore::File)?;
         if self.key_store == KeyStore::File && KeyStore::from_env()? != KeyStore::File {
             return Err(fail(
                 "this login uses a file key. Run pgate login to create a protected profile, or explicitly set PGATE_KEY_STORE=file",

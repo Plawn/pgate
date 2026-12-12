@@ -55,6 +55,10 @@ jobs:
           bun test
           bun run build
 
+      - name: Compile the Touch ID and session monitor
+        if: runner.os == 'macOS'
+        run: swiftc -O crates/pgate-cli/native/Session.swift -o pgate-session
+
       - name: Format
         run: cargo fmt --all -- --check
 
@@ -72,6 +76,10 @@ jobs:
           state="$(mktemp -d)"
           swtpm socket --tpm2 --tpmstate dir="$state" --server type=tcp,bindaddr=127.0.0.1,port=2321 --ctrl type=tcp,bindaddr=127.0.0.1,port=2322 --flags not-need-init,startup-clear --daemon --pid file="$state/pid"
           trap 'kill "$(cat "$state/pid")"' EXIT
+          export TPM2TOOLS_TCTI=swtpm:host=127.0.0.1,port=2321
+          tpm2_createprimary -Q -C o -G ecc256:ecdsa-sha256:null -a 'fixedtpm|fixedparent|sensitivedataorigin|userwithauth|restricted|sign|noda' -c "$state/ak.ctx"
+          tpm2_evictcontrol -Q -c "$state/ak.ctx" 0x81010044
+          tpm2_flushcontext -t
           cargo test --locked -p pgate-client --lib simulated_tpm_csr -- --ignored
 
       - uses: actions/setup-python@v5
@@ -161,6 +169,11 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
+
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Compile the Windows Hello and session monitor
+        shell: cmd
+        run: cl /nologo /EHsc /std:c++20 /O2 crates\pgate-cli\native\Session.cpp /Fe:pgate-session.exe
 
       # The tests rely on Unix file modes; the build is what is promised here.
       - name: Build the CLI

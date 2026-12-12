@@ -24,6 +24,14 @@ pub use client::ClientCredentials;
 pub use error::CaError;
 pub use trust::{TrustStore, VerifiedCertificate, read_certificate};
 
+/// Extract the signed, uncompressed SEC1 point for TPM name verification.
+pub fn p256_csr_key(pem: &str) -> Option<[u8; 65]> {
+    use rcgen::PublicKeyData;
+    let csr = rcgen::CertificateSigningRequestParams::from_pem(pem).ok()?;
+    let point: [u8; 65] = csr.public_key.der_bytes().try_into().ok()?;
+    (csr.public_key.algorithm() == &rcgen::PKCS_ECDSA_P256_SHA256 && point[0] == 4).then_some(point)
+}
+
 /// Canonical text form of a serial number: lowercase hex of the big-endian
 /// integer, without leading zero bytes.
 fn serial_to_string(bytes: &[u8]) -> String {

@@ -52,6 +52,7 @@ impl fmt::Debug for Key {
 
 impl Key {
     pub(crate) fn new(store: KeyStore) -> Result<Self> {
+        crate::enterprise::policy()?.check(store, false)?;
         let handle = match store {
             #[cfg(any(target_os = "linux", windows))]
             KeyStore::Tpm => Handle::Tpm(Box::new(
@@ -88,6 +89,48 @@ impl Key {
             handle: Arc::new(handle),
         })
     }
+    pub(crate) fn attest(
+        &self,
+        http: &Http,
+        server: &str,
+        token: &str,
+    ) -> Result<Option<pgate_common::api::TpmProof>> {
+        let Some(ak) = std::env::var_os("PGATE_TPM_AK") else {
+            return Ok(None);
+        };
+        #[cfg(target_os = "linux")]
+        if let Handle::Tpm(key) = self.handle.as_ref() {
+            use base64::{Engine, engine::general_purpose::STANDARD};
+            let handle = ak
+                .to_str()
+                .and_then(|s| s.strip_prefix("0x"))
+                .filter(|s| s.len() == 8)
+                .and_then(|s| u32::from_str_radix(s, 16).ok())
+                .filter(|h| (0x81000000..=0x81ffffff).contains(h))
+                .ok_or_else(|| fail("PGATE_TPM_AK must be a persistent TPM handle (0x81xxxxxx)"))?;
+            let reply = http.post_json(
+                &format!("{server}/api/v1/certs/challenge"),
+                token,
+                &serde_json::json!({}),
+            )?;
+            if reply.status != 200 {
+                return Err(fail(format!("TPM challenge refused ({})", reply.status)));
+            }
+            let challenge: pgate_common::api::TpmChallenge = reply.json("TPM challenge")?;
+            let nonce: [u8; 32] = STANDARD
+                .decode(challenge.challenge)
+                .ok()
+                .and_then(|v| v.try_into().ok())
+                .ok_or_else(|| fail("invalid TPM challenge"))?;
+            return key
+                .attest(&format!("0x{handle:08x}"), &nonce)
+                .map(Some)
+                .map_err(|e| fail(format!("TPM attestation failed: {e}")));
+        }
+        let _ = (ak, http, server, token);
+        Err(fail("PGATE_TPM_AK requires PGATE_KEY_STORE=tpm on Linux"))
+    }
+
     pub(crate) fn file_pem(&self) -> Option<String> {
         match self.handle.as_ref() {
             Handle::Software(pair) if self.store == KeyStore::File => Some(pair.serialize_pem()),
@@ -257,6 +300,21 @@ mod tests {
             .unwrap();
         let (_, csr) = X509CertificationRequest::from_der(request.der()).unwrap();
         csr.verify_signature().unwrap();
+        let Handle::Tpm(k) = key.handle.as_ref() else {
+            panic!("expected TPM")
+        };
+        // swtpm has no kernel resource manager. Free the transient slots
+        // used by createprimary and sign, exclusively on this test simulator.
+        assert!(
+            std::process::Command::new("/usr/bin/tpm2_flushcontext")
+                .args(["-T", "swtpm:host=127.0.0.1,port=2321", "-t"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let proof = k.attest("0x81010044", &[9; 32]).unwrap();
+        assert_eq!(proof.attestation.len(), 228);
+        assert!(!proof.signature.is_empty());
     }
     fn signing_roundtrip(store: KeyStore) {
         let key = Key::new(store).unwrap();

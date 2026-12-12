@@ -58,11 +58,14 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 
 "$pgated" ca init --cert "$work/user-ca.crt" --key "$work/user-ca.key" >/dev/null
 
 start_gateway() {
-  local name=$1 api pg ch my
-  read -r api pg ch my < <(python3 -c 'import socket
-s=[socket.socket() for _ in range(4)]
+  local name=$1 api pg ch my native
+  read -r api pg ch my native < <(python3 -c 'import socket
+s=[socket.socket() for _ in range(5)]
 for f in s: f.bind(("127.0.0.1",0))
 print(*(f.getsockname()[1] for f in s))')
+  if [[ $name == primary ]]; then
+    driver_ports=("$pg" "$my" "$native")
+  fi
   mkdir "$work/$name"
   cat >"$work/$name/application.yaml" <<YAML
 server:
@@ -80,6 +83,7 @@ pgate:
     drain_timeout_secs: 1
   listeners:
     clickhouse_http: {listen: "127.0.0.1:$ch"}
+    clickhouse_native: {listen: "127.0.0.1:$native"}
     mysql: {listen: "127.0.0.1:$my"}
   ca:
     cert: $work/user-ca.crt
@@ -92,6 +96,16 @@ pgate:
       dbname: default
       tls: disable
       record_sessions: true
+      roles: {demo_ro: {password: test-only}}
+    events_native:
+      engine: clickhouse
+      host: 127.0.0.1
+      port: $PGATE_CLICKHOUSE_PORT
+      native_port: $PGATE_NATIVE_PORT
+      dbname: default
+      tls: disable
+      log_queries: false
+      record_sessions: false
       roles: {demo_ro: {password: test-only}}
     warehouse:
       engine: doris
@@ -110,6 +124,7 @@ pgate:
   policy:
     rules:
       - {group: db-app-read, database: events, roles: [demo_ro]}
+      - {group: db-app-read, database: events_native, roles: [demo_ro]}
       - {group: db-app-read, database: warehouse, roles: [demo_ro]}
       - {group: db-app-read, database: demo, roles: [demo_ro]}
     requestable:
@@ -148,7 +163,7 @@ for target in demo events warehouse; do
   marker="gateway_${target}_$$"
   "$pgate" --profile desktop db query "$target" --role demo_ro "SELECT '$marker'" | grep -q "$marker"
   for _ in {1..25}; do
-    sid=$("$pgate" --profile admin admin audit --event recording_stored --user alice --limit 1 --json |
+    sid=$("$pgate" --profile admin admin audit --event recording_stored --user alice --database "$target" --limit 1 --json |
       python3 -c 'import json,sys; print((json.load(sys.stdin)["events"] or [{}])[-1].get("session",""))')
     if [[ -n $sid ]] && "$pgate" --profile admin admin replay --session "$sid" --json >"$work/replay" &&
       grep -q "$marker" "$work/replay" && grep -q '"type":"end"' "$work/replay"; then
@@ -198,5 +213,8 @@ print(next((s["id"] for s in json.load(sys.stdin)["sessions"]
   echo "$target session interrupted from secondary OK"
 done
 
+if [[ -n ${PGATE_DRIVER_PYTHON:-} ]]; then
+  "$PGATE_DRIVER_PYTHON" "$here/clients/direct.py" "$work" "${driver_ports[@]}"
+fi
 "$pgate" --profile desktop logout
 [[ ! -e "$PGATE_HOME/profiles/desktop" && -e "$PGATE_HOME/profiles/admin/profile.json" ]]

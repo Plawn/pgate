@@ -160,3 +160,15 @@ depuis la seconde instance. Pour tester aussi les pools de pilotes du
 bureau, définir `HODL_APP` sur le chemin absolu de `hodl/app`. Le test
 utilise le SDK verrouillé par Hodl. Il n’ouvre aucune fenêtre et n’utilise
 que des profils temporaires.
+
+Les pilotes Python peuvent se connecter directement aux listeners mTLS
+du même scénario, avec le certificat temporaire de la CLI. Psycopg et
+PyMySQL vérifient la base obtenue. Le pilote ClickHouse lit 100 000 lignes
+en Native avec et sans compression LZ4 sur une cible dédiée sans audit SQL.
+
+```sh
+venv=$(mktemp -d)
+python3.12 -m venv "$venv"
+"$venv/bin/python" -m pip install -r tests/e2e/clients/direct-requirements.txt
+PGATE_DRIVER_PYTHON="$venv/bin/python" GATEWAY_TEST=1 bash tests/e2e/engines.sh
+```

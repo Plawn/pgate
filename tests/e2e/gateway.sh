@@ -11,7 +11,9 @@ pgated="${pgate}d"
 export AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin
 pids=()
 containers=()
+paused=""
 cleanup() {
+  if [[ -n $paused ]]; then docker unpause "$paused" >/dev/null || true; fi
   if [[ -n ${query_pid:-} ]]; then kill "$query_pid" 2>/dev/null || true; fi
   for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null || true; done
   if [[ ${#containers[@]} -gt 0 ]]; then
@@ -28,7 +30,7 @@ start() {
 port() { docker port "$1" "$2" | cut -d: -f2; }
 wait_url() {
   for _ in {1..120}; do
-    if curl -sf -o /dev/null "$1"; then return; fi
+    if curl --max-time 4 -sf -o /dev/null "$1"; then return; fi
     sleep 1
   done
   echo "Timed out waiting for $1" >&2
@@ -37,10 +39,18 @@ wait_url() {
 
 start -p 127.0.0.1::8080 -v "$root/dev/keycloak:/opt/keycloak/data/import:ro" \
   quay.io/keycloak/keycloak:26.4 start-dev --import-realm
+keycloak="$container"
 issuer="http://localhost:$(port "$container" 8080)/realms/pgate"
 start -p 127.0.0.1::5432 -e POSTGRES_PASSWORD=test-only postgres:18-alpine
 postgres="$container"
 pgport=$(port "$postgres" 5432)
+state_port=$pgport
+if [[ ${PGATE_RESILIENCE_TEST:-0} == 1 ]]; then
+  # Only the disposable state database will be paused. The SQL target stays up.
+  start -p 127.0.0.1::5432 -e POSTGRES_PASSWORD=test-only postgres:18-alpine
+  state_db="$container"
+  state_port=$(port "$state_db" 5432)
+fi
 start -p 127.0.0.1::9000 -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
   chainguard/minio:latest server /data
 s3="http://127.0.0.1:$(port "$container" 9000)"
@@ -132,7 +142,9 @@ pgate:
     requestable:
       - {group: db-app-read, database: demo, roles: [demo_rw], approvers: [db-app-leads], max_ttl_secs: 3600}
   store:
-    url: postgres://postgres:test-only@127.0.0.1:$pgport/postgres
+    url: postgres://postgres:test-only@127.0.0.1:$state_port/postgres
+    resync_secs: 1
+    max_staleness_secs: 5
   audit:
     store: true
   recording:
@@ -145,6 +157,7 @@ YAML
   local pid=$!
   pids+=("$pid")
   url="http://localhost:$api"
+  if [[ $name == primary ]]; then primary_url=$url; else secondary_pid=$pid; fi
   for _ in {1..100}; do
     if curl -sf -o /dev/null "$url/readyz"; then return; fi
     if ! kill -0 "$pid" 2>/dev/null; then break; fi
@@ -212,6 +225,77 @@ if [[ ${HODL_AGENT_TEST:-0} == 1 ]]; then
   echo "Hodl drivers via isolated agent OK"
 fi
 echo "Isolated agent grants and authenticated tunnel OK"
+
+if [[ ${PGATE_RESILIENCE_TEST:-0} == 1 ]]; then
+  # All faults are scoped to this invocation's loopback-only fixtures.
+  agent_query() {
+    "$pgate" agent run demo --role demo_ro -- sh -c 'python3 "$1" "$DATABASE_URL" "SELECT 42"' agent "$here/pgquery.py"
+  }
+  expect_outage() {
+    local service=$1
+    for _ in {1..15}; do
+      if [[ $(curl -sS --max-time 4 -o "$work/status.json" -w '%{http_code}' "$url/readyz") == 503 ]] &&
+          python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["checks"][sys.argv[2]]!="failed")' "$work/status.json" "$service"; then
+        curl --max-time 3 -fsS "$url/healthz" >/dev/null
+        if "$pgate" --profile admin doctor --server "$url" --json >"$work/diagnosis.json"; then
+          echo "doctor missed $service outage" >&2
+          exit 1
+        fi
+        python3 - "$work/diagnosis.json" "$service" <<'PY_CHECK'
+import json,sys
+report=json.load(open(sys.argv[1]))
+name="state_store" if sys.argv[2]=="store" else "keycloak"
+assert not report["ok"] and any(c["name"]==name and c["status"]=="failed" for c in report["checks"])
+PY_CHECK
+        return
+      fi
+      sleep 1
+    done
+    echo "$service outage not detected" >&2
+    exit 1
+  }
+  resume_fixture() {
+    docker unpause "$paused" >/dev/null
+    paused=""
+    wait_url "$url/readyz"
+    "$pgate" --profile admin doctor --server "$url" --agent --json >/dev/null
+  }
+  "$pgate" --profile desktop doctor --server "$primary_url" --agent --json >/dev/null
+  paused=$keycloak
+  docker pause "$paused" >/dev/null
+  expect_outage keycloak
+  agent_query | grep -qx 42
+  resume_fixture
+  echo "Keycloak outage, existing certificate and recovery OK"
+
+  paused=$state_db
+  docker pause "$paused" >/dev/null
+  sleep 6
+  expect_outage store
+  if agent_query >"$work/denial" 2>&1; then
+    echo "new connection accepted with stale state" >&2
+    exit 1
+  fi
+  grep -q '57P03' "$work/denial" || { echo "unexpected refusal during store outage" >&2; exit 1; }
+  resume_fixture
+  agent_query | grep -qx 42
+  echo "Stale revocation data blocked new sessions, recovery OK"
+
+  kill -TERM "$secondary_pid"
+  wait "$secondary_pid" || true
+  # The agent explicitly targets the secondary. No load balancer in this test.
+  if agent_query >"$work/stopped" 2>&1; then
+    echo "stopped node still handling requests" >&2
+    exit 1
+  fi
+  "$pgate" --profile desktop run demo --role demo_ro -- sh -c 'python3 "$1" "$DATABASE_URL" "SELECT 42"' primary "$here/pgquery.py" | grep -qx 42
+  (cd "$work/secondary" && exec "$pgated") >"$work/secondary-restart.log" 2>&1 &
+  pids+=("$!")
+  wait_url "$url/readyz"
+  "$pgate" --profile admin doctor --server "$url" --json >/dev/null
+  agent_query | grep -qx 42
+  echo "Primary available during secondary restart, agent reconnected OK"
+fi
 for target in demo events warehouse; do
   marker="gateway_${target}_$$"
   "$pgate" --profile desktop db query "$target" --role demo_ro "SELECT '$marker'" | grep -q "$marker"

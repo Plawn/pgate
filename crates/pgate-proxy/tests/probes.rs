@@ -25,9 +25,11 @@ fn keycloak(status_line: &'static str) -> String {
                 }
                 request.push(byte[0]);
             }
+            let body = r#"{"keys":[{"kty":"RSA","use":"sig"}]}"#;
             let _ = write!(
                 stream,
-                "{status_line}\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+                "{status_line}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
             );
         }
     });
@@ -35,7 +37,7 @@ fn keycloak(status_line: &'static str) -> String {
 }
 
 fn ready_with(jwks_url: String) -> Readiness {
-    Readiness::new(common::store(), jwks_url)
+    Readiness::new(Default::default(), jwks_url)
 }
 
 #[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()).override_bean(ready_with(keycloak("HTTP/1.1 200 OK"))))]
@@ -91,4 +93,51 @@ async fn the_proxy_counts_what_it_does(app: TestApp, jwt: TestJwt) {
     ] {
         assert!(metrics.contains(name), "{name} is missing from:\n{metrics}");
     }
+}
+
+#[tokio::test]
+async fn simultaneous_probes_share_a_negative_result_then_recover() {
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+        time::Duration,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let readiness = ready_with(format!("http://{}/keys", listener.local_addr().unwrap()));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let stub = tokio::spawn(async move {
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0; 1024];
+            assert!(stream.read(&mut buf).await.unwrap() > 0);
+            let n = count.fetch_add(1, Ordering::SeqCst);
+            let body = if n == 0 {
+                r#"{"keys":[]}"#
+            } else {
+                r#"{"keys":[{"kty":"RSA"}]}"#
+            };
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(reply.as_bytes()).await.unwrap();
+        }
+    });
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..100 {
+        let probe = readiness.clone();
+        tasks.spawn(async move { probe.check().await });
+    }
+    while let Some(done) = tasks.join_next().await {
+        assert_eq!(done.unwrap().status, "unavailable");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    tokio::time::sleep(Duration::from_millis(5050)).await;
+    assert_eq!(readiness.check().await.status, "ok");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    stub.abort();
 }

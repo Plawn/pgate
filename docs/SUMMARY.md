@@ -23,6 +23,7 @@
   - [Rotation de la CA utilisateurs](deploy/ca-rotation.md)
 - [Configuration de référence](deploy/configuration.md)
 - [Runbook](deploy/runbook.md)
+- [Capacité et reprise après panne](deploy/resilience.md)
 
 # Identités
 

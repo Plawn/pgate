@@ -101,13 +101,22 @@ impl Locks {
         &self.inner.memberships
     }
 
+    fn fresh(&self, state: &State) -> bool {
+        !self.inner.store.is_shared()
+            || state
+                .synced_at
+                .is_some_and(|at| at.elapsed() <= self.inner.max_staleness)
+    }
+
+    /// The readiness probe must not advertise a recovered database before
+    /// the revocation watcher has caught up.
+    pub(crate) fn is_fresh(&self) -> bool {
+        self.fresh(&self.read())
+    }
+
     pub fn check(&self, sub: &str) -> LockState {
         let state = self.read();
-        if self.inner.store.is_shared()
-            && state
-                .synced_at
-                .is_none_or(|at| at.elapsed() > self.inner.max_staleness)
-        {
+        if !self.fresh(&state) {
             return LockState::Unknown;
         }
         match state.locks.get(sub) {

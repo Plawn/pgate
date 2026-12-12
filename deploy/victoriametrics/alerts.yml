@@ -25,6 +25,15 @@ groups:
           summary: "pgated instance {{ $labels.instance }} is down"
           description: "vmagent/VictoriaMetrics cannot scrape /metrics on {{ $labels.instance }} for more than 2 minutes."
 
+      - alert: PgateDependencyUnavailable
+        expr: sum by (instance, dependency) (increase(pgate_readiness_checks_total{job="pgate",outcome="failed"}[2m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Repeated {{ $labels.dependency }} readiness failures on {{ $labels.instance }}"
+          description: "Check /readyz and the dependency before restarting pgated. Existing sessions may still be healthy."
+
       - alert: PgateLocksUnavailable
         expr: increase(pgate_pg_connections_refused_total{reason="locks_unavailable"}[5m]) > 0
         labels:

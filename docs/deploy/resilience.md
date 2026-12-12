@@ -1,0 +1,85 @@
+# Vérifier la capacité et la reprise
+
+## Choisir le test
+
+| Question | Test | Ce que mesure le résultat |
+|---|---|---|
+| Le relais préserve-t-il les connexions existantes quand il est plein ? | `relay_capacity` | Sessions mTLS simultanées, refus à la limite, intégrité des données et réouverture |
+| Quel est le coût d’une requête SQL réelle ? | [Comparaison pgbench](../usage/compatibility.md) | PostgreSQL en direct et via pgated |
+| Que se passe-t-il si un service tombe ? | `PGATE_RESILIENCE_TEST=1` | Comportement des deux instances, du client et de l’agent sur la pile Docker isolée |
+
+Les trois exercices répondent à des questions différentes. Pour dimensionner
+un déploiement, mesurer aussi les requêtes habituelles, le réseau et les
+limites des bases cibles dans un environnement de recette.
+
+## Mesurer le relais
+
+Le test Rust utilise exclusivement la boucle locale et crée sa propre CA,
+un certificat client éphémère et une cible qui parle le protocole PostgreSQL
+au démarrage puis renvoie les octets reçus. Il utilise le gestionnaire de
+sessions du proxy. La capacité configurée pour ce test est exactement celle
+demandée. Le réglage de production reste inchangé.
+
+```sh
+PGATE_LOAD_SESSIONS=1000 PGATE_LOAD_WAVES=3 \
+  cargo test --locked -p pgate-proxy --test relay_capacity \
+  measure_local_relay -- --ignored --nocapture
+```
+
+| Variable | Défaut | Signification |
+|---|---:|---|
+| `PGATE_LOAD_SESSIONS` | 1000 | Nombre de sessions à maintenir en même temps, de 1 à 10 000 |
+| `PGATE_LOAD_BATCH` | 32 | Ouvertures parallèles par lot, de 1 à 256 |
+| `PGATE_LOAD_HOLD` | 2 | Durée du plateau en secondes, de 1 à 1 800 |
+| `PGATE_LOAD_BLOCKS` | 1 | Blocs de 8 Kio envoyés par session, de 1 à 1 048 576 |
+| `PGATE_LOAD_WAVES` | 1 | Nombre de cycles dans le même processus, de 1 à 10 000 |
+
+Chaque cycle monte au plafond, exige le refus SQLSTATE `53300` de la connexion
+suivante, puis contrôle chaque bloc à l’aller-retour. Il attend que les
+compteurs de sessions et de relais reviennent à zéro. Une dernière connexion
+doit réussir. Une erreur de transfert, un blocage ou une session qui reste
+comptabilisée font échouer le test.
+
+Pour transporter 2 Gio dans chaque sens, utiliser 32 sessions avec 8 192 blocs.
+Pour un essai d’endurance, 144 cycles de 1 800 secondes représentent au moins
+72 heures de plateau cumulé. Le certificat est renouvelé à chaque cycle.
+Prévoir environ quatre descripteurs de socket et deux ports éphémères par
+session, plus une marge pour le système et les connexions en fin de vie.
+Utiliser une machine dédiée pour les gros volumes et augmenter la charge
+progressivement.
+
+Chaque ligne JSON de résultat donne les percentiles p50, p95, p99 et le
+maximum en microsecondes pour l’ouverture jusqu’à `ReadyForQuery`
+(`connect_us`) et le premier aller-retour (`first_echo_us`). Le temps de
+montée et celui du transfert sont en millisecondes. Les champs
+`rss_full_kib` et `rss_after_kib` donnent la mémoire résidente au plateau
+et après récupération, si disponible. Ces mesures englobent le générateur,
+le relais et la cible dans un seul processus. Comparer les cycles à matériel,
+version de Rust et profil de compilation identiques.
+
+## Simuler des pannes
+
+```sh
+GATEWAY_TEST=1 PGATE_RESILIENCE_TEST=1 bash tests/e2e/engines.sh
+```
+
+Le script démarre ses propres conteneurs Docker, deux processus pgated et
+un répertoire client temporaire. Préparer la console comme pour le
+[développement local](quickstart.md) et utiliser un moteur Docker qui
+autorise la suspension de conteneurs. Les contrôles portent sur les
+services créés par ce test uniquement.
+
+1. Suspendre Keycloak. Vérifier `/healthz` en 200, `/readyz` en 503 et
+   l’identification de la panne par `pgate doctor`. Exécuter une requête
+   avec le certificat de l’agent, puis attendre la reprise de Keycloak.
+2. Suspendre le PostgreSQL d’état, séparé du PostgreSQL cible. Après les
+   cinq secondes de fraîcheur configurées pour le test, exiger un refus
+   `57P03`. Reprendre le service et vérifier une nouvelle requête.
+3. Arrêter la seconde instance. Vérifier que le client qui l’utilise
+   directement signale une erreur et que la première traite toujours les
+   requêtes. Redémarrer la seconde avec sa configuration initiale et vérifier
+   que le même agent peut ouvrir une nouvelle connexion.
+
+Une connexion SQL interrompue ne reprend pas une transaction en cours.
+Le test utilise deux adresses distinctes. En production, valider séparément
+la bascule du répartiteur et le comportement des pools de connexions.

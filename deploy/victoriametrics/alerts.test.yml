@@ -1,0 +1,31 @@
+# From this directory: promtool test rules alerts.test.yml
+rule_files:
+  - alerts.yml
+evaluation_interval: 30s
+tests:
+  - name: A single failure clears but a sustained outage pages only the affected node
+    interval: 30s
+    input_series:
+      - series: 'pgate_readiness_checks_total{job="pgate",instance="first",dependency="keycloak",outcome="failed"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1'
+      - series: 'pgate_readiness_checks_total{job="pgate",instance="second",dependency="store",outcome="failed"}'
+        values: '0 1 2 3 4 5 6 6 6 6 6'
+      - series: 'pgate_readiness_checks_total{job="pgate",instance="first",dependency="store",outcome="disabled"}'
+        values: '0+1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PgateDependencyUnavailable
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: PgateDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              instance: second
+              dependency: store
+              severity: warning
+            exp_annotations:
+              summary: "Repeated store readiness failures on second"
+              description: "Check /readyz and the dependency before restarting pgated. Existing sessions may still be healthy."
+      - eval_time: 5m
+        alertname: PgateDependencyUnavailable
+        exp_alerts: []

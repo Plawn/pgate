@@ -7,15 +7,17 @@
 //! restarting it, which is what a failed liveness check does, would only cut
 //! those.
 
+use crate::metrics::METRICS;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::Mutex;
 
 use r2e::prelude::*;
 use serde::Serialize;
 
 use crate::config::PgateSettings;
-use crate::store::Store;
+use crate::locks::Locks;
 
 /// How long one dependency gets to answer.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(2);
@@ -36,16 +38,16 @@ pub struct Health {
 /// What `/readyz` looks at: the state store and the keys of Keycloak.
 #[derive(Clone)]
 pub struct Readiness {
-    store: Store,
+    locks: Locks,
     jwks_url: String,
     http: reqwest::Client,
     last: Arc<Mutex<Option<(Instant, Health)>>>,
 }
 
 impl Readiness {
-    pub fn new(store: Store, jwks_url: String) -> Self {
+    pub fn new(locks: Locks, jwks_url: String) -> Self {
         Self {
-            store,
+            locks,
             jwks_url,
             http: reqwest::Client::builder()
                 .timeout(CHECK_TIMEOUT)
@@ -61,7 +63,12 @@ impl Readiness {
                 .filter(|(at, _)| at.elapsed() < FRESH)
                 .map(|(_, health)| health.clone())
         };
-        if let Some(health) = recent(&self.last.lock().unwrap_or_else(|e| e.into_inner())) {
+        // One refresh in flight per instance. Waiting callers reuse its result,
+        // including failures. Cancellation drops the async guard.
+        let mut last = self.last.lock().await;
+        if let Some(health) = recent(&last)
+            && (health.checks.get("store") != Some(&"ok") || self.locks.is_fresh())
+        {
             return health;
         }
         let (store, keycloak) = tokio::join!(self.store(), self.keycloak());
@@ -72,32 +79,80 @@ impl Readiness {
             "ok"
         };
         let health = Health { status, checks };
-        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), health.clone()));
+        for (&dependency, &outcome) in &health.checks {
+            METRICS
+                .readiness_checks
+                .with_label_values(&[dependency, outcome])
+                .inc();
+            if last
+                .as_ref()
+                .and_then(|(_, prev)| prev.checks.get(dependency))
+                .copied()
+                != Some(outcome)
+            {
+                if outcome == "failed" {
+                    tracing::warn!(dependency, "readiness check failed")
+                } else if last.is_some() {
+                    tracing::info!(dependency, outcome, "readiness check recovered")
+                }
+            }
+        }
+        *last = Some((Instant::now(), health.clone()));
         health
     }
 
     async fn store(&self) -> &'static str {
-        if !self.store.is_shared() {
+        if !self.locks.store().is_shared() {
             return "disabled";
         }
-        match tokio::time::timeout(CHECK_TIMEOUT, self.store.ping()).await {
-            Ok(Ok(())) => "ok",
+        match tokio::time::timeout(CHECK_TIMEOUT, self.locks.store().ping()).await {
+            Ok(Ok(())) if self.locks.is_fresh() => "ok",
             _ => "failed",
         }
     }
 
     /// The keys tokens are verified with: without them nobody logs in.
     async fn keycloak(&self) -> &'static str {
-        match self.http.get(&self.jwks_url).send().await {
-            Ok(answer) if answer.status().is_success() => "ok",
+        match tokio::time::timeout(CHECK_TIMEOUT, self.has_keys()).await {
+            Ok(Some(true)) => "ok",
             _ => "failed",
         }
+    }
+
+    // Reject a login page or empty key set returned with HTTP 200.
+    // Actual signature verification belongs to the authentication layer.
+    async fn has_keys(&self) -> Option<bool> {
+        let mut response = self
+            .http
+            .get(&self.jwks_url)
+            .send()
+            .await
+            .ok()?
+            .error_for_status()
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.ok()? {
+            if body.len() + chunk.len() > 512 * 1024 {
+                return None;
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let jwks: serde_json::Value = serde_json::from_slice(&body).ok()?;
+        Some(jwks.get("keys")?.as_array()?.iter().any(|key| {
+            key.get("kty")
+                .and_then(|v| v.as_str())
+                .is_some_and(|k| !k.is_empty())
+                && key.get("use").is_none_or(|u| u == "sig")
+        }))
     }
 }
 
 #[producer]
-pub async fn create_readiness(store: Store, settings: PgateSettings) -> Readiness {
-    Readiness::new(store, settings.auth.jwks_url())
+pub async fn create_readiness(locks: Locks, settings: PgateSettings) -> Readiness {
+    Readiness::new(locks, settings.auth.jwks_url())
 }
 
 /// Unauthenticated: names two dependencies and whether they answer.

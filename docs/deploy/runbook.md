@@ -7,6 +7,12 @@ Les commandes `pgate admin` demandent le rôle `pgate-admin`
 l'architecture est dans [Architecture](../project/architecture.md), le déploiement
 dans [Déploiement](deployment.md).
 
+Commencer par `pgate doctor --json` sur le poste concerné. Ajouter `--agent`
+pour vérifier aussi le démon local. Pour le support interne, produire un
+[rapport de diagnostic](../usage/cli.md#diagnostic) avec
+`pgate support-bundle --output diagnostic.json`. Pour reproduire les pannes
+sur des services jetables, voir [Capacité et reprise](resilience.md).
+
 | Symptôme | Entrée |
 |---|---|
 | Un poste, un compte ou un mot de passe est compromis | [Incident de sécurité](#incident-de-sécurité) |

@@ -17,6 +17,7 @@ use r2e::r2e_prometheus::prometheus::{
 use crate::locks::Locks;
 
 pub struct Metrics {
+    pub readiness_checks: IntCounterVec,
     pub db_active: IntGaugeVec,
     pub db_opened: IntCounterVec,
     /// Sessions being relayed, by database.
@@ -58,6 +59,14 @@ fn histogram(name: &str, help: &str) -> HistogramOpts {
 }
 
 pub static METRICS: LazyLock<Metrics> = LazyLock::new(|| Metrics {
+    readiness_checks: IntCounterVec::new(
+        opts(
+            "readiness_checks_total",
+            "Uncached readiness checks by dependency and outcome.",
+        ),
+        &["dependency", "outcome"],
+    )
+    .expect("valid metric"),
     db_active: IntGaugeVec::new(
         opts("db_sessions_active", "Active sessions or HTTP requests"),
         &["database", "engine", "protocol"],
@@ -175,7 +184,8 @@ impl Collector for LocksActive {
 pub fn expose(locks: &Locks) {
     *WATCHED.write().unwrap_or_else(|e| e.into_inner()) = Some(locks.clone());
     let metrics = &*METRICS;
-    let collectors: [Box<dyn Collector>; 15] = [
+    let collectors: [Box<dyn Collector>; 16] = [
+        Box::new(metrics.readiness_checks.clone()),
         Box::new(metrics.db_active.clone()),
         Box::new(metrics.db_opened.clone()),
         Box::new(metrics.sessions_active.clone()),

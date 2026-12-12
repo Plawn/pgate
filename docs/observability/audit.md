@@ -165,6 +165,7 @@ le réseau interne.
 | `pgate_pg_handshake_duration_seconds` | histogramme | de l'acceptation TCP au certificat vérifié |
 | `pgate_pg_upstream_connect_duration_seconds{database,outcome}` | histogramme | connexion et authentification sur la base cible (`ok`, `failed`) |
 | `pgate_certs_issued_total` | compteur | certificats émis |
+| `pgate_readiness_checks_total{dependency,outcome}` | compteur | sondes réellement effectuées par dépendance et résultat, hors cache |
 | `pgate_certs_refused_total{reason}` | compteur | demandes refusées (identité verrouillée…) |
 | `pgate_locks_active` | jauge | verrous en vigueur |
 | `pgate_audit_dropped_total` | compteur | événements d'audit qui n'ont pas atteint la base d'état |
@@ -243,7 +244,15 @@ et l'état de la base d'état autrement que par ses effets.
 ```
 
 `store` vaut `disabled` sans base d'état. `keycloak` est une lecture des
-clés publiques du realm (JWKS). Chaque réponse est gardée 5 s.
+clés publiques du realm (JWKS). Un document vide, une page HTML ou un jeu
+sans clé de signature déclarée échoue même en HTTP 200. La vérification
+cryptographique des jetons reste faite lors de l’authentification.
+Pour la base, il faut à la fois une réponse SQL et un état de révocation
+suffisamment récent. Les appels simultanés partagent un seul contrôle.
+Le résultat est gardé cinq secondes, sauf si l’état de révocation devient
+trop ancien entre-temps. L’alerte `PgateDependencyUnavailable` repose sur
+les contrôles en échec répétés. Interroger `/readyz` régulièrement sur
+chaque instance pour alimenter cette métrique.
 
 Ne **pas** brancher `/readyz` sur ce qui redémarre l'instance. Keycloak en
 panne, une instance sert encore tous ceux qui ont un certificat valide ; base

@@ -1,5 +1,6 @@
 [package]
 name = "pgate-cli"
+default-run = "pgate"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -20,23 +20,6 @@ trap 'rm -f "$log" "$jar"' EXIT
   >"$log" 2>&1 &
 cli=$!
 
-url=""
-for _ in $(seq 1 100); do
-  url="$(grep -Eo 'https?://[^ ]+/protocol/openid-connect/auth[^ ]*' "$log" | head -1 || true)"
-  [[ -n "$url" ]] && break
-  kill -0 "$cli" 2>/dev/null || { cat "$log" >&2; echo "pgate login exited early" >&2; exit 1; }
-  sleep 0.1
-done
-[[ -n "$url" ]] || { cat "$log" >&2; echo "pgate login printed no URL" >&2; exit 1; }
-
-page="$(curl -sS -c "$jar" "$url")"
-action="$(printf '%s' "$page" | sed -n 's/.*<form[^>]*action="\([^"]*\)".*/\1/p' | head -1 | sed 's/&amp;/\&/g')"
-[[ -n "$action" ]] || { echo "no login form at $url" >&2; exit 1; }
-
-back="$(curl -sS -b "$jar" -c "$jar" -o /dev/null -D - "$action" \
-  --data-urlencode "username=$user" --data-urlencode "password=$pass" \
-  | tr -d '\r' | sed -n 's/^[Ll]ocation: //p' | head -1)"
-[[ "$back" == http://127.0.0.1:* ]] || { echo "login refused for $user" >&2; exit 1; }
-curl -sS -o /dev/null "$back"
+source "$(dirname "$0")/authorize.sh"
 
 wait "$cli" || { cat "$log" >&2; exit 1; }

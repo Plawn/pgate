@@ -115,7 +115,7 @@ fn local_connect(access: super::Access, args: Vec<String>) -> Result<()> {
     let tunnel = Tunnel {
         engine: access.engine,
         protocol: access.engine.default_protocol(),
-        dir: access.dir,
+        source: access.dir.into(),
         profile_server: access.profile.server,
         subject: access.profile.identity.sub,
         host: access.endpoint.host,

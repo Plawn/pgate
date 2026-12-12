@@ -15,6 +15,7 @@ pub enum KeyStore {
     File,
     Memory,
     SecureEnclave,
+    Tpm,
 }
 
 impl KeyStore {
@@ -27,11 +28,12 @@ impl KeyStore {
                     Ok(Self::Memory)
                 }
             }
+            Ok("tpm") if cfg!(any(target_os = "linux", windows)) => Ok(Self::Tpm),
             Ok("file") => Ok(Self::File),
             Ok("memory") => Ok(Self::Memory),
             Ok("secure-enclave") if cfg!(target_os = "macos") => Ok(Self::SecureEnclave),
             _ => Err(fail(
-                "PGATE_KEY_STORE must be memory, secure-enclave (macOS), or file",
+                "PGATE_KEY_STORE must be memory, secure-enclave (macOS), tpm (Linux/Windows), or file",
             )),
         }
     }
@@ -150,6 +152,7 @@ impl Profile {
                 KeyStore::File => "file",
                 KeyStore::Memory => "memory",
                 KeyStore::SecureEnclave => "secure-enclave",
+                KeyStore::Tpm => "tpm",
             },
         ] {
             digest.update((field.len() as u64).to_be_bytes());

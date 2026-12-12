@@ -64,6 +64,16 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      - name: Verify TPM signing with an isolated simulator
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y tpm2-tools swtpm libtss2-tcti-swtpm0
+          state="$(mktemp -d)"
+          swtpm socket --tpm2 --tpmstate dir="$state" --server type=tcp,bindaddr=127.0.0.1,port=2321 --ctrl type=tcp,bindaddr=127.0.0.1,port=2322 --flags not-need-init,startup-clear --daemon --pid file="$state/pid"
+          trap 'kill "$(cat "$state/pid")"' EXIT
+          cargo test --locked -p pgate-client --lib simulated_tpm_csr -- --ignored
+
       - uses: actions/setup-python@v5
         if: runner.os == 'Linux'
         with:

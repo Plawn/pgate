@@ -181,6 +181,37 @@ if command -v psql >/dev/null; then
   "$pgate" --profile desktop db connect demo --role demo_ro -- -X -qAt -c "SELECT 42" | grep -qx 42
 fi
 echo "Authenticated child processes OK"
+
+# The isolated session never reads the desktop profile. Only the exact CLI
+# and (optionally) the driver's test executable receive explicit permissions.
+export PGATE_AGENT_BIN="$pgate-agent"
+grants=(--allow "$pgate=demo:demo_ro")
+if [[ ${HODL_AGENT_TEST:-0} == 1 ]]; then
+  hodl_driver=$(cd "$HODL_APP/src-tauri" && cargo test --locked -p hodl --lib --no-run --message-format=json |
+    python3 -c 'import json,sys; print(next(m["executable"] for m in map(json.loads,sys.stdin) if m.get("executable") and m["profile"]["test"]))')
+  for db in demo events warehouse; do grants+=(--allow "$hodl_driver=$db:demo_ro"); done
+fi
+"$PGATE_AGENT_BIN" --no-browser --server "$url" "${grants[@]}" >"$work/agent.login" 2>&1 &
+agent_pid=$!
+pids+=("$agent_pid")
+(
+  log="$work/agent.login" jar="$work/agent.jar" user=alice pass=alice cli=$agent_pid
+  source "$here/authorize.sh"
+)
+for _ in {1..100}; do
+  if grep -q '^pgate-agent ready' "$work/agent.login"; then break; fi
+  kill -0 "$agent_pid" 2>/dev/null || { echo "Agent login failed" >&2; exit 1; }
+  sleep 0.1
+done
+"$pgate" agent ls | grep -qx 'demo  demo_ro'
+"$pgate" agent run demo --role demo_ro -- sh -c 'python3 "$1" "$DATABASE_URL" "SELECT 42"' agent "$here/pgquery.py" | grep -qx 42
+if "$pgate" agent run warehouse --role demo_ro -- true 2>/dev/null; then exit 1; fi
+if [[ ${HODL_AGENT_TEST:-0} == 1 ]]; then
+  "$hodl_driver" --ignored pgate_live_agent >"$work/hodl-agent.out"
+  grep -q '1 passed' "$work/hodl-agent.out"
+  echo "Hodl drivers via isolated agent OK"
+fi
+echo "Isolated agent grants and authenticated tunnel OK"
 for target in demo events warehouse; do
   marker="gateway_${target}_$$"
   "$pgate" --profile desktop db query "$target" --role demo_ro "SELECT '$marker'" | grep -q "$marker"

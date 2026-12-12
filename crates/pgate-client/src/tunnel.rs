@@ -53,13 +53,25 @@ const PROTOCOL_VIOLATION: &str = "08P01";
 /// Not sent to anyone: the client is no longer there.
 const GONE: &str = "08003";
 
+/// A standalone login reads its current generation from disk. The daemon
+/// supplies a live signing identity and trust roots without any profile files.
+pub enum Source {
+    Saved(ProfileDir),
+    Agent(crate::broker::LiveIdentity),
+}
+impl From<ProfileDir> for Source {
+    fn from(dir: ProfileDir) -> Self {
+        Self::Saved(dir)
+    }
+}
+
 pub struct Tunnel {
     pub protocol: pgate_common::Protocol,
     pub profile_server: String,
     pub subject: pgate_common::Sub,
     pub engine: Engine,
     pub local_password: Option<String>,
-    pub dir: ProfileDir,
+    pub source: Source,
     /// The data listener of pgated.
     pub host: String,
     pub port: u16,
@@ -202,8 +214,11 @@ impl Tunnel {
     /// The TLS setup of one connection, from what the profile holds now.
     async fn client_config(&self) -> Result<ClientConfig, Refusal> {
         let login = |what: String| Refusal::new(INVALID_AUTHORIZATION, what);
-        let profile = self
-            .dir
+        let dir = match &self.source {
+            Source::Saved(dir) => dir,
+            Source::Agent(identity) => return identity.config().map_err(|e| login(e.to_string())),
+        };
+        let profile = dir
             .load()
             .map_err(|e| login(e.to_string()))?
             .ok_or_else(|| login("not logged in to pgate any more: run `pgate login`".into()))?;
@@ -225,12 +240,12 @@ impl Tunnel {
         let tls =
             |e: rustls::Error| Refusal::new(CONNECTION_FAILURE, format!("cannot set up TLS: {e}"));
         let private = if profile.key_store != crate::store::KeyStore::File {
-            crate::agent::identity(&self.dir, &profile)
+            crate::agent::identity(dir, &profile)
                 .await
                 .map_err(|e| login(e.to_string()))?
         } else {
-            let cert_path = self.dir.cert_path(&profile);
-            let key_path = self.dir.key_path(&profile);
+            let cert_path = dir.cert_path(&profile);
+            let key_path = dir.key_path(&profile);
             let certificates = CertificateDer::pem_file_iter(&cert_path)
                 .and_then(Iterator::collect::<Result<Vec<_>, _>>)
                 .map_err(|e| unreadable(cert_path, e))?;
@@ -245,7 +260,7 @@ impl Tunnel {
         let builder = ClientConfig::builder_with_provider(crate::tls::provider())
             .with_safe_default_protocol_versions()
             .map_err(tls)?;
-        let builder = match self.dir.endpoint_ca(&profile, self.protocol) {
+        let builder = match dir.endpoint_ca(&profile, self.protocol) {
             Some(path) => {
                 let mut roots = RootCertStore::empty();
                 let anchors = CertificateDer::pem_file_iter(&path)

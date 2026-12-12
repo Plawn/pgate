@@ -32,7 +32,10 @@ impl Session {
         if t.engine == Engine::Postgres {
             return Pg::open(t).await.map(Self::Postgres);
         }
-        let readonly = t.dir.load()?.is_some_and(|p| {
+        let crate::tunnel::Source::Saved(dir) = &t.source else {
+            return Err(query_error("expected a local query profile"));
+        };
+        let readonly = dir.load()?.is_some_and(|p| {
             p.databases.iter().any(|db| {
                 db.name == t.database.as_str()
                     && db.read_only_roles.iter().any(|r| r == t.user.as_str())

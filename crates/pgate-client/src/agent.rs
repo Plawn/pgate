@@ -21,6 +21,13 @@ use std::{
     time::SystemTime,
 };
 
+#[cfg(target_os = "linux")]
+#[path = "agent/linux.rs"]
+mod tpm;
+#[cfg(windows)]
+#[path = "agent/windows.rs"]
+mod tpm;
+
 const SCHEME: SignatureScheme = SignatureScheme::ECDSA_NISTP256_SHA256;
 
 #[derive(Clone)]
@@ -31,6 +38,8 @@ pub(crate) struct Key {
 
 enum Handle {
     Software(Box<rcgen::KeyPair>),
+    #[cfg(any(target_os = "linux", windows))]
+    Tpm(Box<tpm::Key>),
     #[cfg(target_os = "macos")]
     Enclave(security_framework::key::SecKey, Vec<u8>),
 }
@@ -44,6 +53,12 @@ impl fmt::Debug for Key {
 impl Key {
     pub(crate) fn new(store: KeyStore) -> Result<Self> {
         let handle = match store {
+            #[cfg(any(target_os = "linux", windows))]
+            KeyStore::Tpm => Handle::Tpm(Box::new(
+                tpm::Key::create().map_err(|e| fail(format!("TPM signing unavailable: {e}")))?,
+            )),
+            #[cfg(not(any(target_os = "linux", windows)))]
+            KeyStore::Tpm => return Err(fail("TPM profiles require Linux or Windows")),
             KeyStore::Memory | KeyStore::File => Handle::Software(Box::new(
                 rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
                     .map_err(|_| fail("could not generate client key"))?,
@@ -93,6 +108,8 @@ impl PublicKeyData for Key {
     fn der_bytes(&self) -> &[u8] {
         match self.handle.as_ref() {
             Handle::Software(pair) => pair.der_bytes(),
+            #[cfg(any(target_os = "linux", windows))]
+            Handle::Tpm(k) => &k.public,
             #[cfg(target_os = "macos")]
             Handle::Enclave(_, public) => public,
         }
@@ -105,6 +122,8 @@ impl rcgen::SigningKey for Key {
     fn sign(&self, message: &[u8]) -> std::result::Result<Vec<u8>, rcgen::Error> {
         match self.handle.as_ref() {
             Handle::Software(pair) => pair.sign(message),
+            #[cfg(any(target_os = "linux", windows))]
+            Handle::Tpm(k) => k.sign(message).map_err(|_| rcgen::Error::RemoteKeyError),
             #[cfg(target_os = "macos")]
             Handle::Enclave(key, _) => key
                 .create_signature(
@@ -223,6 +242,22 @@ pub(crate) async fn identity(dir: &ProfileDir, p: &Profile) -> Result<Arc<Certif
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires an isolated swtpm on port 2321"]
+    fn simulated_tpm_csr() {
+        use x509_parser::{certification_request::X509CertificationRequest, prelude::FromDer};
+        let key = Key {
+            store: KeyStore::Tpm,
+            handle: Arc::new(Handle::Tpm(Box::new(tpm::Key::simulated().unwrap()))),
+        };
+        assert!(key.file_pem().is_none());
+        let request = rcgen::CertificateParams::default()
+            .serialize_request(&key)
+            .unwrap();
+        let (_, csr) = X509CertificationRequest::from_der(request.der()).unwrap();
+        csr.verify_signature().unwrap();
+    }
     fn signing_roundtrip(store: KeyStore) {
         let key = Key::new(store).unwrap();
         assert!(key.file_pem().is_none());
@@ -255,5 +290,11 @@ mod tests {
     #[ignore = "requires a physical Mac with a Secure Enclave"]
     fn enclave_signs_without_export() {
         signing_roundtrip(KeyStore::SecureEnclave);
+    }
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    #[ignore = "requires a TPM with ECDSA P-256 support"]
+    fn tpm_signs_without_export() {
+        signing_roundtrip(KeyStore::Tpm)
     }
 }

@@ -6,7 +6,7 @@
 mod check;
 pub(crate) mod child;
 pub(crate) mod env;
-mod plan;
+pub(crate) mod plan;
 
 use std::net::SocketAddr;
 
@@ -79,7 +79,7 @@ pub fn run(context: &Context, options: Options) -> Result<()> {
                 profile_server: access.profile.server.clone(),
                 subject: access.profile.identity.sub.clone(),
                 local_password: None,
-                dir: access.dir,
+                source: access.dir.into(),
                 host: access.endpoint.host,
                 port: access.endpoint.port,
                 database: access.database.into_string(),

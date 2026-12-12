@@ -75,10 +75,10 @@ jobs:
           out="target/${{ matrix.target }}/release"
           mkdir dist
           if [ "${{ runner.os }}" = "Windows" ]; then
-            cp "$out/pgate.exe" dist/
-            (cd dist && 7z a -bso0 "$name.zip" pgate.exe && rm pgate.exe)
+            cp "$out/pgate.exe" "$out/pgate-agent.exe" dist/
+            (cd dist && 7z a -bso0 "$name.zip" pgate.exe pgate-agent.exe && rm pgate.exe pgate-agent.exe)
           else
-            tar -C "$out" -czf "dist/$name.tar.gz" pgate
+            tar -C "$out" -czf "dist/$name.tar.gz" pgate pgate-agent
           fi
 
       - uses: actions/upload-artifact@v4

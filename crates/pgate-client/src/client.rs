@@ -14,7 +14,7 @@ use tunnel::{ApplicationName, Connection, Tunnel};
 #[derive(Clone)]
 pub struct PgateClient {
     profile: String,
-    server: String,
+    pub(crate) server: String,
 }
 pub struct Login {
     client: PgateClient,
@@ -245,21 +245,25 @@ impl Login {
     }
     pub async fn complete(self) -> Result<Session> {
         blocking(move || {
-            let redirect = self.callback.redirect_uri();
-            let code = self
-                .callback
-                .wait_for_code(&self.state, Duration::from_secs(180))?;
-            let tokens = oidc::exchange_code(
-                &Http::new(),
-                &self.provider,
-                &self.client_id,
-                &code,
-                &redirect,
-                &self.pkce,
-            )?;
-            self.client.save(self.provider, self.client_id, tokens)
+            let (client, provider, client_id, tokens) = self.exchange()?;
+            client.save(provider, client_id, tokens)
         })
         .await
+    }
+    pub(crate) fn exchange(self) -> Result<(PgateClient, Provider, String, Tokens)> {
+        let redirect = self.callback.redirect_uri();
+        let code = self
+            .callback
+            .wait_for_code(&self.state, Duration::from_secs(180))?;
+        let tokens = oidc::exchange_code(
+            &Http::new(),
+            &self.provider,
+            &self.client_id,
+            &code,
+            &redirect,
+            &self.pkce,
+        )?;
+        Ok((self.client, self.provider, self.client_id, tokens))
     }
 }
 impl Session {
@@ -317,7 +321,7 @@ impl Session {
         let protocol = direct.protocol;
         Tunnel {
             protocol,
-            dir: dir(&self.client.profile)?,
+            source: dir(&self.client.profile)?.into(),
             host: endpoint.host,
             port: endpoint.port,
             database: target.to_string(),

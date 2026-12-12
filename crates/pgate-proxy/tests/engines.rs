@@ -139,7 +139,7 @@ async fn setup_wire(
         subject: alice().sub,
         engine,
         local_password: None,
-        dir,
+        source: dir.into(),
         host: "localhost".into(),
         port,
         database: "analytics".into(),

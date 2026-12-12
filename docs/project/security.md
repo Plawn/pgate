@@ -59,8 +59,9 @@ le lire et joindre le port peut utiliser la base et le rôle de ce tunnel.
 Éviter de journaliser les URL et l'environnement de `pgate run`. Le client
 local communique en clair avec pgate, qui établit le mTLS vers `pgated`.
 
-Il n'y a pas de démon séparé ni de contrôle d'identité par application.
-Un programme exécuté avec le même compte peut, selon les permissions du
+Le [démon facultatif `pgate-agent`](../usage/agent.md) permet de limiter
+une session SSO indépendante à des exécutables, des bases et des rôles.
+Pour un profil classique, un programme exécuté avec le même compte peut, selon les permissions du
 système, utiliser le trousseau ou lancer pgate pour obtenir sa propre session.
 En cas de compromission du poste, verrouiller l'identité et désactiver le
 compte dans Keycloak ([runbook](../deploy/runbook.md#un-poste-ou-un-compte-est-compromis)).

@@ -63,7 +63,7 @@ pub fn proxy(options: ProxyOptions) -> Result<()> {
         profile_server: access.profile.server.clone(),
         subject: access.profile.identity.sub.clone(),
         local_password: None,
-        dir: access.dir,
+        source: access.dir.into(),
         host: endpoint.host.clone(),
         port: endpoint.port,
         database: access.database.into_string(),

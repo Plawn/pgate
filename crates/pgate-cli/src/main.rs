@@ -1,6 +1,7 @@
 //! `pgate` — the user-facing CLI. No r2e here: this binary ships to laptops.
 
 mod admin;
+mod local_agent;
 use pgate_client::callback;
 mod cli;
 mod commands;
@@ -56,6 +57,14 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
         }
         return mcp::serve(cli.profile);
     }
+    if let Command::Agent(cmd) = cli.command {
+        if cli.profile.is_some() {
+            return Err(error::fail(
+                "the agent owns a separate session. Omit --profile",
+            ));
+        }
+        return local_agent::execute(cmd, cli.json);
+    }
     let context = resolve::Context::load(cli.profile)?;
     // `login` and `status` say themselves what they make of a project whose
     // server has no login; every other command needs the profile.
@@ -64,6 +73,7 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
         _ => context.profile_name()?,
     };
     match cli.command {
+        Command::Agent(_) => unreachable!(),
         Command::Login {
             server,
             device,

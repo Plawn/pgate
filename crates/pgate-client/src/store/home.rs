@@ -31,6 +31,10 @@ impl Home {
         Ok(Self { root })
     }
 
+    pub(crate) fn root(&self) -> &std::path::Path {
+        &self.root
+    }
+
     pub fn profile(&self, name: &str) -> ProfileDir {
         ProfileDir {
             name: name.to_owned(),

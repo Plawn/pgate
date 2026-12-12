@@ -7,6 +7,7 @@
 - [Guide utilisateur](usage/user-guide.md)
 - [CLI `pgate`](usage/cli.md)
   - [Fichier projet `.pgate.toml`](usage/project-file.md)
+  - [Démon local `pgate-agent`](usage/agent.md)
   - [`pgate run`](usage/cli-run.md)
   - [Sorties JSON](usage/cli-json.md)
   - [Administration](usage/cli-admin.md)

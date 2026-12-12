@@ -110,7 +110,7 @@ pub(crate) fn tunnel(
         profile_server: access.profile.server.clone(),
         subject: access.profile.identity.sub.clone(),
         local_password: None,
-        dir: access.dir,
+        source: access.dir.into(),
         host: access.endpoint.host,
         port: access.endpoint.port,
         database: access.database.into_string(),

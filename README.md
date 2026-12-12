@@ -35,6 +35,7 @@ Ce que le dépôt livre aujourd'hui :
   query / schema`, `run`, `request`, `admin` ([`docs/usage/cli.md`](docs/usage/cli.md)),
   sorties `--json` ([`docs/usage/cli-json.md`](docs/usage/cli-json.md)), fichier
   `.pgate.toml` d'un dépôt ([`docs/usage/project-file.md`](docs/usage/project-file.md)).
+- **[Démon local `pgate-agent`](docs/usage/agent.md)** avec autorisations par exécutable, base et rôle.
 - **Agents** : `pgate mcp`, serveur MCP en lecture seule
   ([`docs/usage/mcp.md`](docs/usage/mcp.md)), et plugin Claude Code
   ([`docs/usage/claude-code.md`](docs/usage/claude-code.md)).

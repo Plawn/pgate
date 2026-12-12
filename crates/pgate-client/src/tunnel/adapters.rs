@@ -12,9 +12,22 @@ use std::io;
 pub struct Connection {
     address: std::net::SocketAddr,
     password: String,
-    task: tokio::task::JoinHandle<std::convert::Infallible>,
+    guard: Guard,
+}
+enum Guard {
+    Local(tokio::task::JoinHandle<std::convert::Infallible>),
+    Agent { _lease: Box<crate::broker::Stream> },
 }
 impl Connection {
+    pub(crate) fn from_agent(port: u16, password: String, lease: crate::broker::Stream) -> Self {
+        Self {
+            address: ([127, 0, 0, 1], port).into(),
+            password,
+            guard: Guard::Agent {
+                _lease: Box::new(lease),
+            },
+        }
+    }
     pub fn endpoint(&self) -> std::net::SocketAddr {
         self.address
     }
@@ -24,7 +37,9 @@ impl Connection {
 }
 impl Drop for Connection {
     fn drop(&mut self) {
-        self.task.abort()
+        if let Guard::Local(task) = &self.guard {
+            task.abort()
+        }
     }
 }
 pub(super) async fn postgres_auth<S: AsyncRead + AsyncWrite + Unpin>(
@@ -50,7 +65,7 @@ impl Tunnel {
         Ok(Connection {
             address: listener.local(),
             password: listener.password().to_owned(),
-            task: tokio::spawn(listener.relay()),
+            guard: Guard::Local(tokio::spawn(listener.relay())),
         })
     }
     async fn upgrade(&self, tcp: TcpStream) -> io::Result<TlsStream<TcpStream>> {

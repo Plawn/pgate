@@ -19,6 +19,7 @@ fn unix_secs(t: std::time::SystemTime) -> u64 {
 }
 
 mod agent;
+pub mod broker;
 mod client;
 use crate::{
     error::fail,

@@ -35,6 +35,9 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Use the separate pgate-agent session without reading a login profile.
+    #[command(subcommand)]
+    Agent(crate::local_agent::Action),
     /// Log in through Keycloak and obtain a short-lived client certificate.
     Login {
         /// URL of the pgate server. Optional once a profile knows it.

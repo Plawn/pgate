@@ -87,7 +87,10 @@ Si elle est indisponible, l'utilisation d'une clé logicielle demande un choix
 explicite, `PGATE_KEY_STORE=memory`. C'est le mode par défaut sur les autres
 systèmes. La clé reste alors en mémoire dans le processus.
 
-Chaque processus qui ouvre une connexion protégée obtient sa propre clé
+Pour utiliser un TPM sous Linux ou Windows ou pour déléguer une session
+à des applications précises, voir [`pgate-agent`](agent.md).
+
+En mode autonome, chaque processus qui ouvre une connexion protégée obtient sa propre clé
 et son propre certificat avec le jeton de renouvellement. Il les réutilise
 pour la durée du profil et de leur validité. Pour des connexions fréquentes,
 garder un tunnel ouvert évite de solliciter à chaque commande le service

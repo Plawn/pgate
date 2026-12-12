@@ -54,35 +54,12 @@ pub(crate) fn not_logged_in() -> crate::error::CliError {
 pub fn logout(profile: Option<String>) -> Result<()> {
     let home = Home::locate()?;
     let (dir, _) = selected_profile(&home, profile)?;
-    let _guard = dir.lock()?;
-    let Some(profile) = dir.load()? else {
-        // Nothing usable, but a half-written directory may remain.
-        dir.delete(None)?;
-        return Err(not_logged_in());
-    };
-
-    // End the session at the identity provider first: once the local token is
-    // gone nobody can revoke it any more.
-    let revoked = match (
-        dir.load_refresh_token(&profile),
-        &profile.revocation_endpoint,
-    ) {
-        (Some(token), Some(endpoint)) => {
-            oidc::revoke(&Http::new(), endpoint, &profile.client_id, &token)
-        }
-        (None, _) => Ok(()),
-        (Some(_), None) => Err(fail("the identity provider has no revocation endpoint")),
-    };
-
-    dir.delete(Some(&profile))?;
-    if home.current().as_deref() == Some(dir.name.as_str()) {
-        home.clear_current();
-    }
+    let result = pgate_client::logout_profile(&home, &dir.name)?.ok_or_else(not_logged_in)?;
     println!(
         "Logged out of {}: key, certificate and token removed.",
-        profile.server
+        result.server
     );
-    if let Err(e) = revoked {
+    if let Some(e) = result.revocation_error {
         eprintln!(
             "warning: the session could not be revoked at the identity provider ({e}); \
              it ends on its own when it expires"

@@ -187,6 +187,38 @@ mod tests {
     }
 
     #[test]
+    fn logout_removes_only_the_selected_profile_even_without_revocation_endpoint() {
+        let (root, home) = temp_home("logout");
+        for name in ["current", "second"] {
+            home.profile(name)
+                .commit_generation(
+                    &mut sample_profile(name),
+                    None,
+                    NewGeneration {
+                        key_pem: "key",
+                        cert_pem: "cert",
+                        ca_pem: "ca",
+                        server_ca_pem: None,
+                        refresh_token: Some("token"),
+                        token_preference: TokenStorePreference::File,
+                    },
+                )
+                .unwrap();
+        }
+        home.set_current("current").unwrap();
+        assert!(crate::logout_profile(&home, "../current").is_err());
+        let result = crate::logout_profile(&home, "second").unwrap().unwrap();
+        assert!(result.revocation_error.is_some());
+        assert_eq!(home.current().as_deref(), Some("current"));
+        assert!(!home.profile("second").dir.exists());
+        assert!(crate::logout_profile(&home, "second").unwrap().is_none());
+        crate::logout_profile(&home, "current").unwrap().unwrap();
+        assert!(home.current().is_none());
+        assert!(home.profiles().is_empty());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn failed_commit_preserves_previous_generation_intact() {
         let (root, home) = temp_home("rollback");
         let dir = home.profile("prod");

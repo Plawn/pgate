@@ -5,7 +5,7 @@ use error::{fail_as, refused};
 use oidc::{Demand, Pkce, Provider, Tokens};
 use pgate_common::{
     DatabaseName, RoleName,
-    api::{AccessRequest, DatabaseAccess, NewAccessRequest},
+    api::{AccessRequest, AccessRequestsResponse, DatabaseAccess, NewAccessRequest},
 };
 use std::time::{Duration, SystemTime};
 use store::{Home, is_valid_profile_name};
@@ -45,7 +45,56 @@ fn dir(name: &str) -> Result<ProfileDir> {
 fn missing() -> Error {
     fail_as(ErrorKind::NotLoggedIn, "sign in to pgate")
 }
+/// Local deletion succeeded even when the identity provider was unreachable.
+pub struct Logout {
+    pub server: String,
+    pub revocation_error: Option<Error>,
+}
+
+/// Blocking logout shared by desktop and CLI. Missing profiles return None.
+pub fn logout_profile(home: &Home, name: &str) -> Result<Option<Logout>> {
+    if !is_valid_profile_name(name) {
+        return Err(fail("invalid profile name"));
+    }
+    let dir = home.profile(name);
+    let _guard = dir.lock()?;
+    let Some(profile) = dir.load()? else {
+        // Nothing usable, but a half-written directory may remain.
+        dir.delete(None)?;
+        return Ok(None);
+    };
+
+    // End the session at the identity provider first: once the local token is
+    // gone nobody can revoke it any more.
+    let revoked = match (
+        dir.load_refresh_token(&profile),
+        &profile.revocation_endpoint,
+    ) {
+        (Some(token), Some(endpoint)) => {
+            oidc::revoke(&Http::new(), endpoint, &profile.client_id, &token)
+        }
+        (None, _) => Ok(()),
+        (Some(_), None) => Err(fail("the identity provider has no revocation endpoint")),
+    };
+
+    dir.delete(Some(&profile))?;
+    if home.current().as_deref() == Some(dir.name.as_str()) {
+        home.clear_current();
+    }
+    Ok(Some(Logout {
+        server: profile.server,
+        revocation_error: revoked.err(),
+    }))
+}
+
 impl PgateClient {
+    /// Remove a named local profile and attempt to revoke its refresh token.
+    /// This does not terminate existing database sessions.
+    pub async fn logout(profile: &str) -> Result<Logout> {
+        let name = profile.to_owned();
+        blocking(move || logout_profile(&Home::locate()?, &name)?.ok_or_else(missing)).await
+    }
+
     pub fn new(server: &str, profile: &str) -> Result<Self> {
         let (url, server) = normalize_server(server)?;
         if url.scheme() != "https"
@@ -212,6 +261,23 @@ impl Login {
 impl Session {
     pub fn databases(&self) -> &[DatabaseAccess] {
         &self.profile.databases
+    }
+    /// The caller's own requests, most recent first.
+    pub async fn requests(&self) -> Result<Vec<AccessRequest>> {
+        let mut p = self.profile.clone();
+        let name = self.client.profile.clone();
+        blocking(move || {
+            let h = Http::new();
+            let token = session::access_token(&h, &dir(&name)?, &mut p)?;
+            let reply = h.get_auth(&format!("{}/api/v1/requests", p.server), &token)?;
+            if !reply.is_success() {
+                return Err(refused(&reply, reply.reason()));
+            }
+            Ok(reply
+                .json::<AccessRequestsResponse>("access requests")?
+                .requests)
+        })
+        .await
     }
     pub async fn request(&self, request: NewAccessRequest) -> Result<AccessRequest> {
         let mut p = self.profile.clone();

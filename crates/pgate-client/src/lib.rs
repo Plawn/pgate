@@ -25,7 +25,7 @@ use crate::{
     session::Credentials,
     store::{Profile, ProfileDir, TokenStorePreference},
 };
-pub use client::{DirectConnection, Login, PgateClient, Session};
+pub use client::{DirectConnection, Login, Logout, PgateClient, Session, logout_profile};
 pub fn normalize_server(server: &str) -> Result<(url::Url, String)> {
     let url =
         url::Url::parse(server).map_err(|e| fail(format!("invalid server URL `{server}`: {e}")))?;

@@ -73,14 +73,14 @@ impl Key {
             tcti,
         };
         // TPMU_PUBLIC_ID in the native format used by tpm2_createprimary -u.
-        let mut unique = Zeroizing::new([0u8; 68]);
-        for coord in unique.chunks_exact_mut(34) {
+        let mut unique = Zeroizing::new([[0u8; 34]; 2]);
+        for coord in unique.iter_mut() {
             coord[..2].copy_from_slice(&32u16.to_ne_bytes());
             getrandom::fill(&mut coord[2..])
                 .map_err(|_| io::Error::other("random source unavailable"))?;
         }
         let path = handle.dir.path();
-        fs::write(path.join("unique"), &unique[..])?;
+        fs::write(path.join("unique"), unique.as_flattened())?;
         handle.invoke(
             "/usr/bin/tpm2_createprimary",
             &[

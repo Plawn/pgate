@@ -182,6 +182,7 @@ async fn failed_flush_keeps_events_recorded_in_flight_in_order() {
             pending: Mutex::default(),
             recent: Mutex::default(),
             flushing: tokio::sync::Mutex::default(),
+            siem: siem::SiemFanout::default(),
         }),
     };
     for seq in 0..3 {
@@ -217,6 +218,7 @@ async fn failed_flush_drops_oldest_past_pending_max_and_counts_them() {
             pending: Mutex::default(),
             recent: Mutex::default(),
             flushing: tokio::sync::Mutex::default(),
+            siem: siem::SiemFanout::default(),
         }),
     };
     for seq in 0..PENDING_MAX {
@@ -246,6 +248,7 @@ fn concurrent_records_during_requeue_are_never_lost() {
             pending: Mutex::default(),
             recent: Mutex::default(),
             flushing: tokio::sync::Mutex::default(),
+            siem: siem::SiemFanout::default(),
         }),
     };
     let producer = audit.clone();

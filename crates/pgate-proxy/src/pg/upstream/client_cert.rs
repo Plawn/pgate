@@ -34,38 +34,43 @@ impl DatabaseCa {
         Ok(Self::new(authority, ttl))
     }
 
-    /// The CA of `pgate.database_ca`, `None` when it is not configured.
+    /// The CA of `pgate.database_ca`, `None` when it is not configured (PEM-only sync helper).
     pub fn from_settings(settings: &PgateSettings) -> Result<Option<Arc<Self>>, String> {
         let ca = &settings.database_ca;
         let (cert_source, key_source) = match (ca.cert.as_deref(), ca.key.as_deref()) {
-            (None, None) => return Ok(None),
-            (Some(cert), Some(key)) => (cert, key),
+            (None, None) if ca.signer.is_none() => return Ok(None),
+            (Some(cert), Some(key)) if ca.signer.is_none() => (cert, key),
             _ => return Err("pgate.database_ca: cert and key go together".into()),
         };
         let cert_pem = pem_source::read(cert_source, "pgate.database_ca.cert")?;
         let key_pem = pem_source::read(key_source, "pgate.database_ca.key")?;
-        let db_spki = pgate_ca::cert_spki_der(&cert_pem)
-            .map_err(|e| format!("pgate.database_ca.cert: {e}"))?;
-        let user_ca_sources = settings
-            .ca
-            .cert
-            .iter()
-            .chain(settings.ca.trusted.iter());
-        for source in user_ca_sources {
-            if let Ok(user_pem) = pem_source::read(source, "pgate.ca")
-                && let Ok(user_spki) = pgate_ca::cert_spki_der(&user_pem)
-                && user_spki == db_spki
-            {
-                return Err(
-                    "pgate.database_ca shares a key with a user CA (pgate.ca.cert or \
-                     pgate.ca.trusted): it must be a CA of its own, or every user \
-                     certificate would be accepted by the databases"
-                        .into(),
-                );
-            }
-        }
+        ensure_distinct_from_user_ca(settings, &cert_pem)?;
         let ttl = Duration::from_secs(ca.cert_ttl_secs.get());
         Self::from_pem(&cert_pem, &key_pem, ttl).map(|ca| Some(Arc::new(ca)))
+    }
+
+    /// Async loader supporting both PEM keys and remote KMS signers (`pgate.database_ca.signer`).
+    pub async fn from_settings_async(
+        settings: &PgateSettings,
+    ) -> Result<Option<Arc<Self>>, String> {
+        let ca = &settings.database_ca;
+        if ca.signer.is_none() {
+            return Self::from_settings(settings);
+        }
+        if ca.key.is_some() {
+            return Err("set either pgate.database_ca.key or pgate.database_ca.signer, not both".into());
+        }
+        let Some(cert_source) = ca.cert.as_deref() else {
+            return Err("pgate.database_ca.cert is required when signer is configured".into());
+        };
+        let cert_pem = pem_source::read(cert_source, "pgate.database_ca.cert")?;
+        ensure_distinct_from_user_ca(settings, &cert_pem)?;
+        let signer_cfg = ca.signer.as_ref().expect("checked above");
+        let authority = crate::kms::build_authority(&cert_pem, signer_cfg)
+            .await
+            .map_err(|e| format!("pgate.database_ca: {e}"))?;
+        let ttl = Duration::from_secs(ca.cert_ttl_secs.get());
+        Ok(Some(Arc::new(Self::new(authority, ttl))))
     }
 
     /// A certificate for `role` and its key, for one handshake.
@@ -79,4 +84,24 @@ impl DatabaseCa {
             .map_err(|e| UpstreamError::Auth(format!("database CA: {e}")))?;
         Ok((vec![issued.cert_der], PrivateKeyDer::Pkcs8(issued.key_der)))
     }
+}
+
+fn ensure_distinct_from_user_ca(settings: &PgateSettings, cert_pem: &str) -> Result<(), String> {
+    let db_spki =
+        pgate_ca::cert_spki_der(cert_pem).map_err(|e| format!("pgate.database_ca.cert: {e}"))?;
+    let user_ca_sources = settings.ca.cert.iter().chain(settings.ca.trusted.iter());
+    for source in user_ca_sources {
+        if let Ok(user_pem) = pem_source::read(source, "pgate.ca")
+            && let Ok(user_spki) = pgate_ca::cert_spki_der(&user_pem)
+            && user_spki == db_spki
+        {
+            return Err(
+                "pgate.database_ca shares a key with a user CA (pgate.ca.cert or \
+                 pgate.ca.trusted): it must be a CA of its own, or every user \
+                 certificate would be accepted by the databases"
+                    .into(),
+            );
+        }
+    }
+    Ok(())
 }

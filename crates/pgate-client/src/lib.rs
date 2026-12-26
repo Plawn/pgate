@@ -6,6 +6,7 @@ pub mod devices;
 pub mod enterprise;
 pub mod error;
 pub mod http;
+pub mod mdm;
 pub mod oidc;
 pub mod session;
 pub mod store;

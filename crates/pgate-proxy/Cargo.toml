@@ -11,7 +11,10 @@ name = "pgated"
 path = "src/main.rs"
 
 [features]
+default = ["kms-vault", "kms-aws"]
 dev-reload = ["r2e/dev-reload"]
+kms-vault = []
+kms-aws = []
 
 [lints]
 workspace = true
@@ -55,7 +58,9 @@ http = "1"
 # asks for. All four already in the tree through the crates above.
 aws-smithy-types = "1"
 base64 = "0.23"
+rcgen = "0.14"
 ring = "0.17"
+time = "0.3"
 flate2 = "1"
 md-5 = "0.11"
 # The web console: the files build.rs gathers in OUT_DIR, served by r2e. Same

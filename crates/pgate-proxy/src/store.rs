@@ -35,6 +35,7 @@ mod devices;
 mod identities;
 mod locks;
 mod rate;
+pub(crate) mod scim;
 mod sessions;
 
 pub use self::access::ActiveGrant;
@@ -194,6 +195,9 @@ impl Store {
 #[producer]
 pub async fn load_store(settings: PgateSettings) -> Result<Store, BootError> {
     settings.devices.validate(&settings)?;
+    if settings.scim.bearer_token.is_some() && settings.store.url().is_none() {
+        return Err("pgate.scim.bearer_token requires pgate.store.url".into());
+    }
     let store = &settings.store;
     let Some(url) = store.url() else {
         tracing::warn!(

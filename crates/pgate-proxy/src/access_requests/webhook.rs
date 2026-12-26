@@ -5,16 +5,23 @@ use std::time::Duration;
 
 use pgate_common::api::AccessRequest;
 use r2e::rt;
-use serde_json::json;
+use serde_json::{Value, json};
+
+use crate::config::WebhookFormat;
 
 #[derive(Clone)]
 pub struct Webhook {
     http: reqwest::Client,
     url: String,
+    format: WebhookFormat,
 }
 
 impl Webhook {
     pub fn new(url: String, timeout: Duration) -> Self {
+        Self::with_format(url, timeout, WebhookFormat::Generic)
+    }
+
+    pub fn with_format(url: String, timeout: Duration, format: WebhookFormat) -> Self {
         Self {
             http: reqwest::Client::builder()
                 .timeout(timeout)
@@ -22,6 +29,7 @@ impl Webhook {
                 .build()
                 .unwrap_or_default(),
             url,
+            format,
         }
     }
 
@@ -29,7 +37,7 @@ impl Webhook {
     /// exists whether or not anybody could be told.
     pub fn announce(&self, request: &AccessRequest) {
         let (http, url) = (self.http.clone(), self.url.clone());
-        let body = json!({ "text": text(request) });
+        let body = payload(request, self.format);
         let id = request.id.clone();
         drop(rt::spawn(async move {
             let sent = http.post(&url).json(&body).send().await;
@@ -73,6 +81,61 @@ pub fn text(request: &AccessRequest) -> String {
         escape_slack(&request.reason),
         id = request.id,
     )
+}
+
+/// Formats the webhook body according to [`WebhookFormat`].
+pub fn payload(request: &AccessRequest, format: WebhookFormat) -> Value {
+    let summary = text(request);
+    match format {
+        WebhookFormat::Generic => json!({ "text": summary }),
+        WebhookFormat::SlackBlocks => json!({
+            "text": summary,
+            "blocks": [
+                {
+                    "type": "section",
+                    "text": { "type": "mrkdwn", "text": summary }
+                },
+                {
+                    "type": "actions",
+                    "elements": [
+                        {
+                            "type": "button",
+                            "text": { "type": "plain_text", "text": "Approve" },
+                            "style": "primary",
+                            "action_id": "pgate_approve",
+                            "value": request.id.as_str(),
+                        },
+                        {
+                            "type": "button",
+                            "text": { "type": "plain_text", "text": "Deny" },
+                            "style": "danger",
+                            "action_id": "pgate_deny",
+                            "value": request.id.as_str(),
+                        }
+                    ]
+                }
+            ]
+        }),
+        WebhookFormat::TeamsAdaptiveCard => json!({
+            "type": "message",
+            "attachments": [{
+                "contentType": "application/vnd.microsoft.card.adaptive",
+                "content": {
+                    "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                    "type": "AdaptiveCard",
+                    "version": "1.4",
+                    "body": [
+                        { "type": "TextBlock", "text": "pgate Access Request", "weight": "Bolder", "size": "Medium" },
+                        { "type": "TextBlock", "text": summary, "wrap": true }
+                    ],
+                    "actions": [
+                        { "type": "Action.Submit", "title": "Approve", "data": { "action": "approve", "request_id": request.id.as_str() } },
+                        { "type": "Action.Submit", "title": "Deny", "data": { "action": "deny", "request_id": request.id.as_str() } }
+                    ]
+                }
+            }]
+        }),
+    }
 }
 
 /// `5400` → `1h30m`.

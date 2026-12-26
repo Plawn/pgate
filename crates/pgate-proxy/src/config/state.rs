@@ -145,6 +145,16 @@ impl std::fmt::Debug for SyncWebhookSettings {
     }
 }
 
+/// Payload format sent to `pgate.access_requests.webhook_url`.
+#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WebhookFormat {
+    #[default]
+    Generic,
+    SlackBlocks,
+    TeamsAdaptiveCard,
+}
+
 /// Access requests (docs/access/access-requests.md). What can be asked for and who
 /// answers is in the policy; this is about telling people.
 #[derive(Deserialize, Clone, Default)]
@@ -154,8 +164,18 @@ pub struct AccessRequestsSettings {
     /// webhook understands. Unset or empty: nobody is told.
     #[serde(deserialize_with = "super::unset::when_empty")]
     pub webhook_url: Option<String>,
+    /// Payload format (`generic`, `slack_blocks`, or `teams_adaptive_card`).
+    pub webhook_format: WebhookFormat,
     /// How long the announcement may take before it is given up.
     pub webhook_timeout_secs: Option<std::num::NonZeroU64>,
+    /// Slack Signing Secret for verifying interactive callbacks on
+    /// `POST /api/v1/integrations/slack/actions`.
+    #[serde(deserialize_with = "super::unset::when_empty")]
+    pub slack_signing_secret: Option<String>,
+    /// Shared secret for verifying Teams / Power Automate callbacks on
+    /// `POST /api/v1/integrations/teams/actions`.
+    #[serde(deserialize_with = "super::unset::when_empty")]
+    pub teams_webhook_secret: Option<String>,
 }
 
 impl AccessRequestsSettings {
@@ -164,12 +184,15 @@ impl AccessRequestsSettings {
     }
 }
 
-// Hand-written: the URL of an incoming webhook is its own secret.
+// Hand-written: the URL of an incoming webhook and signing secrets are sensitive.
 impl std::fmt::Debug for AccessRequestsSettings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AccessRequestsSettings")
             .field("webhook_url", &self.webhook_url.as_ref().map(|_| "<redacted>"))
+            .field("webhook_format", &self.webhook_format)
             .field("webhook_timeout_secs", &self.webhook_timeout_secs)
+            .field("slack_interactive", &self.slack_signing_secret.is_some())
+            .field("teams_interactive", &self.teams_webhook_secret.is_some())
             .finish()
     }
 }

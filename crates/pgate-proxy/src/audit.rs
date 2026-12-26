@@ -15,6 +15,7 @@
 //! [`RECENT_MAX`] events are kept in memory so that the API still answers.
 
 mod layer;
+pub mod siem;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, RwLock};
@@ -63,6 +64,7 @@ struct Inner {
     recent: Mutex<VecDeque<AuditEvent>>,
     /// One writer at a time: batches reach the store in order.
     flushing: tokio::sync::Mutex<()>,
+    siem: siem::SiemFanout,
 }
 
 /// The trail the events of this process go to. A process runs one `pgated`;
@@ -71,6 +73,16 @@ static CURRENT: RwLock<Option<Audit>> = RwLock::new(None);
 
 impl Audit {
     pub fn new(store: Store, persist: bool, retention: Option<Duration>, instance: &str) -> Self {
+        Self::with_siem(store, persist, retention, instance, siem::SiemFanout::default())
+    }
+
+    pub fn with_siem(
+        store: Store,
+        persist: bool,
+        retention: Option<Duration>,
+        instance: &str,
+        siem: siem::SiemFanout,
+    ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 persisted: persist && store.is_shared(),
@@ -80,6 +92,7 @@ impl Audit {
                 pending: Mutex::default(),
                 recent: Mutex::default(),
                 flushing: tokio::sync::Mutex::default(),
+                siem,
             }),
         }
     }
@@ -95,6 +108,7 @@ impl Audit {
     }
 
     fn record(&self, event: AuditEvent) {
+        self.inner.siem.send(&event);
         if self.inner.persisted {
             let mut pending = self.inner.pending.lock().unwrap_or_else(|e| e.into_inner());
             if pending.len() >= PENDING_MAX {
@@ -191,6 +205,10 @@ impl Audit {
     /// their retention, until `shutdown`; what is waiting then is written.
     pub async fn run(self, shutdown: CancelToken) {
         if !self.inner.persisted {
+            if !self.inner.siem.is_empty() {
+                shutdown.cancelled().await;
+                self.inner.siem.shutdown().await;
+            }
             return;
         }
         let mut flush = tokio::time::interval(FLUSH_INTERVAL);
@@ -227,6 +245,7 @@ impl Audit {
         if let Err(error) = self.flush().await {
             tracing::error!(%error, "the last audit events were not written to the state store");
         }
+        self.inner.siem.shutdown().await;
     }
 }
 
@@ -259,11 +278,13 @@ pub async fn create_audit(
     sessions: Sessions,
     settings: PgateSettings,
 ) -> Result<Audit, BootError> {
-    let audit = Audit::new(
+    let siem = siem::SiemFanout::start(&settings.audit.siem)?;
+    let audit = Audit::with_siem(
         store,
         settings.audit.store,
         settings.audit.retention(),
         sessions.instance(),
+        siem,
     );
     audit.install();
     Ok(audit)

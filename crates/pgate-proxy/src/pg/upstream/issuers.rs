@@ -20,7 +20,7 @@ impl Issuers {
     /// Reads the database CA, and looks for an AWS identity only when a
     /// database asks for one.
     pub async fn from_settings(settings: &PgateSettings) -> Result<Self, String> {
-        let database_ca = DatabaseCa::from_settings(settings)?;
+        let database_ca = DatabaseCa::from_settings_async(settings).await?;
         let by_iam = |database: &DatabaseSettings| database.auth == UpstreamAuthMethod::RdsIam;
         let aws = if settings.databases.values().any(by_iam) {
             let identity = AwsIdentity::from_environment().await?;

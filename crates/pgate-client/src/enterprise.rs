@@ -27,6 +27,12 @@ pub(crate) struct Policy {
     pub stop_on_lock: bool,
     pub max_lifetime_secs: Option<u64>,
     trusted_signers: Option<Vec<String>>,
+    /// Require an MDM-deployed machine certificate when enrolling or renewing.
+    pub require_mdm_cert: bool,
+    /// Optional subject summary / label substring used to select the MDM machine certificate.
+    pub mdm_cert_label: Option<String>,
+    /// Optional issuer CN substring used to select the MDM machine certificate.
+    pub mdm_cert_issuer_cn: Option<String>,
 }
 
 impl Policy {
@@ -48,38 +54,64 @@ impl Policy {
     }
 
     fn load(path: &Path) -> io::Result<Self> {
-        let meta = match path.symlink_metadata() {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return Ok(Self {
-                    allow_file_credentials: true,
-                    ..Self::default()
-                });
+        let local_bytes = match path.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Ok(meta) => {
+                if !meta.is_file() || meta.len() > 65536 {
+                    return Err(io::Error::other(
+                        "expected a regular policy file up to 64 KiB",
+                    ));
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    let parent = path
+                        .parent()
+                        .ok_or_else(|| io::Error::other("missing policy directory"))?
+                        .symlink_metadata()?;
+                    if !parent.is_dir()
+                        || [meta, parent]
+                            .iter()
+                            .any(|m| m.uid() != 0 || m.mode() & 0o022 != 0)
+                    {
+                        return Err(io::Error::other(
+                            "policy directory and file must be protected and owned by root",
+                        ));
+                    }
+                }
+                Some(fs::read(path)?)
             }
-            other => other?,
+            Err(e) => return Err(e),
         };
-        if !meta.is_file() || meta.len() > 65536 {
-            return Err(io::Error::other(
-                "expected a regular policy file up to 64 KiB",
-            ));
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let parent = path
-                .parent()
-                .ok_or_else(|| io::Error::other("missing policy directory"))?
-                .symlink_metadata()?;
-            if !parent.is_dir()
-                || [meta, parent]
-                    .iter()
-                    .any(|m| m.uid() != 0 || m.mode() & 0o022 != 0)
-            {
-                return Err(io::Error::other(
-                    "policy directory and file must be protected and owned by root",
-                ));
+
+        #[cfg(target_os = "macos")]
+        let managed_bytes = macos_managed_preferences::load_forced()?;
+        #[cfg(not(target_os = "macos"))]
+        let managed_bytes: Option<Vec<u8>> = None;
+
+        match (local_bytes, managed_bytes) {
+            (None, None) => Ok(Self {
+                allow_file_credentials: true,
+                ..Self::default()
+            }),
+            (Some(local), None) => Self::parse(&local),
+            (None, Some(managed)) => Self::parse(&managed),
+            (Some(local), Some(managed)) => {
+                // Merge MDM managed preferences on top of the local policy so a
+                // partial .mobileconfig never drops existing local restrictions
+                // (such as `trusted_signers`).
+                let mut base: serde_json::Map<String, serde_json::Value> =
+                    serde_json::from_slice(&local).map_err(io::Error::other)?;
+                let overlay: serde_json::Map<String, serde_json::Value> =
+                    serde_json::from_slice(&managed).map_err(io::Error::other)?;
+                for (k, v) in overlay {
+                    base.insert(k, v);
+                }
+                let merged = serde_json::to_vec(&serde_json::Value::Object(base))
+                    .map_err(io::Error::other)?;
+                Self::parse(&merged)
             }
         }
-        Self::parse(&fs::read(path)?)
     }
 
     pub(crate) fn check_token(&self, file: bool) -> Result<()> {
@@ -173,6 +205,56 @@ pub(crate) fn verify_self(role: &str) -> Result<()> {
             .map_err(|e| fail(e.to_string()))?;
     }
     Ok(())
+}
+
+/// Reads MDM-enforced macOS Managed Preferences from
+/// `/Library/Managed Preferences/com.pgate.policy.plist` (written by macOS MDM
+/// profile installation, owned by root:wheel). Both binary and XML plists are
+/// converted safely to JSON via `/usr/bin/plutil` without any `unsafe` FFI.
+#[cfg(target_os = "macos")]
+mod macos_managed_preferences {
+    use std::io;
+    use std::os::unix::fs::MetadataExt;
+    use std::path::Path;
+    use std::process::Command;
+
+    const MANAGED_PLIST: &str = "/Library/Managed Preferences/com.pgate.policy.plist";
+
+    pub(super) fn load_forced() -> io::Result<Option<Vec<u8>>> {
+        let path = Path::new(MANAGED_PLIST);
+        let meta = match path.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            other => other?,
+        };
+        if !meta.is_file() || meta.len() > 65536 {
+            return Err(io::Error::other(
+                "expected a regular managed preferences plist up to 64 KiB",
+            ));
+        }
+        let parent = path
+            .parent()
+            .ok_or_else(|| io::Error::other("missing managed preferences directory"))?
+            .symlink_metadata()?;
+        if !parent.is_dir()
+            || [meta, parent]
+                .iter()
+                .any(|m| m.uid() != 0 || m.mode() & 0o022 != 0)
+        {
+            return Err(io::Error::other(
+                "managed preferences directory and plist must be owned by root and not writable by group/other",
+            ));
+        }
+        let output = Command::new("/usr/bin/plutil")
+            .args(["-convert", "json", "-o", "-", MANAGED_PLIST])
+            .output()?;
+        if !output.status.success() {
+            return Err(io::Error::other(format!(
+                "plutil failed to parse {MANAGED_PLIST}: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        Ok(Some(output.stdout))
+    }
 }
 
 #[cfg(test)]

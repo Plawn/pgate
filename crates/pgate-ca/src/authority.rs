@@ -13,6 +13,7 @@ use rustls_pki_types::pem::PemObject;
 use time::OffsetDateTime;
 
 use crate::extension::{self, IDENTITY_OID};
+use crate::signer::{CaSigner, DynSigner, PemSigner};
 use crate::{CaError, serial_to_string};
 
 /// Certificates are valid slightly before their issuance time, so that a
@@ -43,7 +44,7 @@ pub struct IssuedCertificate {
 ///
 /// It only ever sees CSRs: the user's private key never leaves their machine.
 pub struct CertificateAuthority {
-    pub(crate) issuer: Issuer<'static, KeyPair>,
+    pub(crate) issuer: Issuer<'static, DynSigner>,
     cert_der: CertificateDer<'static>,
     cert_pem: String,
 }
@@ -86,8 +87,13 @@ impl CertificateAuthority {
 
     /// Loads a CA from its PEM certificate and PEM private key (PKCS#8).
     pub fn from_pem(cert_pem: &str, key_pem: &str) -> Result<Self, CaError> {
-        let key = KeyPair::from_pem(key_pem)
-            .map_err(|e| CaError::InvalidCa(format!("private key: {e}")))?;
+        let signer = PemSigner::from_pem(key_pem)?;
+        Self::from_signer(cert_pem, signer)
+    }
+
+    /// Loads a CA from its PEM certificate and a pluggable [`CaSigner`] backend
+    /// (Vault Transit, AWS KMS, PKCS#11 HSM, or local PEM).
+    pub fn from_signer(cert_pem: &str, signer: impl CaSigner) -> Result<Self, CaError> {
         let cert_der = CertificateDer::from_pem_slice(cert_pem.as_bytes())
             .map_err(|e| CaError::InvalidCa(format!("certificate: {e}")))?;
 
@@ -101,13 +107,13 @@ impl CertificateAuthority {
                 "CA certificate is expired or not yet valid".into(),
             ));
         }
-        if x509.public_key().subject_public_key.data.as_ref() != key.public_key_raw() {
+        if x509.public_key().subject_public_key.data.as_ref() != signer.public_key_raw() {
             return Err(CaError::InvalidCa(
-                "certificate and private key do not match".into(),
+                "certificate and signing key do not match".into(),
             ));
         }
 
-        let issuer = Issuer::from_ca_cert_der(&cert_der, key)
+        let issuer = Issuer::from_ca_cert_der(&cert_der, DynSigner(Box::new(signer)))
             .map_err(|e| CaError::InvalidCa(format!("certificate: {e}")))?;
         Ok(Self {
             issuer,
@@ -196,6 +202,21 @@ impl CertificateAuthority {
         let cert = params
             .signed_by(&csr.public_key, &self.issuer)
             .map_err(|e| CaError::Signing(e.to_string()))?;
+
+        // Verify the signature locally against our CA certificate so a remote
+        // KMS/Vault key mismatch or rotation can never emit an unusable cert.
+        let (_, issued_x509) = x509_parser::parse_x509_certificate(cert.der().as_ref())
+            .map_err(|e| CaError::Signing(format!("parse issued cert: {e}")))?;
+        let (_, ca_x509) = x509_parser::parse_x509_certificate(self.cert_der.as_ref())
+            .map_err(|e| CaError::InvalidCa(format!("parse CA cert: {e}")))?;
+        issued_x509
+            .verify_signature(Some(ca_x509.public_key()))
+            .map_err(|e| {
+                CaError::Signing(format!(
+                    "issued certificate signature failed local CA verification: {e}"
+                ))
+            })?;
+
         Ok(IssuedCertificate {
             pem: cert.pem(),
             serial: serial_string,

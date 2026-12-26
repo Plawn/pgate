@@ -99,9 +99,91 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  macos-pkg:
+    name: pgate macOS installer (.pkg)
+    needs: cli
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pgate-aarch64-apple-darwin
+          path: dist-arm64
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pgate-x86_64-apple-darwin
+          path: dist-x86_64
+
+      - name: Import Apple signing certificates into ephemeral keychain
+        env:
+          APP_P12_B64: ${{ secrets.APPLE_DEVELOPER_ID_APP_P12 }}
+          APP_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_APP_PASSWORD }}
+          INSTALLER_P12_B64: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_P12 }}
+          INSTALLER_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER_PASSWORD }}
+          NOTARY_KEY_B64: ${{ secrets.APPLE_NOTARY_PRIVATE_KEY }}
+        run: |
+          if [ -z "${APP_P12_B64:-}" ] || [ -z "${INSTALLER_P12_B64:-}" ]; then
+            echo "Apple Developer ID .p12 secrets not configured; skipping keychain import"
+            exit 0
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/pgate-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+          printf '%s' "$APP_P12_B64" | base64 --decode > "$RUNNER_TEMP/app.p12"
+          printf '%s' "$INSTALLER_P12_B64" | base64 --decode > "$RUNNER_TEMP/installer.p12"
+          security import "$RUNNER_TEMP/app.p12" -P "$APP_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/installer.p12" -P "$INSTALLER_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+          if [ -n "${NOTARY_KEY_B64:-}" ]; then
+            printf '%s' "$NOTARY_KEY_B64" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+            chmod 0600 "$RUNNER_TEMP/notary.p8"
+            echo "APPLE_NOTARY_KEY_PATH=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build universal binaries and macOS .pkg
+        env:
+          APPLE_DEVELOPER_ID_APP: ${{ secrets.APPLE_DEVELOPER_ID_APP }}
+          APPLE_DEVELOPER_ID_INSTALLER: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+          PGATE_SIGNING_KEY_URI: ${{ secrets.PGATE_SIGNING_KEY_URI }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p arm64 x86_64 universal dist
+          tar -xzf dist-arm64/*.tar.gz -C arm64
+          tar -xzf dist-x86_64/*.tar.gz -C x86_64
+          for bin in pgate pgate-agent pgate-session; do
+            lipo -create "arm64/$bin" "x86_64/$bin" -output "universal/$bin"
+            chmod 0755 "universal/$bin"
+          done
+          if [ -n "${APPLE_DEVELOPER_ID_APP:-}" ] && [ -n "${APPLE_DEVELOPER_ID_INSTALLER:-}" ]; then
+            sh scripts/build-macos-pkg.sh "$version" universal "dist/pgate-${GITHUB_REF_NAME}-universal-apple-darwin.pkg"
+          else
+            sh scripts/build-macos-pkg.sh --unsigned "$version" universal "dist/pgate-${GITHUB_REF_NAME}-universal-apple-darwin-unsigned.pkg"
+          fi
+
+      - name: Clean up ephemeral keychain and keys
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/app.p12" "$RUNNER_TEMP/installer.p12" "$RUNNER_TEMP/notary.p8"
+          security delete-keychain "$RUNNER_TEMP/pgate-signing.keychain-db" 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pgate-macos-pkg
+          path: dist/*.pkg
+          if-no-files-found: error
+
   publish:
     name: publish
-    needs: cli
+    needs: [cli, macos-pkg]
     permissions:
       contents: write
       id-token: write

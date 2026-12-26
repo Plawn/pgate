@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  pgate Managed Preferences profile for macOS MDM (Jamf, Kandji, Mosyle, Fleet, Intune).
+  Values deployed here are enforced by CFPreferences (CFPreferencesAppValueIsForced = true)
+  and take precedence over /Library/Preferences/pgate/policy.json.
+-->
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>PayloadType</key>
+            <string>com.pgate.policy</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+            <key>PayloadIdentifier</key>
+            <string>com.pgate.policy.settings</string>
+            <key>PayloadUUID</key>
+            <string>A1B2C3D4-E5F6-4789-ABCD-000000000001</string>
+            <key>PayloadDisplayName</key>
+            <string>pgate Machine Policy</string>
+            <key>allow_file_credentials</key>
+            <false/>
+            <key>require_hardware_key</key>
+            <true/>
+            <key>require_user_verification</key>
+            <true/>
+            <key>stop_on_lock</key>
+            <true/>
+            <key>max_lifetime_secs</key>
+            <integer>3600</integer>
+            <key>require_mdm_cert</key>
+            <true/>
+            <key>mdm_cert_issuer_cn</key>
+            <string>Corp MDM CA</string>
+        </dict>
+    </array>
+    <key>PayloadDisplayName</key>
+    <string>pgate Enterprise Policy</string>
+    <key>PayloadIdentifier</key>
+    <string>com.pgate.policy.profile</string>
+    <key>PayloadOrganization</key>
+    <string>Your Organization</string>
+    <key>PayloadScope</key>
+    <string>System</string>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>A1B2C3D4-E5F6-4789-ABCD-000000000000</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+</dict>
+</plist>

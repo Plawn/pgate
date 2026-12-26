@@ -46,8 +46,11 @@ pub struct DatabaseCaSettings {
     #[serde(deserialize_with = "unset::when_empty")]
     pub cert: Option<String>,
     /// Path or inline PEM of its private key: a file, a mounted secret, or inline PEM.
+    /// Omit when `signer` is set (Vault Transit or AWS KMS).
     #[serde(deserialize_with = "unset::when_empty")]
     pub key: Option<String>,
+    /// Optional remote KMS signer replacing `key`.
+    pub signer: Option<crate::kms::CaSignerConfig>,
     /// Lifetime of the certificate of one session. It only has to outlive
     /// the handshake. Never zero: `pgated` does not start on `0`.
     pub cert_ttl_secs: NonZeroU64,
@@ -62,6 +65,7 @@ impl std::fmt::Debug for DatabaseCaSettings {
                 &self.cert.as_deref().map(crate::pem_source::describe),
             )
             .field("key", &self.key.as_deref().map(crate::pem_source::describe))
+            .field("signer", &self.signer)
             .field("cert_ttl_secs", &self.cert_ttl_secs)
             .finish()
     }
@@ -72,6 +76,7 @@ impl Default for DatabaseCaSettings {
         Self {
             cert: None,
             key: None,
+            signer: None,
             cert_ttl_secs: NonZeroU64::new(300).expect("not zero"),
         }
     }

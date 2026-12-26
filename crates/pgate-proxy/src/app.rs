@@ -18,7 +18,9 @@ pub mod controllers;
 pub mod directory_sync;
 pub mod devices;
 pub mod env;
+pub mod kms;
 pub mod locks;
+pub mod mdm;
 pub mod memberships;
 pub mod metrics;
 pub mod pem_source;
@@ -39,8 +41,11 @@ use controllers::console::ConsoleController;
 use controllers::databases::DatabasesController;
 use controllers::health::HealthController;
 use controllers::info::{InfoController, ProxyController};
+use controllers::integrations::IntegrationsController;
+use controllers::mdm::MdmController;
 use controllers::recordings::RecordingsController;
 use controllers::requests::RequestsController;
+use controllers::scim::ScimController;
 use controllers::sync::SyncController;
 use env::{AppEnv, setup_env};
 use pg::listener::PgListener;
@@ -72,6 +77,7 @@ impl App for PgatedApp {
             .register::<security::CreateJwtValidator>()
             .register::<store::LoadStore>()
             .register::<attestation::LoadAttestation>()
+            .register::<mdm::LoadMdmVerifier>()
             .register::<locks::CreateLocks>()
             .register::<sessions::CreateSessions>()
             .register::<access_requests::CreateGrants>()
@@ -104,6 +110,7 @@ impl App for PgatedApp {
             .plugin(Executor)
             .plugin(PgListener)
             .plugin(directory_sync::DirectorySyncPlugin)
+            .plugin(mdm::MdmSyncPlugin)
             .try_build_state()
             .await?
             .with_layer_fn(move |routes| {
@@ -121,7 +128,10 @@ impl App for PgatedApp {
             .register_controller::<AdminController>()
             .register_controller::<RecordingsController>()
             .register_controller::<RequestsController>()
+            .register_controller::<IntegrationsController>()
+            .register_controller::<ScimController>()
             .register_controller::<SyncController>()
+            .register_controller::<MdmController>()
             .register_controller::<HealthController>())
     }
 }

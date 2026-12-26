@@ -190,6 +190,7 @@ pub(crate) fn issue(
         device_capable: true,
         device: None,
     };
+    let require_mdm = crate::enterprise::policy()?.require_mdm_cert;
     let mut reply = http.post_json(&endpoint, access_token, &request)?;
     let mut expected = None;
     if reply.status == 202 {
@@ -198,6 +199,10 @@ pub(crate) fn issue(
         expected = Some((challenge.sub, id));
         request.device = Some(proof);
         reply = http.post_json(&format!("{endpoint}/device"), access_token, &request)?;
+    } else if require_mdm && reply.status == 200 {
+        return Err(fail(
+            "machine policy requires an MDM-verified device certificate, but the server did not request device proof",
+        ));
     }
     match reply.status {
         200 => {}
@@ -242,11 +247,11 @@ pub(crate) fn issue(
 
     if let Some((sub, id)) = expected
         && (certificate.identity.sub.as_str() != sub
-            || certificate
-                .identity
-                .device
-                .as_ref()
-                .is_none_or(|d| d.id != id || d.tpm_attested != request.attestation.is_some()))
+            || certificate.identity.device.as_ref().is_none_or(|d| {
+                d.id != id
+                    || d.tpm_attested != request.attestation.is_some()
+                    || (require_mdm && !d.mdm_verified)
+            }))
     {
         return Err(fail("issued certificate does not match device enrollment"));
     }

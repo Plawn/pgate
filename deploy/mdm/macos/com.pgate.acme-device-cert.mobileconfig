@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Sample macOS ACME Managed Device Attestation profile (macOS 13.1+ / Apple Silicon).
+  Provisions a hardware-bound machine certificate in the Secure Enclave / System Keychain.
+  Replace DirectoryURL, ClientIdentifier (MDM variable such as $SERIALNUMBER), and
+  HardwareBound/Attest settings according to your ACME CA (Smallstep, Vault, etc.).
+-->
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>PayloadType</key>
+            <string>com.apple.security.acme</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+            <key>PayloadIdentifier</key>
+            <string>com.pgate.acme.device-cert</string>
+            <key>PayloadUUID</key>
+            <string>B1B2C3D4-E5F6-4789-ABCD-000000000001</string>
+            <key>PayloadDisplayName</key>
+            <string>pgate MDM Machine Certificate (ACME)</string>
+            <key>DirectoryURL</key>
+            <string>https://ca.example.com/acme/device-attest/directory</string>
+            <key>ClientIdentifier</key>
+            <string>$SERIALNUMBER</string>
+            <key>HardwareBound</key>
+            <true/>
+            <key>Attest</key>
+            <true/>
+            <key>KeyType</key>
+            <string>ECSECPrimeRandom</string>
+            <key>KeySize</key>
+            <integer>256</integer>
+            <key>Subject</key>
+            <array>
+                <array>
+                    <array>
+                        <string>CN</string>
+                        <string>$SERIALNUMBER</string>
+                    </array>
+                </array>
+            </array>
+            <key>ExtendedKeyUsage</key>
+            <array>
+                <string>1.3.6.1.5.5.7.3.2</string>
+            </array>
+        </dict>
+    </array>
+    <key>PayloadDisplayName</key>
+    <string>pgate MDM Machine Certificate</string>
+    <key>PayloadIdentifier</key>
+    <string>com.pgate.acme.profile</string>
+    <key>PayloadOrganization</key>
+    <string>Your Organization</string>
+    <key>PayloadScope</key>
+    <string>System</string>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>B1B2C3D4-E5F6-4789-ABCD-000000000000</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+</dict>
+</plist>

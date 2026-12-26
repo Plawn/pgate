@@ -81,6 +81,7 @@ pub(crate) fn prove(
         ));
     }
     let key = signing_key(server, &challenge.sub)?;
+    let mdm = crate::mdm::prove(&challenge.sub, &challenge.nonce, csr)?;
     let mut proof = DeviceProof {
         public_key: STANDARD.encode(key.public_key().as_ref()),
         nonce: challenge.nonce,
@@ -95,6 +96,7 @@ pub(crate) fn prove(
             KeyStore::Tpm => "tpm",
         }
         .into(),
+        mdm,
     };
     proof.signature = STANDARD.encode(key.sign(&proof.message(&challenge.sub, csr)).as_ref());
     Ok((fingerprint(&key), proof))

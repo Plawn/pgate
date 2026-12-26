@@ -17,11 +17,15 @@ mod authority;
 mod client;
 mod error;
 pub mod extension;
+pub mod mdm;
+pub mod signer;
 mod trust;
 
 pub use authority::{CertificateAuthority, GeneratedCa, IssuedCertificate};
 pub use client::ClientCredentials;
 pub use error::CaError;
+pub use mdm::{MdmTrustStore, SerialSource, VerifiedMdmCert};
+pub use signer::{CaSigner, PemSigner, ca_public_key_info};
 pub use trust::{TrustStore, VerifiedCertificate, read_certificate};
 
 /// Extract the signed, uncompressed SEC1 point for TPM name verification.

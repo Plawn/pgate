@@ -69,18 +69,34 @@ impl UserCa {
 #[producer]
 pub async fn load_user_ca(settings: PgateSettings) -> Result<UserCa, BootError> {
     let ca = &settings.ca;
-    let (Some(cert), Some(key)) = (&ca.cert, &ca.key) else {
+    let Some(cert) = &ca.cert else {
         return Err(
-            "pgate.ca.cert and pgate.ca.key are not set; create the user CA with \
+            "pgate.ca.cert is not set; create the user CA with \
              `pgated ca init --cert <file> --key <file>`"
                 .into(),
         );
     };
-    let authority = CertificateAuthority::from_pem(
-        &pem_source::read(cert, "CA certificate")?,
-        &pem_source::read(key, "CA private key")?,
-    )
-    .map_err(|e| format!("user CA ({}): {e}", pem_source::describe(cert)))?;
+    let cert_pem = pem_source::read(cert, "CA certificate")?;
+    let authority = match (&ca.key, &ca.signer) {
+        (Some(_), Some(_)) => {
+            return Err("set either pgate.ca.key or pgate.ca.signer, not both".into());
+        }
+        (None, Some(signer_cfg)) => crate::kms::build_authority(&cert_pem, signer_cfg)
+            .await
+            .map_err(|e| format!("user CA ({}): {e}", pem_source::describe(cert)))?,
+        (Some(key), None) => CertificateAuthority::from_pem(
+            &cert_pem,
+            &pem_source::read(key, "CA private key")?,
+        )
+        .map_err(|e| format!("user CA ({}): {e}", pem_source::describe(cert)))?,
+        (None, None) => {
+            return Err(
+                "pgate.ca.key (or pgate.ca.signer) is not set; create the user CA with \
+                 `pgated ca init --cert <file> --key <file>`"
+                    .into(),
+            );
+        }
+    };
     let trusted = ca
         .trusted
         .iter()

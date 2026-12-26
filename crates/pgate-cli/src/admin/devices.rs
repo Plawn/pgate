@@ -62,9 +62,19 @@ fn display(list: &Inventory) -> String {
         );
         let _ = writeln!(
             table,
-            "  reported: {} / {} / {}   TPM verified: {}   last seen (unix): {}",
-            d.os, d.version, d.key_store, d.tpm_attested, d.last_seen
+            "  reported: {} / {} / {}   TPM: {}   MDM: {} ({})   posture: {}   last seen (unix): {}",
+            d.os,
+            d.version,
+            d.key_store,
+            d.tpm_attested,
+            d.mdm_verified,
+            d.mdm_serial.as_deref().unwrap_or("-"),
+            d.posture_status,
+            d.last_seen
         );
+        if let Some(reason) = &d.posture_reason {
+            let _ = writeln!(table, "  posture reason: {reason}");
+        }
         if let (Some(author), Some(reason)) = (&d.decided_by, &d.reason) {
             let _ = writeln!(table, "  {author}: {reason}");
         }

@@ -260,13 +260,95 @@ impl AdminController {
         );
         Ok(Json(session))
     }
+
+    /// Lists all immutable external identity bindings (Slack/Teams -> canonical sub).
+    #[get("/external-identities")]
+    #[guard(ApiRateLimit::spec())]
+    async fn external_identities(
+        &self,
+    ) -> Result<Json<Vec<crate::store::scim::ExternalIdentityRecord>>, HttpError> {
+        admin(&self.user, &self.locks)?;
+        self.locks
+            .store()
+            .list_external_identities()
+            .await
+            .map(Json)
+            .map_err(store_error)
+    }
+
+    /// Creates or updates an immutable external identity binding for interactive JIT approvals.
+    #[post("/external-identities")]
+    #[guard(ApiRateLimit::spec())]
+    async fn bind_external_identity(
+        &self,
+        Json(body): Json<crate::store::scim::ExternalIdentityRecord>,
+    ) -> Result<Json<crate::store::scim::ExternalIdentityRecord>, HttpError> {
+        let author = admin(&self.user, &self.locks)?;
+        if !matches!(body.provider.as_str(), "slack" | "teams") {
+            return Err(HttpError::bad_request("provider must be `slack` or `teams`"));
+        }
+        for (name, val) in [
+            ("tenant_id", body.tenant_id.as_str()),
+            ("external_user_id", body.external_user_id.as_str()),
+            ("sub", body.sub.as_str()),
+        ] {
+            if val.trim().is_empty() || val.len() > 256 || val.chars().any(char::is_control) {
+                return Err(HttpError::bad_request(format!("invalid {name}")));
+            }
+        }
+        self.locks
+            .store()
+            .bind_external_identity(&body)
+            .await
+            .map_err(store_error)?;
+        tracing::info!(
+            target: "pgate::audit",
+            event = "external_identity_bound",
+            provider = %body.provider,
+            tenant_id = %body.tenant_id,
+            external_user_id = %body.external_user_id,
+            sub = %body.sub,
+            %author,
+            "external identity bound"
+        );
+        Ok(Json(body))
+    }
+
+    /// Removes an external identity binding.
+    #[delete("/external-identities/{provider}/{tenant_id}/{external_user_id}")]
+    #[guard(ApiRateLimit::spec())]
+    async fn delete_external_identity(
+        &self,
+        Path((provider, tenant_id, external_user_id)): Path<(String, String, String)>,
+    ) -> Result<StatusCode, HttpError> {
+        let author = admin(&self.user, &self.locks)?;
+        let removed = self
+            .locks
+            .store()
+            .delete_external_identity(&provider, &tenant_id, &external_user_id)
+            .await
+            .map_err(store_error)?;
+        if !removed {
+            return Err(HttpError::not_found("external identity binding not found"));
+        }
+        tracing::warn!(
+            target: "pgate::audit",
+            event = "external_identity_unbound",
+            %provider,
+            %tenant_id,
+            %external_user_id,
+            %author,
+            "external identity unbound"
+        );
+        Ok(StatusCode::NO_CONTENT)
+    }
 }
 
 /// The administrator's user name, or the refusal for anybody else: a lock
-/// holds here as on every other route, administrator or not.
+/// or a withdrawn `admin_groups` membership holds here as on every other route.
 pub(super) fn admin(user: &PgateIdentity, locks: &Locks) -> Result<Username, HttpError> {
     let identity = user.identity();
-    if !identity.is_admin {
+    if !user.is_admin_effective(locks) {
         return Err(HttpError::forbidden("this needs the pgate administrator role"));
     }
     ensure_unlocked(locks, &identity.sub).map_err(|(_, refusal)| refusal)?;

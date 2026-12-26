@@ -40,6 +40,7 @@ async fn request(
         os: "test".into(),
         version: "0.1".into(),
         key_store: "tpm".into(),
+        mdm: None,
     };
     device.signature = STANDARD.encode(key.sign(&device.message(&challenge.sub, csr)).as_ref());
     json!({"csr":csr,"device_capable":true,"device":device})

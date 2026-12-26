@@ -159,3 +159,50 @@ enregistrée. Elle ne mesure ni l’état de démarrage du poste ni l’identit�
 de l’application. La vérification utilisateur de l’agent reste locale.
 Le serveur ne peut pas distinguer une AK logicielle enregistrée par erreur
 d’une AK matérielle légitime sur la seule base de sa clé publique.
+
+## Exiger un poste sous MDM (macOS / générique)
+
+Pour imposer qu’un poste macOS (ou tout autre OS géré) soit enrôlé dans un
+MDM (Jamf, Kandji, Mosyle, Fleet, Intune…) sans dépendre d’un vendeur unique :
+
+1. **Pousser un certificat machine via le MDM** (profil ACME Apple Silicon
+   avec Secure Enclave — exemple dans `deploy/mdm/macos/com.pgate.acme-device-cert.mobileconfig` —
+   ou SCEP) signé par votre CA MDM interne.
+2. **Pousser les Managed Preferences macOS** (`deploy/mdm/macos/com.pgate.policy.mobileconfig`)
+   sur le domaine `com.pgate.policy` (`require_mdm_cert: true`,
+   `mdm_cert_issuer_cn: "Corp MDM CA"`). Le fichier géré par MDM
+   `/Library/Managed Preferences/com.pgate.policy.plist` (vérifié `root:wheel`,
+   sans écriture groupe/autres) est fusionné par clé par-dessus
+   `/Library/Preferences/pgate/policy.json`, de sorte qu'un profil partiel ne
+   supprime pas les restrictions locales existantes (comme `trusted_signers`).
+3. **Configurer `pgated`** pour vérifier la CA MDM et exiger le niveau
+   `managed` (globalement ou par base/rôle) :
+
+   ```yaml
+   pgate:
+     devices:
+       mode: managed
+       default: managed
+       mdm:
+         ca_certs:
+           - /etc/pgated/mdm-ca.pem
+         serial_source: cn
+         webhook_secret: "${PGATE_MDM_WEBHOOK_SECRET}"
+         max_posture_age_secs: 3600
+         # Optionnel : synchronisation pull générique (Jamf, Kandji, Fleet, Intune…)
+         provider:
+           name: mdm
+           url: "https://mdm.example.com/api/devices/{serial}"
+           auth_header: Authorization
+           auth_token: "Bearer ${PGATE_MDM_TOKEN}"
+           compliant_path: "status.compliant"
+           managed_path: "status.managed"
+           reason_path: "status.reason"
+           interval_secs: 300
+   ```
+
+4. **Quarantaine en temps réel** : pousser un événement signé HMAC-SHA256
+   (`X-Pgate-Signature: sha256=<hex>`) ou Bearer sur `POST /api/v1/mdm/events`
+   avec `{"serial":"C02…","status":"non_compliant","reason":"FileVault désactivé"}`
+   met immédiatement le poste en quarantaine et ferme ses sessions SQL actives
+   sur toutes les instances `pgated`.

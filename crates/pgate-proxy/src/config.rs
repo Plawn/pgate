@@ -32,6 +32,21 @@ use pgate_common::{DatabaseName, GroupName, RoleName};
 use r2e::prelude::*;
 use serde::Deserialize;
 
+/// Validates that a sensitive outbound URL uses `https://` (allowing `http://`
+/// only for loopback addresses in local development).
+pub fn validate_https_url(field: &str, raw: &str) -> Result<url::Url, String> {
+    let parsed = url::Url::parse(raw).map_err(|e| format!("{field}: invalid URL: {e}"))?;
+    let is_loopback = parsed
+        .host_str()
+        .is_some_and(|h| matches!(h, "localhost" | "127.0.0.1" | "::1" | "[::1]"));
+    if parsed.scheme() != "https" && !(parsed.scheme() == "http" && is_loopback) {
+        return Err(format!(
+            "{field} must use https:// (http:// is allowed for loopback only)"
+        ));
+    }
+    Ok(parsed)
+}
+
 #[derive(ConfigProperties, Clone, Debug)]
 pub struct RootConfig {
     #[config(section)]
@@ -56,10 +71,31 @@ pub struct PgateSettings {
     pub store: StoreSettings,
     pub keycloak_sync: KeycloakSyncSettings,
     pub sync_webhook: SyncWebhookSettings,
+    pub scim: ScimSettings,
     pub access_requests: AccessRequestsSettings,
     pub audit: AuditSettings,
     pub recording: RecordingSettings,
     pub console: ConsoleSettings,
+}
+
+/// SCIM 2.0 provisioning server (`/scim/v2`). Disabled when `bearer_token` is unset.
+#[derive(Deserialize, Clone, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct ScimSettings {
+    #[serde(deserialize_with = "unset::when_empty")]
+    pub bearer_token: Option<String>,
+    /// Allow falling back to `userName` as the canonical OIDC `sub` when `externalId`
+    /// is absent. Disabled by default to prevent SCIM/OIDC subject mismatches.
+    pub allow_username_as_sub: bool,
+}
+
+impl std::fmt::Debug for ScimSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScimSettings")
+            .field("configured", &self.bearer_token.is_some())
+            .field("allow_username_as_sub", &self.allow_username_as_sub)
+            .finish()
+    }
 }
 
 /// The internal CA that signs user certificates.
@@ -70,8 +106,11 @@ pub struct CaSettings {
     #[serde(deserialize_with = "unset::when_empty")]
     pub cert: Option<String>,
     /// Path or inline PEM of the signing CA private key: a file, a mounted secret, or inline PEM.
+    /// Omit when `signer` is set (Vault Transit, AWS KMS, or PKCS#11).
     #[serde(deserialize_with = "unset::when_empty")]
     pub key: Option<String>,
+    /// Optional remote KMS / HSM signer replacing `key`.
+    pub signer: Option<crate::kms::CaSignerConfig>,
     /// Paths or inline PEMs of further CA certificates whose user certificates are
     /// still accepted. The signing CA is always trusted; list the previous
     /// CA here while rotating.
@@ -95,6 +134,7 @@ impl std::fmt::Debug for CaSettings {
                 &self.cert.as_deref().map(crate::pem_source::describe),
             )
             .field("key", &self.key.as_deref().map(crate::pem_source::describe))
+            .field("signer", &self.signer)
             .field("trusted", &trusted)
             .field("cert_ttl_secs", &self.cert_ttl_secs)
             .finish()
@@ -106,13 +146,14 @@ impl Default for CaSettings {
         Self {
             cert: None,
             key: None,
+            signer: None,
             trusted: Vec::new(),
             cert_ttl_secs: NonZeroU64::new(8 * 3600).expect("not zero"),
         }
     }
 }
 
-/// The audit trail kept in the state store.
+/// The audit trail kept in the state store and optionally forwarded to SIEMs.
 #[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuditSettings {
@@ -121,6 +162,8 @@ pub struct AuditSettings {
     pub store: bool,
     /// Events older than this are dropped from the store. 0: kept forever.
     pub retention_days: u32,
+    /// Optional SIEM sinks (HTTP batch / Splunk HEC / Datadog, OTLP, Syslog TLS).
+    pub siem: Vec<crate::audit::siem::SiemSinkConfig>,
 }
 
 impl Default for AuditSettings {
@@ -128,6 +171,7 @@ impl Default for AuditSettings {
         Self {
             store: true,
             retention_days: 90,
+            siem: Vec::new(),
         }
     }
 }

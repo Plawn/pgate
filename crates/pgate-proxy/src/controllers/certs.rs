@@ -33,6 +33,8 @@ pub struct CertsController {
     settings: PgateSettings,
     #[inject]
     attestation: crate::attestation::Attestation,
+    #[inject]
+    mdm: crate::mdm::MdmVerifier,
 }
 
 #[routes]
@@ -180,7 +182,7 @@ impl CertsController {
             tracing::warn!(target: "pgate::audit", event="cert_refused", reason="attestation", sub=%identity.sub, client_ip=%client_ip, "certificate refused");
             return Err(error);
         }
-        let device = crate::devices::bind(store, identity, &request)
+        let device = crate::devices::bind(store, identity, &request, &self.mdm)
             .await
             .inspect_err(|_| {
                 METRICS.certs_refused.with_label_values(&["device"]).inc();

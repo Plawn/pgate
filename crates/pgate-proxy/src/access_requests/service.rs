@@ -240,7 +240,11 @@ pub fn create_access_requests(
                         .into(),
                 );
             }
-            Some(Webhook::new(raw.clone(), config.webhook_timeout()))
+            Some(Webhook::with_format(
+                raw.clone(),
+                config.webhook_timeout(),
+                config.webhook_format,
+            ))
         }
         None => None,
     };

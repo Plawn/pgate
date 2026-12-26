@@ -53,9 +53,7 @@ pub(super) async fn postgres_auth<S: AsyncRead + AsyncWrite + Unpin>(
     }
     let mut value = vec![0; password.len() + 1];
     s.read_exact(&mut value).await?;
-    if value.last() != Some(&0)
-        || !crate::ct_eq(&value[..value.len() - 1], password.as_bytes())
-    {
+    if value.last() != Some(&0) || !crate::ct_eq(&value[..value.len() - 1], password.as_bytes()) {
         return Err(io::Error::other("invalid local password"));
     }
     Ok(())
@@ -117,7 +115,7 @@ impl Tunnel {
             let msg = my::read(&mut local, 1).await?;
             let login = my::login(&msg, false)?;
             if let Some(p) = &self.local_password
-                && !crate::ct_eq(&login.response, &my::scramble(p, &salt))
+                && !crate::ct_eq(login.response, &my::scramble(p, &salt))
             {
                 return Err(my::invalid());
             }

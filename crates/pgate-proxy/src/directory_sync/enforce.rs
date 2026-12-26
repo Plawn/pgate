@@ -26,8 +26,14 @@ pub struct Subject {
 pub struct Enforcer {
     locks: Locks,
     sessions: Sessions,
-    /// Lifetime of a certificate: how long a lock written here must hold.
+    /// Lifetime of a certificate: how long a lock written here must hold
+    /// (unless `durable` is true, in which case locks have no expiration).
     cert_ttl: Duration,
+    /// Lock author namespace so independent sources (e.g. Keycloak vs SCIM)
+    /// never unlock each other's revocations.
+    author: &'static str,
+    /// When true (e.g. SCIM), locks persist without TTL until explicitly re-enabled.
+    durable: bool,
 }
 
 impl Enforcer {
@@ -36,6 +42,24 @@ impl Enforcer {
             locks,
             sessions,
             cert_ttl,
+            author: AUTHOR,
+            durable: false,
+        }
+    }
+
+    pub fn with_author(
+        locks: Locks,
+        sessions: Sessions,
+        cert_ttl: Duration,
+        author: &'static str,
+        durable: bool,
+    ) -> Self {
+        Self {
+            locks,
+            sessions,
+            cert_ttl,
+            author,
+            durable,
         }
     }
 
@@ -64,7 +88,7 @@ impl Enforcer {
             subject.expires_at = subject.expires_at.max(session.expires_at);
         }
         for lock in self.locks.list() {
-            if lock.author == AUTHOR {
+            if lock.author == self.author {
                 let subject = subjects.entry(lock.sub).or_default();
                 subject.username = subject.username.take().or(lock.username);
             }
@@ -85,7 +109,7 @@ impl Enforcer {
         let lock = self.locks.check(sub);
         match state {
             UserState::Enabled { groups } => {
-                if matches!(&lock, LockState::Locked(lock) if lock.author == AUTHOR) {
+                if matches!(&lock, LockState::Locked(lock) if lock.author == self.author) {
                     self.unlock(directory, sub, subject).await?;
                     report.unlocked += 1;
                 }
@@ -130,15 +154,14 @@ impl Enforcer {
 
     async fn lock(&self, sub: &Sub, subject: &Subject, reason: &str) -> Result<(), StoreError> {
         let now = unix_now();
+        let expires_at = (!self.durable).then_some(now + self.cert_ttl.as_secs());
         let lock = LockInfo {
             sub: sub.clone(),
             username: subject.username.clone(),
             reason: reason.to_owned(),
-            author: Username::of(AUTHOR),
+            author: Username::of(self.author),
             created_at: now,
-            // No certificate issued before the lock outlives it, and no new
-            // one is issued to a user the directory does not let in.
-            expires_at: Some(now + self.cert_ttl.as_secs()),
+            expires_at,
         };
         self.locks.lock(lock.clone()).await?;
         tracing::warn!(
@@ -147,7 +170,7 @@ impl Enforcer {
             %sub,
             username = lock.username.as_deref(),
             reason,
-            author = AUTHOR,
+            author = self.author,
             expires_at = lock.expires_at,
             "identity locked"
         );
@@ -166,7 +189,7 @@ impl Enforcer {
             event = "identity_unlocked",
             %sub,
             username = subject.username.as_deref(),
-            author = AUTHOR,
+            author = self.author,
             "identity unlocked: enabled again in {directory}"
         );
         Ok(())
@@ -190,7 +213,7 @@ impl Enforcer {
             %sub,
             username = subject.username.as_deref(),
             groups = %listed,
-            author = AUTHOR,
+            author = self.author,
             "groups withdrawn: no longer a member in {directory}"
         );
         Ok(())

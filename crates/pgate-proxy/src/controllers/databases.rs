@@ -29,11 +29,14 @@ impl DatabasesController {
     #[get("/")]
     #[guard(ApiRateLimit::spec())]
     async fn list(&self) -> Result<Json<DatabasesResponse>, HttpError> {
-        let identity = self.user.identity();
+        let (identity, _) = self
+            .locks
+            .memberships()
+            .current(self.user.identity(), self.user.issued_at());
         ensure_unlocked(&self.locks, &identity.sub).map_err(|(_, refusal)| refusal)?;
         let databases = self
             .policy
-            .accesses(identity)
+            .accesses(&identity)
             .into_iter()
             .filter_map(|access| {
                 let target = self.targets.get(&access.database)?;

@@ -163,6 +163,9 @@ impl AccessRequests {
         verdict: Verdict,
     ) -> Result<AccessRequest, RequestError> {
         self.enabled()?;
+        if !self.policy.is_approver(approver) {
+            return Err(RequestError::NotApprover);
+        }
         let not_found = || RequestError::NotFound(id.to_owned());
         let request = self.store.request(id).await?.ok_or_else(not_found)?;
         if request.sub == approver.sub {
@@ -222,11 +225,24 @@ pub fn create_access_requests(
     store: Store,
     policy: Policy,
     settings: PgateSettings,
-) -> AccessRequests {
+) -> Result<AccessRequests, BootError> {
     let config = &settings.access_requests;
-    let webhook = config
-        .webhook_url
-        .clone()
-        .map(|url| Webhook::new(url, config.webhook_timeout()));
-    AccessRequests::new(store, policy, webhook)
+    let webhook = match &config.webhook_url {
+        Some(raw) => {
+            let parsed = url::Url::parse(raw)
+                .map_err(|e| format!("pgate.access_requests.webhook_url: invalid URL: {e}"))?;
+            let is_loopback = parsed
+                .host_str()
+                .is_some_and(|h| matches!(h, "localhost" | "127.0.0.1" | "::1" | "[::1]"));
+            if parsed.scheme() != "https" && !(parsed.scheme() == "http" && is_loopback) {
+                return Err(
+                    "pgate.access_requests.webhook_url must use https:// (http:// is allowed for loopback only)"
+                        .into(),
+                );
+            }
+            Some(Webhook::new(raw.clone(), config.webhook_timeout()))
+        }
+        None => None,
+    };
+    Ok(AccessRequests::new(store, policy, webhook))
 }

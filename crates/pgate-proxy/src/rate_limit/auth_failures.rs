@@ -16,7 +16,7 @@ use r2e::http::{Request, Response};
 use r2e::prelude::*;
 use serde_json::json;
 
-use super::{PRUNE_ABOVE, RateLimiter, retry_after_secs};
+use super::{MAX_KEYS, RateLimiter, retry_after_secs};
 use crate::security::client_ip;
 
 /// Shared by the HTTP layer, installed when the app is assembled, and by the
@@ -52,8 +52,16 @@ impl AuthFailures {
 
     fn block(&self, ip: IpAddr, now: Instant, wait: Duration) {
         let mut blocked = self.inner.blocked.lock().unwrap_or_else(|e| e.into_inner());
-        if blocked.len() > PRUNE_ABOVE {
+        if blocked.len() >= MAX_KEYS && !blocked.contains_key(&ip) {
             blocked.retain(|_, until| *until > now);
+            if blocked.len() >= MAX_KEYS
+                && let Some(soonest) = blocked
+                    .iter()
+                    .min_by_key(|(_, until)| **until)
+                    .map(|(k, _)| *k)
+            {
+                blocked.remove(&soonest);
+            }
         }
         blocked.insert(ip, now + wait);
     }

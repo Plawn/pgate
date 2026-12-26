@@ -96,6 +96,11 @@ impl CertificateAuthority {
         if !x509.is_ca() {
             return Err(CaError::InvalidCa("certificate is not a CA".into()));
         }
+        if !x509.validity().is_valid() {
+            return Err(CaError::InvalidCa(
+                "CA certificate is expired or not yet valid".into(),
+            ));
+        }
         if x509.public_key().subject_public_key.data.as_ref() != key.public_key_raw() {
             return Err(CaError::InvalidCa(
                 "certificate and private key do not match".into(),

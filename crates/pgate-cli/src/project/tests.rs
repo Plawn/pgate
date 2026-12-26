@@ -104,12 +104,12 @@ fn the_long_form_names_each_database_and_one_default() {
 #[test]
 fn what_the_long_form_leaves_out_has_a_default() {
     // One database is the default without saying so.
-    let alone = parse("server = \"http://h\"\n[databases.main]\ndatabase = \"app\"\n").unwrap();
+    let alone = parse("server = \"https://h\"\n[databases.main]\ndatabase = \"app\"\n").unwrap();
     assert_eq!(alone.default().env.to_string(), "DATABASE_URL");
 
     // The default goes in DATABASE_URL, the others in a variable of their alias.
     let project = parse(
-        "server = \"http://h\"\n\
+        "server = \"https://h\"\n\
          [databases.main]\ndatabase = \"app\"\ndefault = true\n\
          [databases.wh-2]\ndatabase = \"warehouse\"\n",
     )
@@ -126,25 +126,25 @@ fn what_the_long_form_leaves_out_has_a_default() {
 
 #[test]
 fn a_file_that_cannot_be_right_is_refused() {
-    let one = |entry: &str| format!("server = \"http://h\"\n[databases.main]\n{entry}\n");
+    let one = |entry: &str| format!("server = \"https://h\"\n[databases.main]\n{entry}\n");
     let two = |first: &str, second: &str| {
         format!(
-            "server = \"http://h\"\n[databases.a]\ndatabase = \"a\"\n{first}\n\
+            "server = \"https://h\"\n[databases.a]\ndatabase = \"a\"\n{first}\n\
              [databases.b]\ndatabase = \"b\"\n{second}\n"
         )
     };
 
     // Unknown keys, at the top and in a database.
     refused(
-        "server = \"http://h\"\ndatabase = \"a\"\nrol = \"x\"\n",
+        "server = \"https://h\"\ndatabase = \"a\"\nrol = \"x\"\n",
         "rol",
     );
     refused(&one("database = \"a\"\nenvv = \"X\""), "envv");
     // Empty values.
     refused("server = \"\"\ndatabase = \"a\"\n", "invalid server URL");
-    refused("server = \"http://h\"\ndatabase = \"\"\n", "empty");
+    refused("server = \"https://h\"\ndatabase = \"\"\n", "empty");
     refused(
-        "server = \"http://h\"\ndatabase = \"a\"\nrole = \"\"\n",
+        "server = \"https://h\"\ndatabase = \"a\"\nrole = \"\"\n",
         "empty",
     );
     refused(&one("database = \"\""), "empty");
@@ -155,28 +155,28 @@ fn a_file_that_cannot_be_right_is_refused() {
         "server = \"pgate.example.com\"\ndatabase = \"a\"\n",
         "invalid server URL",
     );
-    refused("server = \"http://h\"\n", "no database");
-    refused("server = \"http://h\"\n[databases]\n", "empty");
+    refused("server = \"https://h\"\n", "no database");
+    refused("server = \"https://h\"\n[databases]\n", "empty");
     // The two forms do not mix.
     refused(
-        "server = \"http://h\"\ndatabase = \"a\"\n[databases.b]\ndatabase = \"b\"\n",
+        "server = \"https://h\"\ndatabase = \"a\"\n[databases.b]\ndatabase = \"b\"\n",
         "do not mix",
     );
     refused(
-        "server = \"http://h\"\nrole = \"r\"\n[databases.b]\ndatabase = \"b\"\n",
+        "server = \"https://h\"\nrole = \"r\"\n[databases.b]\ndatabase = \"b\"\n",
         "goes with `database`",
     );
     // Aliases.
     refused(
-        "server = \"http://h\"\n[databases.\"my db\"]\ndatabase = \"a\"\n",
+        "server = \"https://h\"\n[databases.\"my db\"]\ndatabase = \"a\"\n",
         "invalid alias",
     );
     refused(
-        "server = \"http://h\"\n[databases.-x]\ndatabase = \"a\"\n",
+        "server = \"https://h\"\n[databases.-x]\ndatabase = \"a\"\n",
         "invalid alias",
     );
     refused(
-        "server = \"http://h\"\ndatabase = \"my db\"\n",
+        "server = \"https://h\"\ndatabase = \"my db\"\n",
         "needs an alias",
     );
     // Defaults: exactly one.
@@ -210,6 +210,19 @@ fn a_file_that_cannot_be_right_is_refused() {
     refused(
         &one("database = \"a\"\nenv = \"PGATE_PROFILE\""),
         "start with PG",
+    );
+    // Plaintext HTTP on non-loopback hosts and execution/proxy env vars are refused.
+    refused(
+        "server = \"http://pgate.example.com\"\ndatabase = \"a\"\n",
+        "only allowed on loopback",
+    );
+    refused(
+        &one("database = \"a\"\nenv = \"HTTP_PROXY\""),
+        "controls process execution or networking",
+    );
+    refused(
+        &one("database = \"a\"\nenv = \"LD_PRELOAD\""),
+        "controls process execution or networking",
     );
 }
 
@@ -246,12 +259,12 @@ fn a_file_found_is_read_and_a_bad_one_names_itself() {
 
     let file = tree.file(
         "ok/.pgate.toml",
-        "server = \"http://h\"\ndatabase = \"demo\"\n",
+        "server = \"https://h\"\ndatabase = \"demo\"\n",
     );
     let project = load(&tree.dir("ok/src")).unwrap().unwrap();
     assert_eq!(project.path(), file);
 
-    let bad = tree.file("bad/.pgate.toml", "server = \"http://h\"\n");
+    let bad = tree.file("bad/.pgate.toml", "server = \"https://h\"\n");
     let error = load(&tree.dir("bad")).unwrap_err();
     assert!(
         error.message.starts_with(&bad.display().to_string()),

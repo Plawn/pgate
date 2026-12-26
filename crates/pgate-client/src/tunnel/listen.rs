@@ -65,14 +65,19 @@ impl Listening {
 
     /// Relays every client, until the process ends.
     pub async fn relay(self) -> Infallible {
+        const MAX_CONCURRENT: usize = 256;
+        let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT));
         let mut connections = tokio::task::JoinSet::new();
         loop {
             while connections.try_join_next().is_some() {}
+            let Ok(permit) = slots.clone().acquire_owned().await else {
+                unreachable!("semaphore is never closed");
+            };
             let (stream, _peer) = match self.listener.accept().await {
                 Ok(accepted) => accepted,
                 Err(_error) => {
                     // Out of file descriptors, typically: let some close.
-
+                    drop(permit);
                     tokio::time::sleep(Duration::from_millis(200)).await;
                     continue;
                 }
@@ -80,6 +85,7 @@ impl Listening {
             let _ = stream.set_nodelay(true);
             let tunnel = self.tunnel.clone();
             connections.spawn(async move {
+                let _permit = permit;
                 let _ = tunnel.serve(stream).await;
             });
         }

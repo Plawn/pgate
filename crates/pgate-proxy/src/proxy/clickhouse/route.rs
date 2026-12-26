@@ -7,6 +7,7 @@ pub struct Route {
     pub query: Vec<(String, String)>,
     pub sql: Option<String>,
     pub session: Option<String>,
+    pub decompress: bool,
 }
 fn set(field: &mut Option<String>, s: &str) -> Option<()> {
     if field.as_ref().is_some_and(|v| v != s) {
@@ -27,6 +28,7 @@ pub fn parse<B>(req: &mut Request<B>) -> Option<Route> {
     let mut query = vec![];
     let mut sql = None;
     let mut session = None;
+    let mut decompress = false;
     for name in [DATABASE, USER, "authorization"] {
         for v in req.headers().get_all(name) {
             let v = v.to_str().ok()?;
@@ -45,7 +47,13 @@ pub fn parse<B>(req: &mut Request<B>) -> Option<Route> {
         match k.as_ref() {
             "database" => set(&mut db, &v)?,
             "user" => set(&mut user, &v)?,
-            "password" | "query_id" | "log_comment" => continue,
+            "password" | "query_id" | "log_comment" | "log_queries" => continue,
+            "decompress" => {
+                if v != "0" && !v.eq_ignore_ascii_case("false") {
+                    decompress = true;
+                }
+                query.push((k.into_owned(), v.into_owned()));
+            }
             "session_id" => {
                 if session.is_some() || v.is_empty() || v.len() > 512 {
                     return None;
@@ -81,41 +89,43 @@ pub fn parse<B>(req: &mut Request<B>) -> Option<Route> {
         query,
         session,
         sql,
+        decompress,
     })
 }
+
+/// Strips leading whitespace, `-- ...` line comments, and `/* ... */` block
+/// comments so statement classification cannot be bypassed by prefixing a
+/// comment.
+fn strip_leading_comments(mut s: &str) -> &str {
+    loop {
+        s = s.trim_start();
+        if let Some(rest) = s.strip_prefix("--") {
+            match rest.find('\n') {
+                Some(i) => s = &rest[i + 1..],
+                None => return "",
+            }
+        } else if let Some(rest) = s.strip_prefix("/*") {
+            match rest.find("*/") {
+                Some(i) => s = &rest[i + 2..],
+                None => return "",
+            }
+        } else {
+            return s;
+        }
+    }
+}
+
 // Do not try to find the data boundary in an arbitrary binary INSERT.
 pub fn sql(data: &[u8], limit: usize) -> (String, bool) {
     let Ok(text) = std::str::from_utf8(data) else {
         return (String::new(), true);
     };
-    let first = text
-        .split_whitespace()
-        .next()
-        .unwrap_or_default()
-        .to_ascii_uppercase();
-    if !matches!(
-        first.as_str(),
-        "SELECT"
-            | "SHOW"
-            | "EXPLAIN"
-            | "DESCRIBE"
-            | "CREATE"
-            | "ALTER"
-            | "DROP"
-            | "TRUNCATE"
-            | "DELETE"
-            | "SET"
-            | "USE"
-            | "SYSTEM"
-    ) {
-        return (
-            if first == "INSERT" {
-                "INSERT".to_string()
-            } else {
-                String::new()
-            },
-            true,
-        );
+    let trimmed = strip_leading_comments(text);
+    let first_word_len = trimmed
+        .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .unwrap_or(trimmed.len());
+    if trimmed[..first_word_len].eq_ignore_ascii_case("INSERT") {
+        return ("INSERT".to_string(), true);
     }
     (
         text[..text.floor_char_boundary(limit.min(data.len()))].into(),

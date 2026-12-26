@@ -102,6 +102,13 @@ impl Attestation {
             let mut active = self.local.lock().map_err(unavailable)?;
             let now = Instant::now();
             active.retain(|_, (_, expiry)| *expiry > now);
+            let for_sub = active.values().filter(|(owner, _)| owner == sub).count();
+            if for_sub >= 16 {
+                return Err(HttpError::from_status(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "too many pending TPM challenges for this user",
+                ));
+            }
             if active.len() >= 4096 {
                 return Err(HttpError::internal("too many pending TPM challenges"));
             }

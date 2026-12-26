@@ -33,14 +33,33 @@ fn error(status: u16, text: &'static str) -> Reply {
 }
 pub async fn serve(peer: Arc<Peer>, stream: TlsStream<TcpStream>) {
     let stop = peer.shutdown.clone();
+    let validity = peer
+        .certificate
+        .not_after
+        .duration_since(std::time::SystemTime::now())
+        .unwrap_or_default();
     let service = service_fn(move |req| {
         let peer = peer.clone();
         async move { Ok::<_, Infallible>(handle(peer, req).await.unwrap_or_else(|r| r)) }
     });
-    let builder = Builder::new(TokioExecutor::new());
+    let mut builder = Builder::new(TokioExecutor::new());
+    builder
+        .http1()
+        .timer(hyper_util::rt::TokioTimer::new())
+        .header_read_timeout(std::time::Duration::from_secs(30));
     let conn = builder.serve_connection(TokioIo::new(stream), service);
     tokio::pin!(conn);
-    tokio::select! {_=&mut conn=>{},_=stop.cancelled()=>{conn.as_mut().graceful_shutdown();let _=conn.await;}}
+    tokio::select! {
+        _ = &mut conn => {},
+        _ = tokio::time::sleep(validity) => {
+            conn.as_mut().graceful_shutdown();
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), conn).await;
+        },
+        _ = stop.cancelled() => {
+            conn.as_mut().graceful_shutdown();
+            let _ = conn.await;
+        },
+    }
 }
 
 async fn handle(peer: Arc<Peer>, mut req: Request<Incoming>) -> Result<Reply, Reply> {
@@ -56,6 +75,15 @@ async fn handle(peer: Arc<Peer>, mut req: Request<Incoming>) -> Result<Reply, Re
         .await
         .map_err(|e| error(403, e))?;
     let target = a.target.clone();
+    if (target.recorded() || target.query_log().is_some())
+        && (req.headers().contains_key("content-encoding") || route.decompress)
+    {
+        a.end("refused").await;
+        return Err(error(
+            400,
+            "compressed request bodies are not allowed on audited databases",
+        ));
+    }
     let archive = &peer.context.recordings;
     let max = if target.recorded() {
         archive.max_statement()
@@ -108,15 +136,26 @@ async fn handle(peer: Arc<Peer>, mut req: Request<Incoming>) -> Result<Reply, Re
         &id,
         (prefix.clone(), limit),
     );
+    let mut stopped_reason: Option<&'static str> = None;
     let answer = tokio::select! {
        biased;
-       _=a.stop()=>Err(error(403,"session closed")),
-       result=remote=>result.map_err(|_|error(502,"ClickHouse unavailable"))
+       reason = a.stop() => {
+           stopped_reason = Some(reason);
+           Err(error(403, "session closed"))
+       }
+       result = remote => result.map_err(|_| error(502, "ClickHouse unavailable"))
     };
-    let sql = route.sql.map_or_else(
-        || prefix.lock().map(|b| b.clone()).unwrap_or_default(),
-        String::into_bytes,
-    );
+    let body_prefix = prefix.lock().map(|b| b.clone()).unwrap_or_default();
+    let sql = match route.sql {
+        Some(q) if body_prefix.is_empty() => q.into_bytes(),
+        Some(q) => {
+            let mut combined = q.into_bytes();
+            combined.push(b'\n');
+            combined.extend_from_slice(&body_prefix);
+            combined
+        }
+        None => body_prefix,
+    };
     let (statement, truncated) = route::sql(&sql, limit);
     let mut item = RecordedStatement {
         seq: 1,
@@ -138,7 +177,7 @@ async fn handle(peer: Arc<Peer>, mut req: Request<Incoming>) -> Result<Reply, Re
     let answer = match answer {
         Ok(ans) if !matches!(ans.status().as_u16(), 401 | 403) => ans,
         other => {
-            let reason = "upstream_failed";
+            let reason = stopped_reason.unwrap_or("upstream_failed");
             a.end(reason).await;
             if let Some(rec) = rec {
                 rec.record(item);

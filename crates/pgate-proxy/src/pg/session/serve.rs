@@ -113,6 +113,9 @@ pub(super) async fn serve(
     // Chosen by the client: shown, never trusted.
     let application_name = application_name::declared(&session.startup);
 
+    let expires_at = grant.request.as_ref().map_or(cert_expires_at, |request| {
+        request.expires_at.min(cert_expires_at)
+    });
     // Registered before the last look at the locks: a lock written from now
     // on finds the session, one written before is seen below.
     let mut open = ctx
@@ -128,14 +131,24 @@ pub(super) async fn serve(
             client_addr: session.peer.to_string(),
             started_at: unix_now(),
             // A role held on request ends with the request.
-            expires_at: grant.request.as_ref().map_or(cert_expires_at, |request| {
-                request.expires_at.min(cert_expires_at)
-            }),
+            expires_at,
             granted_by: granted_by.clone(),
             cert_issued_at,
             application_name: application_name.clone(),
         })
         .await;
+    if expires_at <= unix_now() {
+        open.finish().await;
+        refuse(
+            &mut client,
+            &ErrorResponse::fatal(
+                sqlstate::INVALID_AUTHORIZATION,
+                "access expired before session could start",
+            ),
+        )
+        .await;
+        return;
+    }
     if !ctx
         .locks
         .store()
@@ -182,6 +195,7 @@ pub(super) async fn serve(
     }
     greeting.extend(ready);
     if client.write_all(&greeting).await.is_err() || client.flush().await.is_err() {
+        open.finish().await;
         return;
     }
     let _ = client.get_ref().0.set_nodelay(true);
@@ -257,11 +271,12 @@ pub(super) async fn serve(
         .duration_since(SystemTime::now())
         .unwrap_or_default();
     let end = rt::select! {
-        relayed = relay(&mut client, &mut server, &traffic, seen, answered) => End::Relayed(relayed),
+        biased;
         _ = drained(&shutdown, ctx.drain_timeout) => End::Shutdown,
         reason = open.closed() => End::Closed(reason),
         _ = tokio::time::sleep(validity) => End::Expired,
         _ = lease_over(grant.request.as_ref()) => End::AccessExpired,
+        relayed = relay(&mut client, &mut server, &traffic, seen, answered) => End::Relayed(relayed),
     };
 
     // Best effort: a message the relay was in the middle of is cut short, and

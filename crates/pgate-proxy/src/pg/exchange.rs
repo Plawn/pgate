@@ -178,7 +178,16 @@ impl Exchange {
             }
             b'D' => (Step::Describe, None),
             b'S' => (Step::Sync, None),
-            b'F' => (Step::FunctionCall, None),
+            b'F' => {
+                let text = frame.body.get(..4).map(|b| {
+                    let oid = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+                    Text {
+                        text: Arc::from(format!("oid={oid}")),
+                        truncated: false,
+                    }
+                });
+                (Step::FunctionCall, text)
+            }
             _ => return,
         };
         if self.pending.len() >= PENDING_MAX {

@@ -32,12 +32,32 @@ impl<D: Directory> DirectorySync<D> {
 
     async fn check(&self, report: &mut Report) -> Result<(), SyncError> {
         let name = self.directory.name();
+        let mut first_error: Option<SyncError> = None;
         for (sub, subject) in self.enforcer.subjects().await? {
-            let state = self.directory.user(&sub).await?;
-            self.enforcer
+            let state = match self.directory.user(&sub).await {
+                Ok(state) => state,
+                Err(error) => {
+                    tracing::warn!(%sub, error = %error, "directory lookup failed for user; continuing cycle");
+                    if first_error.is_none() {
+                        first_error = Some(error.into());
+                    }
+                    continue;
+                }
+            };
+            if let Err(error) = self
+                .enforcer
                 .apply(name, &sub, &subject, &state, report)
-                .await?;
+                .await
+            {
+                tracing::warn!(%sub, error = %error, "directory enforcement failed for user; continuing cycle");
+                if first_error.is_none() {
+                    first_error = Some(error.into());
+                }
+            }
         }
-        Ok(())
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 }

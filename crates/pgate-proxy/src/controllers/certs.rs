@@ -55,7 +55,7 @@ impl CertsController {
         headers: HeaderMap,
         Json(body): Json<CertBody>,
     ) -> Result<(StatusCode, Json<Issuance>), HttpError> {
-        self.issue_certificate(self.user.identity(), peer, headers, body)
+        self.issue_certificate(self.user.identity(), self.user.issued_at(), peer, headers, body)
             .await
     }
 
@@ -72,7 +72,7 @@ impl CertsController {
         if body.device.is_none() {
             return Err(HttpError::bad_request("device proof required"));
         }
-        self.issue_certificate(self.user.identity(), peer, headers, body)
+        self.issue_certificate(self.user.identity(), self.user.issued_at(), peer, headers, body)
             .await
     }
 
@@ -134,6 +134,7 @@ impl CertsController {
     async fn issue_certificate(
         &self,
         identity: &pgate_common::Identity,
+        token_issued_at: u64,
         peer: PeerAddr,
         headers: HeaderMap,
         body: CertBody,
@@ -191,7 +192,25 @@ impl CertsController {
                     "device refused"
                 );
             })?;
-        let bound = identity.clone().with_device(device);
+        // Re-check locks after async attestation/device steps to close the
+        // concurrent-lock race window, and strip any groups withdrawn since
+        // this JWT was issued so a stale token cannot mint a fresh cert with
+        // revoked groups.
+        if let Err((reason, refusal)) = ensure_unlocked(&self.locks, &identity.sub) {
+            METRICS.certs_refused.with_label_values(&[reason]).inc();
+            tracing::warn!(
+                target: "pgate::audit",
+                event = "cert_refused",
+                reason,
+                sub = %identity.sub,
+                username = %identity.username,
+                client_ip = %client_ip,
+                "certificate refused"
+            );
+            return Err(refusal);
+        }
+        let (current, _) = self.locks.memberships().current(identity, token_issued_at);
+        let bound = current.with_device(device);
         let identity = &bound;
         let ttl = match request.ttl_secs {
             None => max_ttl,

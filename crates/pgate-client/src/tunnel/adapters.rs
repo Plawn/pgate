@@ -53,7 +53,9 @@ pub(super) async fn postgres_auth<S: AsyncRead + AsyncWrite + Unpin>(
     }
     let mut value = vec![0; password.len() + 1];
     s.read_exact(&mut value).await?;
-    if value.strip_suffix(&[0]) != Some(password.as_bytes()) {
+    if value.last() != Some(&0)
+        || !crate::ct_eq(&value[..value.len() - 1], password.as_bytes())
+    {
         return Err(io::Error::other("invalid local password"));
     }
     Ok(())
@@ -87,7 +89,7 @@ impl Tunnel {
             if self
                 .local_password
                 .as_ref()
-                .is_some_and(|p| p != &hello.password)
+                .is_some_and(|p| !crate::ct_eq(p.as_bytes(), hello.password.as_bytes()))
             {
                 return Err(io::Error::other("invalid local password"));
             }
@@ -115,7 +117,7 @@ impl Tunnel {
             let msg = my::read(&mut local, 1).await?;
             let login = my::login(&msg, false)?;
             if let Some(p) = &self.local_password
-                && login.response != my::scramble(p, &salt)
+                && !crate::ct_eq(&login.response, &my::scramble(p, &salt))
             {
                 return Err(my::invalid());
             }
@@ -182,7 +184,11 @@ impl Tunnel {
                 .and_then(|v| v.to_str().ok())
                 .and_then(|s| s.strip_prefix("Basic "))
                 .and_then(|s| STANDARD.decode(s).ok());
-            if provided.as_deref() != Some(format!("{}:{pass}", self.user).as_bytes()) {
+            let expected = format!("{}:{pass}", self.user);
+            let ok = provided
+                .as_deref()
+                .is_some_and(|got| crate::ct_eq(got, expected.as_bytes()));
+            if !ok {
                 return Err(Status::UNAUTHORIZED);
             }
         }

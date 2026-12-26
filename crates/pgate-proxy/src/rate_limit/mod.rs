@@ -21,8 +21,8 @@ pub use guards::{ApiRateLimit, CertRateLimit, CreateRateLimiters, RateLimiters};
 
 use crate::store::Store;
 
-/// Above this many tracked keys, finished windows are dropped.
-const PRUNE_ABOVE: usize = 4096;
+/// Hard upper bound on tracked in-memory keys to prevent unbounded growth.
+const MAX_KEYS: usize = 8192;
 
 #[derive(Clone)]
 pub struct RateLimiter {
@@ -75,8 +75,16 @@ impl RateLimiter {
             return Ok(());
         }
         let mut windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
-        if windows.len() > PRUNE_ABOVE {
+        if windows.len() >= MAX_KEYS && !windows.contains_key(key) {
             windows.retain(|_, w| now.duration_since(w.started) < self.window);
+            if windows.len() >= MAX_KEYS
+                && let Some(oldest) = windows
+                    .iter()
+                    .min_by_key(|(_, w)| w.started)
+                    .map(|(k, _)| k.clone())
+            {
+                windows.remove(&oldest);
+            }
         }
         let window = windows.entry(key.to_owned()).or_insert(Window {
             started: now,

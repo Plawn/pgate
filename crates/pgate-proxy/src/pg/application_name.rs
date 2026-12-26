@@ -12,10 +12,12 @@ pub const MAX_LEN: usize = 63;
 /// The `application_name` of `startup`, made safe to show; `None` when the
 /// client stated none, or only an empty one.
 pub fn declared(startup: &Startup) -> Option<String> {
+    // PostgreSQL applies the last occurrence when duplicate startup parameters
+    // are sent; match that semantics so audit logs cannot be spoofed.
     let (_, value) = startup
         .params
         .iter()
-        .find(|(name, _)| name == "application_name")?;
+        .rfind(|(name, _)| name == "application_name")?;
     sanitize(value)
 }
 

@@ -40,6 +40,14 @@ async fn only_the_secret_gets_in(app: TestApp, jwt: TestJwt) {
         .send()
         .await
         .assert_unauthorized();
+    // Malformed JSON without valid secret still fails with 401 (auth before parsing).
+    app.post("/api/v1/sync/users")
+        .bearer("not-the-secret")
+        .header("content-type", "application/json")
+        .body("not-json")
+        .send()
+        .await
+        .assert_unauthorized();
 }
 
 #[r2e::test(app = PgatedApp, with = |b| b.override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store()))]
@@ -60,9 +68,17 @@ async fn what_the_directory_tells_is_applied_at_once(
         response.json()
     };
 
-    // Nobody here by that id: nothing to apply, and nobody is locked ahead.
+    // Even before a certificate exists, disabling locks the identity so a
+    // pre-existing JWT cannot mint a fresh certificate.
     let outcome = tell(json!({ "sub": "sub-bob", "state": "disabled" })).await;
     assert_eq!(outcome["known"], false);
+    assert_eq!(outcome["locked"], true);
+    assert!(matches!(locks.check("sub-bob"), LockState::Locked(_)));
+
+    // Re-enabling lifts the directory lock.
+    let outcome = tell(json!({ "sub": "sub-bob", "state": "enabled" })).await;
+    assert_eq!(outcome["known"], true);
+    assert_eq!(outcome["unlocked"], true);
     assert_eq!(locks.check("sub-bob"), LockState::Free);
 
     // bob logs in, as a member of db-app-read, and opens a session.

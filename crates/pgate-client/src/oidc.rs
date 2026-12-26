@@ -139,6 +139,15 @@ pub fn authorize_url(
         ],
     )
     .map_err(|e| fail(format!("invalid authorization endpoint: {e}")))?;
+    let is_loopback = url
+        .host_str()
+        .is_some_and(|h| matches!(h, "localhost" | "127.0.0.1" | "::1" | "[::1]"));
+    if url.scheme() != "https" && !(url.scheme() == "http" && is_loopback) {
+        return Err(fail(format!(
+            "refusing non-HTTPS authorization endpoint `{}`",
+            provider.authorization_endpoint
+        )));
+    }
     for (name, value) in demand.params() {
         url.query_pairs_mut().append_pair(name, &value);
     }

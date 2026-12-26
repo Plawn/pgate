@@ -44,7 +44,7 @@ impl RequestsController {
         let requester = caller(&self.user, &self.locks)?;
         let new = NewAccessRequest::try_from(body)
             .map_err(|error| HttpError::bad_request(error.to_string()))?;
-        let request = self.requests.create(requester, new).await.map_err(refusal)?;
+        let request = self.requests.create(&requester, new).await.map_err(refusal)?;
         Ok(Json(request))
     }
 
@@ -52,7 +52,8 @@ impl RequestsController {
     #[get("/requests")]
     #[guard(ApiRateLimit::spec())]
     async fn mine(&self) -> Result<Json<AccessRequestsResponse>, HttpError> {
-        let requests = self.requests.mine(caller(&self.user, &self.locks)?).await.map_err(refusal)?;
+        let who = caller(&self.user, &self.locks)?;
+        let requests = self.requests.mine(&who).await.map_err(refusal)?;
         Ok(Json(AccessRequestsResponse { requests }))
     }
 
@@ -64,9 +65,10 @@ impl RequestsController {
         &self,
         Query(query): Query<ListQuery>,
     ) -> Result<Json<AccessRequestsResponse>, HttpError> {
+        let who = caller(&self.user, &self.locks)?;
         let requests = self
             .requests
-            .list(caller(&self.user, &self.locks)?, query.all)
+            .list(&who, query.all)
             .await
             .map_err(refusal)?;
         Ok(Json(AccessRequestsResponse { requests }))
@@ -76,9 +78,10 @@ impl RequestsController {
     #[post("/admin/requests/{id}/approve")]
     #[guard(ApiRateLimit::spec())]
     async fn approve(&self, Path(id): Path<String>) -> Result<Json<AccessRequest>, HttpError> {
+        let approver = caller(&self.user, &self.locks)?;
         let decided = self
             .requests
-            .decide(caller(&self.user, &self.locks)?, &id, Verdict::Approve)
+            .decide(&approver, &id, Verdict::Approve)
             .await
             .map_err(refusal)?;
         Ok(Json(decided))
@@ -100,16 +103,19 @@ impl RequestsController {
         };
         let decided = self
             .requests
-            .decide(approver, &id, Verdict::Deny { note })
+            .decide(&approver, &id, Verdict::Deny { note })
             .await
             .map_err(refusal)?;
         Ok(Json(decided))
     }
 }
 
-/// The caller, unless it is locked: a lock holds here as everywhere.
-fn caller<'a>(user: &'a PgateIdentity, locks: &Locks) -> Result<&'a Identity, HttpError> {
-    let identity = user.identity();
+/// The caller, unless it is locked: a lock holds here as everywhere, and
+/// groups withdrawn since the token was issued are stripped.
+fn caller(user: &PgateIdentity, locks: &Locks) -> Result<Identity, HttpError> {
+    let (identity, _) = locks
+        .memberships()
+        .current(user.identity(), user.issued_at());
     ensure_unlocked(locks, &identity.sub).map_err(|(_, refusal)| refusal)?;
     Ok(identity)
 }

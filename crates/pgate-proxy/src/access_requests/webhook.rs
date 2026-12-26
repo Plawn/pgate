@@ -18,6 +18,7 @@ impl Webhook {
         Self {
             http: reqwest::Client::builder()
                 .timeout(timeout)
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .unwrap_or_default(),
             url,
@@ -45,16 +46,31 @@ impl Webhook {
     }
 }
 
+/// Escapes Slack mrkdwn special characters so user-controlled fields cannot
+/// inject mentions (`<!channel>`) or disguised links (`<https://...|text>`).
+fn escape_slack(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 /// What the people who answer read.
 pub fn text(request: &AccessRequest) -> String {
     format!(
         "pgate: {} asks for role \"{}\" on database \"{}\" for {}: {}\n\
          Answer with `pgate admin approve {id}` or `pgate admin deny {id}`.",
-        request.username,
-        request.role,
-        request.database,
+        escape_slack(&request.username),
+        escape_slack(&request.role),
+        escape_slack(&request.database),
         lifetime(request.ttl_secs.get()),
-        request.reason,
+        escape_slack(&request.reason),
         id = request.id,
     )
 }

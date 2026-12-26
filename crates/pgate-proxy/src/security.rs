@@ -23,11 +23,18 @@ use crate::config::PgateSettings;
 pub struct PgateIdentity {
     identity: Identity,
     roles: Vec<String>,
+    issued_at: u64,
 }
 
 impl PgateIdentity {
     pub fn identity(&self) -> &Identity {
         &self.identity
+    }
+
+    /// The token's `iat` claim (Unix seconds), or `0` when absent (fail-closed
+    /// against group withdrawals).
+    pub fn issued_at(&self) -> u64 {
+        self.issued_at
     }
 }
 
@@ -70,6 +77,11 @@ impl<S: BeanLookup + Send + Sync> FromValidatedJwtClaims<S> for PgateIdentity {
             at: claims.get("auth_time").and_then(serde_json::Value::as_u64),
         };
 
+        let issued_at = claims
+            .get("iat")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+
         let identity = Identity::parse(claims.sub, username, groups)
             .map_err(|e| HttpError::unauthorized(format!("unusable token: {e}")))?;
         Ok(Self {
@@ -77,6 +89,7 @@ impl<S: BeanLookup + Send + Sync> FromValidatedJwtClaims<S> for PgateIdentity {
                 .with_admin(is_admin)
                 .with_authentication(authentication),
             roles,
+            issued_at,
         })
     }
 }
@@ -113,8 +126,9 @@ pub async fn create_jwt_validator(
     Ok(Arc::new(JwtClaimsValidator::new(Arc::new(jwks), config)))
 }
 
-/// The address of the client. `X-Forwarded-For` is believed only when the
-/// operator says a reverse proxy overwrites it.
+/// The address of the client. When `trust_forwarded_for` is enabled, uses the
+/// rightmost entry of `X-Forwarded-For` (appended by the trusted reverse proxy)
+/// so a client cannot spoof the address by prepending its own header.
 pub fn client_ip(
     trust_forwarded_for: bool,
     headers: &HeaderMap,
@@ -123,6 +137,6 @@ pub fn client_ip(
     let forwarded = trust_forwarded_for
         .then(|| headers.get("x-forwarded-for")?.to_str().ok())
         .flatten()
-        .and_then(|value| r2e::parse_forwarded_ip(value.split(',').next()?));
+        .and_then(|value| r2e::parse_forwarded_ip(value.rsplit(',').next()?));
     forwarded.or(peer.map(|addr| addr.ip()))
 }

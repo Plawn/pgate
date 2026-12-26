@@ -61,10 +61,48 @@ impl EnvName {
                  letters, digits and `_`, not starting with a digit"
             ));
         }
-        if text.to_ascii_uppercase().starts_with("PG") {
+        let upper = text.to_ascii_uppercase();
+        if upper.starts_with("PG") {
             return Err(format!(
                 "`{text}` cannot receive a connection URL: the variables that start with PG \
                  are read by libpq and by pgate"
+            ));
+        }
+        const BLOCKED: &[&str] = &[
+            "PATH",
+            "HOME",
+            "USER",
+            "SHELL",
+            "TMPDIR",
+            "TEMP",
+            "TMP",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "NO_PROXY",
+            "FTP_PROXY",
+            "NODE_OPTIONS",
+            "NODE_EXTRA_CA_CERTS",
+            "PYTHONPATH",
+            "PYTHONSTARTUP",
+            "RUBYOPT",
+            "PERL5OPT",
+            "BASH_ENV",
+            "ENV",
+            "IFS",
+            "MYSQL_PWD",
+            "CLICKHOUSE_PASSWORD",
+            "SSL_CERT_FILE",
+            "SSL_CERT_DIR",
+            "REQUESTS_CA_BUNDLE",
+            "CURL_CA_BUNDLE",
+        ];
+        if upper.starts_with("LD_")
+            || upper.starts_with("DYLD_")
+            || BLOCKED.contains(&upper.as_str())
+        {
+            return Err(format!(
+                "`{text}` cannot receive a connection URL: it controls process execution or networking"
             ));
         }
         Ok(Self(text))

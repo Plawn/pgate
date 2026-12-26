@@ -5,7 +5,7 @@ use crate::{
     recording::{Recorder, now_ms},
 };
 use pgate_common::recording::{RecordedStatement, RecordingStart, StatementKind, StatementOutcome};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 pub struct Audit<'a> {
     start: RecordingStart,
@@ -13,6 +13,7 @@ pub struct Audit<'a> {
     max: usize,
     rec: Option<&'a Recorder>,
     prepared: HashMap<u32, (String, bool)>,
+    prepared_order: VecDeque<u32>,
     op: u8,
     input: Vec<u8>,
     cut: bool,
@@ -37,6 +38,7 @@ impl<'a> Audit<'a> {
             max,
             rec,
             prepared: HashMap::new(),
+            prepared_order: VecDeque::new(),
             op: 0,
             input: vec![],
             cut: false,
@@ -59,12 +61,13 @@ impl<'a> Audit<'a> {
         self.input.clear();
         self.cut = false;
         if op == 31 {
-            self.prepared.clear()
+            self.prepared.clear();
+            self.prepared_order.clear();
         }
     }
     pub fn input(&mut self, b: &[u8]) {
         let max = match self.op {
-            3 | 22 => self.max.max(self.limit.unwrap_or(0)),
+            2 | 3 | 4 | 22 => self.max.max(self.limit.unwrap_or(0)),
             23 | 25 => 4,
             _ => 0,
         };
@@ -72,7 +75,8 @@ impl<'a> Audit<'a> {
         self.input.extend(&b[..n]);
         self.cut |= n < b.len();
         if self.op == 25 && self.input.len() == 4 {
-            self.prepared.remove(&id(&self.input));
+            let stmt_id = id(&self.input);
+            self.prepared.remove(&stmt_id);
         }
     }
     pub fn answer(&mut self, mut b: &[u8]) {
@@ -97,7 +101,7 @@ impl<'a> Audit<'a> {
         }
     }
     fn packet(&mut self) {
-        if !matches!(self.op, 3 | 22 | 23) || self.header.len() < 5 {
+        if !matches!(self.op, 2 | 3 | 4 | 22 | 23) || self.header.len() < 5 {
             return;
         }
         let head = self.header[4];
@@ -116,10 +120,18 @@ impl<'a> Audit<'a> {
             self.first = false;
             if head == 0 {
                 if self.op == 22 && self.header.len() >= 9 {
-                    if self.prepared.len() >= 1024 {
-                        self.prepared.clear()
+                    let stmt_id = id(&self.header[5..]);
+                    if !self.prepared.contains_key(&stmt_id) {
+                        while self.prepared.len() >= 1024 {
+                            if let Some(oldest) = self.prepared_order.pop_front() {
+                                self.prepared.remove(&oldest);
+                            } else {
+                                break;
+                            }
+                        }
+                        self.prepared_order.push_back(stmt_id);
                     }
-                    self.prepared.insert(id(&self.header[5..]), self.text());
+                    self.prepared.insert(stmt_id, self.text());
                 }
                 self.emit(StatementOutcome::Ok {
                     rows: None,
@@ -147,7 +159,15 @@ impl<'a> Audit<'a> {
                 .cloned()
                 .unwrap_or((String::new(), true));
         }
-        (String::from_utf8_lossy(&self.input).into_owned(), self.cut)
+        let raw = String::from_utf8_lossy(&self.input);
+        match self.op {
+            2 => (format!("USE {raw}"), self.cut),
+            4 => {
+                let table = raw.split('\0').next().unwrap_or_default();
+                (format!("SHOW FIELDS FROM {table}"), self.cut)
+            }
+            _ => (raw.into_owned(), self.cut),
+        }
     }
     fn emit(&mut self, outcome: StatementOutcome) {
         let (statement, truncated) = self.text();
@@ -178,7 +198,7 @@ impl<'a> Audit<'a> {
         }
     }
     pub fn finish(&mut self) {
-        if matches!(self.op, 3 | 22 | 23) {
+        if matches!(self.op, 2 | 3 | 4 | 22 | 23) {
             self.emit(StatementOutcome::Unfinished)
         }
     }

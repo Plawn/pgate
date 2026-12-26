@@ -1,7 +1,7 @@
 //! The loopback redirect of the Authorization Code flow (RFC 8252): a
 //! one-shot HTTP listener on `127.0.0.1` and an ephemeral port.
 
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
@@ -74,15 +74,20 @@ impl Callback {
 fn handle(stream: TcpStream, state: &str) -> Option<Result<String>> {
     stream.set_nonblocking(false).ok()?;
     stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
-    let mut reader = BufReader::new(stream);
+    let mut reader = BufReader::new(stream.take(16 * 1024));
     let mut request_line = String::new();
-    reader.read_line(&mut request_line).ok()?;
-    // Drain the headers so the browser gets its answer cleanly.
-    let mut line = String::new();
-    while reader.read_line(&mut line).ok()? > 2 {
-        line.clear();
+    if reader.read_line(&mut request_line).ok()? == 0 || request_line.len() > 8192 {
+        return None;
     }
-    let mut stream = reader.into_inner();
+    // Drain the headers (bounded) so the browser gets its answer cleanly.
+    let mut line = String::new();
+    for _ in 0..64 {
+        line.clear();
+        if reader.read_line(&mut line).ok()? <= 2 {
+            break;
+        }
+    }
+    let mut stream = reader.into_inner().into_inner();
 
     let mut parts = request_line.split_whitespace();
     let (method, target) = (parts.next()?, parts.next()?);
@@ -96,7 +101,9 @@ fn handle(stream: TcpStream, state: &str) -> Option<Result<String>> {
             .find(|(key, _)| key == name)
             .map(|(_, value)| value.into_owned())
     };
-    if param("state").as_deref() != Some(state) {
+    let state_ok = param("state")
+        .is_some_and(|presented| crate::ct_eq(presented.as_bytes(), state.as_bytes()));
+    if !state_ok {
         respond(
             &mut stream,
             "400 Bad Request",

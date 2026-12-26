@@ -32,6 +32,17 @@ pub fn p256_csr_key(pem: &str) -> Option<[u8; 65]> {
     (csr.public_key.algorithm() == &rcgen::PKCS_ECDSA_P256_SHA256 && point[0] == 4).then_some(point)
 }
 
+/// Extracts the raw SubjectPublicKeyInfo (SPKI) DER bytes from a PEM-encoded
+/// X.509 certificate, for cryptographic key-identity comparisons.
+pub fn cert_spki_der(pem: &str) -> Result<Vec<u8>, CaError> {
+    use rustls_pki_types::{CertificateDer, pem::PemObject};
+    let cert_der = CertificateDer::from_pem_slice(pem.as_bytes())
+        .map_err(|e| CaError::InvalidCa(format!("certificate: {e}")))?;
+    let (_, x509) = x509_parser::parse_x509_certificate(&cert_der)
+        .map_err(|e| CaError::InvalidCa(format!("certificate: {e}")))?;
+    Ok(x509.public_key().raw.to_vec())
+}
+
 /// Canonical text form of a serial number: lowercase hex of the big-endian
 /// integer, without leading zero bytes.
 fn serial_to_string(bytes: &[u8]) -> String {

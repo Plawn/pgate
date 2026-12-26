@@ -176,6 +176,9 @@ pub(super) fn browser_flow(
     let pkce = Pkce::generate()?;
     let state = oidc::random_token(24)?;
     let url = oidc::authorize_url(provider, client_id, &redirect_uri, &state, &pkce, demand)?;
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err(fail(format!("refusing to open non-HTTP(S) URL `{url}`")));
+    }
 
     if options.no_browser || open::that(&url).is_err() {
         eprintln!("Open this URL in a browser on this machine to log in:\n{url}");

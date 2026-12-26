@@ -284,9 +284,19 @@ impl Shared {
     }
     async fn serve(self: Arc<Self>, mut stream: Stream) -> Result<()> {
         let active = tokio::time::timeout(Duration::from_secs(8), async {
+            // Pin peer identity immediately upon accept before reading the frame,
+            // then re-verify after reading to catch execve() identity switches.
+            let peer_before = ipc::peer(&stream).map_err(io);
             let req = read(&mut stream, 4096).await?;
+            let peer_after = ipc::peer(&stream).map_err(io);
             // Large signed desktop applications must not block lock notifications.
-            let peer = ipc::peer(&stream).map_err(io);
+            let peer = peer_before.and_then(|before| {
+                let after = peer_after?;
+                if !before.matches(&after) {
+                    return Err(fail("peer executable changed during request"));
+                }
+                Ok(after)
+            });
             let answer =
                 tokio::task::spawn_blocking(move || peer.and_then(|app| self.authorize(req, &app)))
                     .await

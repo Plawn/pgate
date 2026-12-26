@@ -20,6 +20,18 @@ fn unix_secs(t: std::time::SystemTime) -> u64 {
         .as_secs()
 }
 
+/// Constant-time comparison without leaking byte length.
+pub(crate) fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    use sha2::{Digest, Sha256};
+    let da = Sha256::digest(a);
+    let db = Sha256::digest(b);
+    let mut diff = 0u8;
+    for (x, y) in da.iter().zip(db.iter()) {
+        diff |= std::hint::black_box(*x ^ *y);
+    }
+    std::hint::black_box(diff) == 0
+}
+
 mod agent;
 pub mod broker;
 mod client;
@@ -33,9 +45,15 @@ pub use client::{DirectConnection, Login, Logout, PgateClient, Session, logout_p
 pub fn normalize_server(server: &str) -> Result<(url::Url, String)> {
     let url =
         url::Url::parse(server).map_err(|e| fail(format!("invalid server URL `{server}`: {e}")))?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+    let Some(host) = url.host_str() else {
         return Err(fail(format!(
             "invalid server URL `{server}`: expected https://host[:port]"
+        )));
+    };
+    let is_loopback = matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]");
+    if url.scheme() != "https" && !(url.scheme() == "http" && is_loopback) {
+        return Err(fail(format!(
+            "invalid server URL `{server}`: expected https://host[:port] (http:// is only allowed on loopback)"
         )));
     }
     if url.query().is_some()

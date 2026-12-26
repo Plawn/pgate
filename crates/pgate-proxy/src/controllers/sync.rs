@@ -84,27 +84,39 @@ impl SyncController {
     async fn user(
         &self,
         headers: HeaderMap,
-        Json(notification): Json<UserNotification>,
+        body: bytes::Bytes,
     ) -> Result<Json<NotificationOutcome>, HttpError> {
         authorize(self.settings.sync_webhook.secret.as_deref(), &headers)?;
+        let notification: UserNotification = serde_json::from_slice(&body)
+            .map_err(|error| HttpError::bad_request(format!("invalid notification: {error}")))?;
         let enforcer = Enforcer::new(
             self.locks.clone(),
             self.sessions.clone(),
             Duration::from_secs(self.settings.ca.cert_ttl_secs.get()),
         );
         let UserNotification { sub, state } = notification;
+        let user_state: UserState = state.into();
         let mut report = Report::default();
-        let known = match enforcer.subjects().await.map_err(store_error)?.remove(&sub) {
+        let existing = enforcer.subjects().await.map_err(store_error)?.remove(&sub);
+        let known = existing.is_some();
+        match existing {
             Some(subject) => {
                 enforcer
-                    .apply(DIRECTORY, &sub, &subject, &state.into(), &mut report)
+                    .apply(DIRECTORY, &sub, &subject, &user_state, &mut report)
                     .await
                     .map_err(store_error)?;
                 enforcer.close_sessions(&mut report);
-                true
             }
-            None => false,
-        };
+            None if matches!(user_state, UserState::Disabled | UserState::Deleted) => {
+                // Lock even when no certificate is known yet so a still-valid
+                // JWT obtained before offboarding cannot mint a fresh cert.
+                enforcer
+                    .apply(DIRECTORY, &sub, &Default::default(), &user_state, &mut report)
+                    .await
+                    .map_err(store_error)?;
+            }
+            None => {}
+        }
         tracing::info!(%sub, known, ?report, "directory notification");
         Ok(Json(NotificationOutcome {
             known,
@@ -134,9 +146,16 @@ fn authorize(secret: Option<&str>, headers: &HeaderMap) -> Result<(), HttpError>
     }
 }
 
-/// Compares without stopping at the first difference.
+/// Constant-time comparison without leaking the secret's byte length.
 fn same(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0, |diff, (x, y)| diff | (x ^ y)) == 0
+    use sha2::{Digest, Sha256};
+    let da = Sha256::digest(a);
+    let db = Sha256::digest(b);
+    let mut diff = 0u8;
+    for (x, y) in da.iter().zip(db.iter()) {
+        diff |= std::hint::black_box(*x ^ *y);
+    }
+    std::hint::black_box(diff) == 0
 }
 
 fn store_error(error: crate::store::StoreError) -> HttpError {

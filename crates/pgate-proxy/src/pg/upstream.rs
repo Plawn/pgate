@@ -86,10 +86,36 @@ where
     Ok(Message(raw))
 }
 
+/// Startup parameters safe to forward from the client to upstream PostgreSQL.
+/// Explicitly excludes `options`, `replication`, `role`, `session_authorization`,
+/// `search_path`, and `default_transaction_read_only`.
+const ALLOWED_STARTUP_PARAMS: &[&str] = &[
+    "application_name",
+    "client_encoding",
+    "DateStyle",
+    "TimeZone",
+    "IntervalStyle",
+    "extra_float_digits",
+    "standard_conforming_strings",
+    "client_min_messages",
+    "lc_monetary",
+    "lc_numeric",
+    "lc_time",
+    "default_transaction_isolation",
+];
+
 fn startup_message(startup: &Startup, role: &str, dbname: &str) -> Vec<u8> {
     let mut body = startup.protocol.to_be_bytes().to_vec();
     let fixed = [("user", role), ("database", dbname)];
-    let forwarded = startup.params.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+    let forwarded = startup
+        .params
+        .iter()
+        .filter(|(k, _)| {
+            ALLOWED_STARTUP_PARAMS
+                .iter()
+                .any(|allowed| k.eq_ignore_ascii_case(allowed))
+        })
+        .map(|(k, v)| (k.as_str(), v.as_str()));
     for (name, value) in fixed.into_iter().chain(forwarded) {
         body.extend(name.bytes());
         body.push(0);

@@ -16,6 +16,8 @@ pub enum Kind {
     Query,
     /// Extended protocol: prepared, its parameters bound later.
     Parse,
+    /// Fast-path protocol: function invocation by OID.
+    FunctionCall,
 }
 
 impl Kind {
@@ -23,6 +25,7 @@ impl Kind {
         match self {
             Self::Query => "query",
             Self::Parse => "parse",
+            Self::FunctionCall => "function_call",
         }
     }
 }
@@ -44,6 +47,12 @@ enum State {
     Name { remaining: usize },
     /// In the text of a statement.
     Text { remaining: usize },
+    /// In the 4-byte OID of a `FunctionCall` (`'F'`) message.
+    FunctionOid {
+        oid: [u8; 4],
+        have: usize,
+        remaining: usize,
+    },
     /// In a part of a message that is of no interest.
     Skip { remaining: usize },
     /// The stream stopped making sense; nothing more is read from it.
@@ -103,6 +112,14 @@ impl QueryTap {
                             self.kind = Kind::Parse;
                             State::Name { remaining }
                         }
+                        b'F' if remaining >= 4 => {
+                            self.kind = Kind::FunctionCall;
+                            State::FunctionOid {
+                                oid: [0; 4],
+                                have: 0,
+                                remaining,
+                            }
+                        }
                         _ => State::Skip { remaining },
                     };
                 }
@@ -133,6 +150,28 @@ impl QueryTap {
                         self.state = State::Skip { remaining };
                     } else {
                         self.state = State::Text { remaining };
+                    }
+                }
+                State::FunctionOid {
+                    oid,
+                    have,
+                    remaining,
+                } => {
+                    let take = (4 - *have).min(bytes.len()).min(*remaining);
+                    oid[*have..*have + take].copy_from_slice(&bytes[..take]);
+                    *have += take;
+                    *remaining -= take;
+                    bytes = &bytes[take..];
+                    if *have == 4 {
+                        let id = u32::from_be_bytes(*oid);
+                        found(Statement {
+                            kind: Kind::FunctionCall,
+                            text: format!("oid={id}"),
+                            truncated: false,
+                        });
+                        self.state = State::Skip {
+                            remaining: *remaining,
+                        };
                     }
                 }
                 State::Skip { remaining } => {

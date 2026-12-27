@@ -13,6 +13,8 @@ pub enum Action {
     Request,
     Decide,
     CloseSession,
+    FollowSsh,
+    Simulate,
 }
 
 impl Action {
@@ -21,6 +23,8 @@ impl Action {
             Self::Request => "request",
             Self::Decide => "decide",
             Self::CloseSession => "close_session",
+            Self::Simulate => "simulate",
+            Self::FollowSsh => "follow_ssh",
         }
     }
 
@@ -29,6 +33,8 @@ impl Action {
             Self::Request => "pyle-console-request",
             Self::Decide => "pyle-console-decide",
             Self::CloseSession => "pyle-console-close-session",
+            Self::Simulate => "pyle-console-simulate",
+            Self::FollowSsh => "pyle-console-follow-ssh",
         }
     }
 
@@ -37,6 +43,10 @@ impl Action {
     pub(super) fn route(method: &Method, path: &str) -> Option<Self> {
         let parts: Vec<_> = path.strip_prefix("/api/v1/")?.split('/').collect();
         match (method, parts.as_slice()) {
+            (&Method::POST, ["admin", "policy", "simulate"]) => Some(Self::Simulate),
+            (&Method::POST, ["admin", "sessions", id, "live"]) if !id.is_empty() => {
+                Some(Self::FollowSsh)
+            }
             (&Method::POST, ["requests"]) => Some(Self::Request),
             (&Method::POST, ["admin", "requests", id, "approve" | "deny"]) if !id.is_empty() => {
                 Some(Self::Decide)

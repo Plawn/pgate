@@ -190,3 +190,18 @@ export async function resources(): Promise<ResourceAccess[]> {
     })),
   ];
 }
+
+export const simulate = (data: FormData) =>
+  call<{
+    lock: "free" | "locked" | "unknown";
+    databases: Pick<ResourceAccess, "name" | "engine" | "roles" | "requestable" | "temporary">[];
+    hosts: Host[];
+    inventory: { name: string; engine: string }[];
+  }>("/api/v1/admin/policy/simulate", "POST", {
+    sub: String(data.get("sub")).trim(),
+    username: String(data.get("username")).trim(),
+    groups: String(data.get("groups")).split("\n").map((g) => g.trim()).filter(Boolean),
+  });
+
+export const liveOutput = (id: string) =>
+  call<{ output: string }>(`/api/v1/admin/sessions/${resourceId(id)}/live`, "POST");

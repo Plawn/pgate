@@ -1,3 +1,5 @@
+import Simulation from "../components/Simulation";
+import { can } from "../auth";
 import { createResource, createSignal, For, Show } from "solid-js";
 import { resources } from "../api";
 import { explain } from "../access";
@@ -16,6 +18,7 @@ export default function Resources() {
         description="Databases and SSH hosts visible to your account. Check a role or login against the last response. Device and login checks still apply at connection time."
         actions={<RefreshButton onClick={() => void refetch()} busy={inventory.loading} />}
       />
+      <Show when={can("simulate")}><Simulation /></Show>
       <div class="filter-bar">
         <label class="field">Target name
           <input class="control" type="search" value={query()} onInput={(e) => setQuery(e.currentTarget.value)} />

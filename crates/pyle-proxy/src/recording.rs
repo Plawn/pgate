@@ -9,6 +9,7 @@
 
 mod archive;
 mod listing;
+mod live;
 mod recorder;
 mod redact;
 mod writer;
@@ -41,6 +42,7 @@ pub(crate) fn now_ms() -> u64 {
 }
 
 pub(crate) struct Inner {
+    live: Option<live::Live>,
     archive: Archive,
     max_statement: usize,
     queue: usize,
@@ -72,6 +74,7 @@ impl Recordings {
 
     pub fn new(archive: Archive, settings: &RecordingSettings) -> Self {
         Self(Some(Arc::new(Inner {
+            live: settings.live_ssh.then(live::Live::default),
             archive,
             max_statement: settings.max_statement_bytes,
             queue: settings.queue_statements.get(),
@@ -111,12 +114,23 @@ impl Recordings {
         let session = start.session.to_string();
         // The first line: the queue is empty.
         let _ = lines.try_send(RecordingLine::Start(start.clone()));
+        let window = if start.resource_kind == pyle_common::ResourceKind::Ssh {
+            inner.live.as_ref().and_then(|live| live.open(&session))
+        } else {
+            None
+        };
         let writer = Writer::new(inner, start, queued, shared.clone());
         drop(rt::spawn(async move {
             writer.run().await;
             let _ = done.send(());
         }));
-        Some(Recorder::new(session, exchange, lines, shared, written))
+        Some(Recorder::new(
+            session, exchange, lines, shared, written, window,
+        ))
+    }
+
+    pub(crate) fn live_output(&self, id: &str) -> Option<String> {
+        self.0.as_ref()?.live.as_ref()?.read(id)
     }
 
     /// One segment of the recording of a session; `None` when the archive

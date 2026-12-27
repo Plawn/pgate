@@ -33,6 +33,7 @@ struct Followed {
 }
 
 pub struct Recorder {
+    window: Option<super::live::Window>,
     followed: Mutex<Followed>,
     lines: mpsc::Sender<RecordingLine>,
     shared: Arc<Shared>,
@@ -47,8 +48,10 @@ impl Recorder {
         lines: mpsc::Sender<RecordingLine>,
         shared: Arc<Shared>,
         written: oneshot::Receiver<()>,
+        window: Option<super::live::Window>,
     ) -> Self {
         Self {
+            window,
             followed: Mutex::new(Followed {
                 exchange,
                 direct: 0,
@@ -94,14 +97,11 @@ impl Recorder {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .direct += 1;
-        if self
-            .lines
-            .try_send(RecordingLine::Terminal(super::redact::terminal(
-                event,
-                crate::audit::redacting(),
-            )))
-            .is_err()
-        {
+        let event = super::redact::terminal(event, crate::audit::redacting());
+        if let (Some(window), TerminalEvent::Output { data, .. }) = (&self.window, &event) {
+            window.output(data);
+        }
+        if self.lines.try_send(RecordingLine::Terminal(event)).is_err() {
             self.shared.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -145,6 +145,7 @@ impl Recorder {
     /// written. Past it the writer goes on alone.
     pub async fn finish(self, reason: &str) {
         let Self {
+            window: _,
             followed,
             lines,
             shared,

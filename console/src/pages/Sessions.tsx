@@ -1,3 +1,4 @@
+import LiveSsh from "../components/LiveSsh";
 import { overview } from "../access";
 import Replay from "../components/Replay";
 import { can } from "../auth";
@@ -17,6 +18,7 @@ export default function Sessions() {
   const { busy, run, Feedback } = createOperation(() => void refetch());
   const now = () => Math.floor(Date.now() / 1000);
 
+  const [live, setLive] = createSignal("");
   const [replay, setReplay] = createSignal("");
   const columns: TableColumn<SessionInfo>[] = [
     { key: "username", header: "User", sortable: true },
@@ -60,6 +62,9 @@ export default function Sessions() {
     { key: "instance", header: "Instance" },
     { key: "id", header: "Session", render: (_, row) => <>
       <Show when={row.id}>{(id) => <button class="plain-button mono" title="Replay recording" onClick={() => setReplay(id())}>{id()}</button>}</Show>
+      <Show when={row.resource_kind === "ssh" && can("follow_ssh")}>
+        <button class="plain-button" onClick={() => setLive(row.id)}>Watch output</button>
+      </Show>
       <Show when={can("close_session")}>
         <button class="plain-button" disabled={busy()} onClick={() => {
           if (confirm(`Close session ${row.id} of ${row.username} on ${row.database}?`))
@@ -92,6 +97,7 @@ export default function Sessions() {
         </label>
       </div>
       <Feedback />
+      <Show when={live()} keyed>{(id) => <LiveSsh id={id} dismiss={() => setLive("")} />}</Show>
       <Show when={replay()} keyed>{(id) => <Replay id={id} dismiss={() => setReplay("")} />}</Show>
       <Listing of={open}>
         {(rows) => (

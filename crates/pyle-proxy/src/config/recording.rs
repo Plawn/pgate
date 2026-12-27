@@ -11,6 +11,8 @@ use super::unset;
 #[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct RecordingSettings {
+    /// Keep a short output-only window for administrators during recorded SSH sessions.
+    pub live_ssh: bool,
     /// The bucket. Empty (an unset `${PYLE_RECORDING_BUCKET:}`): no
     /// archive, and no database may set `record_sessions`.
     #[serde(deserialize_with = "unset::when_empty")]
@@ -44,6 +46,7 @@ pub struct RecordingSettings {
 impl Default for RecordingSettings {
     fn default() -> Self {
         Self {
+            live_ssh: false,
             bucket: None,
             prefix: String::new(),
             region: None,

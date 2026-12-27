@@ -67,7 +67,7 @@ pyle:
 | Clé | Défaut | Rôle |
 |---|---|---|
 | `enabled` | `true` (`PYLE_CONSOLE_ENABLED`) | `false` : `/console` et les deux routes de la console répondent 404. |
-| `client_id` | `pyle-console` | Client public Keycloak de la page. Ses jetons ne font que lire. |
+| `client_id` | `pyle-console` | Client public Keycloak de la page. Sans action configurée, ses jetons ne font que lire. |
 
 3. **Exposition** : la console est sur le port de l'API (8080). Elle doit être
    jointe en HTTPS, par le même nom que l'API : le navigateur n'accepte le
@@ -101,6 +101,8 @@ l'administrateur le rôle client correspondant sur l'audience de l'API.
 | `request` | `pyle-console-request` | Demander un rôle temporaire |
 | `decide` | `pyle-console-decide` | Accepter ou refuser une demande |
 | `close_session` | `pyle-console-close-session` | Fermer une session |
+| `simulate` | `pyle-console-simulate` | Simuler les droits et lire le catalogue des cibles |
+| `follow_ssh` | `pyle-console-follow-ssh` | Suivre la sortie d’une session SSH enregistrée |
 
 Le serveur vérifie le jeton, les droits administrateur effectifs et les
 règles habituelles, dont le groupe approbateur et le refus de sa propre
@@ -109,6 +111,25 @@ Les événements `console_write_refused`, `console_permission_denied` et
 `console_action_requested` distinguent un blocage de route, une permission
 manquante et une soumission. Le résultat métier est tracé séparément.
 Un jeton volé conserve ses permissions jusqu'à son expiration.
+
+### Simulation et suivi SSH
+
+Depuis *My resources*, la simulation propose l’inventaire configuré de la
+passerelle et les droits associés au sujet et aux groupes saisis. Les groupes
+sont hypothétiques. Le verrou et les demandes temporaires dépendent du sujet
+réel. La simulation ne vérifie ni l’appareil, ni le niveau d’authentification,
+ni les restrictions sur les procédures. Elle ne modifie aucun droit.
+La route `POST /api/v1/admin/policy/simulate` trace `policy_simulated`.
+
+Pour afficher *Watch output*, activer aussi `pyle.recording.live_ssh: true`
+et enregistrer l’hôte SSH. `POST /api/v1/admin/sessions/{id}/live` donne les
+16 derniers Kio de sortie de terminal, après masquage, sans attendre la
+publication d’un segment. L’affichage se met à jour toutes les deux secondes
+et peut manquer des sorties rapides. Les événements d’entrée ne sont pas
+affichés. Le terminal peut lui-même répéter la saisie ou afficher des secrets.
+La fenêtre reste en mémoire sur l’instance qui relaie la session, pour
+1 024 sessions au maximum. Chaque lecture génère `ssh_live_read`.
+Utiliser l’archive pour la relecture complète.
 
 ## Ce que le navigateur reçoit
 

@@ -16,6 +16,7 @@ use super::UpstreamError;
 use crate::config::PyleSettings;
 use crate::pem_source;
 
+#[derive(Debug)]
 pub struct DatabaseCa {
     authority: CertificateAuthority,
     ttl: Duration,

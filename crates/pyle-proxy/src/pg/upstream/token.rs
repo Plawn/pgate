@@ -4,7 +4,7 @@
 //! The target asks for a cleartext password and gets the token, which is why
 //! this only exists over a TLS connection whose certificate was verified.
 
-use std::fmt;
+use secrecy::{ExposeSecret, SecretString};
 use std::time::SystemTime;
 
 use super::{RdsIam, UpstreamError};
@@ -36,17 +36,11 @@ impl TokenSource {
 }
 
 /// The token of one session. It lives as long as the handshake.
-pub(super) struct SessionToken(String);
+#[derive(Debug)]
+pub(super) struct SessionToken(SecretString);
 
 impl SessionToken {
     pub(super) fn as_bytes(&self) -> &[u8] {
-        self.0.as_bytes()
-    }
-}
-
-// Hand-written: whoever holds the token is the role for fifteen minutes.
-impl fmt::Debug for SessionToken {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("SessionToken(<redacted>)")
+        self.0.expose_secret().as_bytes()
     }
 }

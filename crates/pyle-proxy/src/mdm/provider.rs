@@ -3,6 +3,7 @@
 use std::future::Future;
 use std::time::Duration;
 
+use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -36,13 +37,13 @@ pub trait MdmProvider: Send + Sync + 'static {
 }
 
 /// Configuration for the vendor-neutral HTTP pull provider.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HttpMdmSettings {
     /// Human-readable name recorded in audit events (e.g. `"kandji"`, `"jamf"`, `"fleet"`).
     pub name: String,
     /// URL template containing `{serial}`, e.g. `https://mdm.example.com/api/devices/{serial}`.
-    pub url: String,
+    pub url: SecretString,
     /// Header carrying the API credential (default: `"Authorization"`).
     pub auth_header: String,
     /// Value of `auth_header`, e.g. `"Bearer <token>"`.
@@ -67,7 +68,7 @@ impl Default for HttpMdmSettings {
     fn default() -> Self {
         Self {
             name: "mdm-http".into(),
-            url: String::new(),
+            url: SecretString::default(),
             auth_header: "Authorization".into(),
             auth_token: None,
             compliant_path: "compliant".into(),
@@ -81,24 +82,13 @@ impl Default for HttpMdmSettings {
     }
 }
 
-impl std::fmt::Debug for HttpMdmSettings {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HttpMdmSettings")
-            .field("name", &self.name)
-            .field("url", &self.url)
-            .field("auth_header", &self.auth_header)
-            .field("auth_configured", &self.auth_token.is_some())
-            .field("interval_secs", &self.interval_secs)
-            .finish()
-    }
-}
-
 impl HttpMdmSettings {
     pub fn validate(&self) -> Result<(), String> {
-        if self.url.trim().is_empty() || !self.url.contains("{serial}") {
+        if !self.url.expose_secret().contains("{serial}") {
             return Err("pyle.devices.mdm.provider.url must contain `{serial}`".into());
         }
-        let sample = self.url.replace("{serial}", "SAMPLE");
+        let sample =
+            zeroize::Zeroizing::new(self.url.expose_secret().replace("{serial}", "SAMPLE"));
         crate::config::validate_https_url("pyle.devices.mdm.provider.url", &sample)?;
         if self.timeout_secs == 0 || self.interval_secs == 0 {
             return Err("pyle.devices.mdm.provider timeouts and intervals must be > 0".into());
@@ -185,8 +175,13 @@ impl MdmProvider for HttpMdmProvider {
 
     async fn check_device(&self, serial: &str) -> Result<DevicePosture, MdmError> {
         let encoded: String = url::form_urlencoded::byte_serialize(serial.as_bytes()).collect();
-        let target = self.settings.url.replace("{serial}", &encoded);
-        let mut req = self.http.get(&target);
+        let target = zeroize::Zeroizing::new(
+            self.settings
+                .url
+                .expose_secret()
+                .replace("{serial}", &encoded),
+        );
+        let mut req = self.http.get(target.as_str());
         if let Some(token) = &self.settings.auth_token {
             req = req.header(
                 &self.settings.auth_header,

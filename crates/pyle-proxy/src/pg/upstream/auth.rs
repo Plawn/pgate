@@ -14,7 +14,7 @@ use super::{UpstreamAuth, UpstreamError};
 /// What an `Authentication*` message of the target calls for.
 pub(super) enum Step {
     /// A message to send back.
-    Reply(Vec<u8>),
+    Reply(zeroize::Zeroizing<Vec<u8>>),
     /// Nothing to send: the target speaks next.
     Wait,
     /// `AuthenticationOk`, and it can be believed.
@@ -76,7 +76,9 @@ impl<'a> Authentication<'a> {
             }
             3 => match self.token.take() {
                 Some(token) => {
-                    let mut password = token.as_bytes().to_vec();
+                    let mut password =
+                        zeroize::Zeroizing::new(Vec::with_capacity(token.as_bytes().len() + 1));
+                    password.extend_from_slice(token.as_bytes());
                     password.push(0);
                     Ok(Step::Reply(frontend_message(b'p', &password)))
                 }
@@ -90,7 +92,10 @@ impl<'a> Authentication<'a> {
     }
 
     /// `AuthenticationSASL`: the mechanisms the target offers.
-    fn start_scram(&mut self, mechanisms: &[u8]) -> Result<Vec<u8>, UpstreamError> {
+    fn start_scram(
+        &mut self,
+        mechanisms: &[u8],
+    ) -> Result<zeroize::Zeroizing<Vec<u8>>, UpstreamError> {
         let offered = mechanisms
             .split(|&b| b == 0)
             .any(|mechanism| mechanism == SCRAM_SHA_256.as_bytes());
@@ -137,8 +142,8 @@ fn refused(what: &str) -> UpstreamError {
     UpstreamError::Auth(what.into())
 }
 
-fn frontend_message(tag: u8, body: &[u8]) -> Vec<u8> {
-    let mut message = Vec::with_capacity(body.len() + 5);
+fn frontend_message(tag: u8, body: &[u8]) -> zeroize::Zeroizing<Vec<u8>> {
+    let mut message = zeroize::Zeroizing::new(Vec::with_capacity(body.len() + 5));
     message.push(tag);
     message.extend(((body.len() + 4) as u32).to_be_bytes());
     message.extend(body);

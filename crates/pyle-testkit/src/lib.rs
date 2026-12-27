@@ -67,8 +67,9 @@ impl Switch {
 pub fn user_authority(name: &str, validity: std::time::Duration) -> pyle_ca::CertificateAuthority {
     use pyle_ca::CertificateAuthority;
     let generated = CertificateAuthority::generate(name, validity).expect("generate test CA");
-    let key = zeroize::Zeroizing::new(generated.key_pem);
-    CertificateAuthority::from_pem(&generated.cert_pem, &key).expect("load test CA")
+    use secrecy::ExposeSecret;
+    CertificateAuthority::from_pem(&generated.cert_pem, generated.key_pem.expose_secret())
+        .expect("load test CA")
 }
 
 // These modules implement scripted test peers. Invalid test data and setup

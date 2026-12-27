@@ -190,8 +190,13 @@ fn a_cancelled_or_abandoned_login_says_so_and_stores_nothing() {
     let redirect = stub.approve(&authorize_url);
     let (callback, query) = redirect.split_once('?').unwrap();
     let state = query.split('&').next().unwrap();
-    browse(&format!("{callback}?{state}&error=access_denied"));
-    assert_fails_with(&finish(child, stderr), "login cancelled");
+    browse(&format!(
+        "{callback}?{state}&error=access_denied&error_description=sentinel-private"
+    ));
+    let output = finish(child, stderr);
+    assert_fails_with(&output, "login cancelled");
+    assert!(!text(&output.stderr).contains("sentinel-private"));
+    assert!(!text(&output.stdout).contains("sentinel-private"));
 
     let abandoned = home.run(&[
         "login",

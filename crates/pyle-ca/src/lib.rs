@@ -1,3 +1,4 @@
+#![deny(missing_debug_implementations)]
 //! The internal user CA: short-lived client certificates that carry the SSO
 //! identity.
 //!

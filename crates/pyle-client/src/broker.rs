@@ -8,11 +8,13 @@ mod unlock;
 use crate::{Result, fail, store::KeyStore, tunnel::Connection};
 pub(crate) use ipc::Stream;
 use pyle_common::{DatabaseName, Engine, Protocol, RoleName, api::DatabaseAccess};
+use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 pub use service::{Agent, Grant, LiveIdentity};
 use std::time::{Duration, SystemTime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 pub use unlock::Unlock;
+use zeroize::Zeroizing;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,8 +31,20 @@ enum Request {
 #[derive(Serialize, Deserialize)]
 enum Reply {
     Access(Access),
-    Lease { port: u16, password: String },
+    Lease {
+        port: u16,
+        #[serde(serialize_with = "lease_password")]
+        password: SecretString,
+    },
     Denied,
+}
+
+// Only this private IPC field may serialize the lease credential.
+fn lease_password<S: serde::Serializer>(
+    password: &SecretString,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serializer.serialize_str(password.expose_secret())
 }
 
 /// Only data the calling executable has been granted.
@@ -47,7 +61,8 @@ pub struct Access {
 }
 
 async fn send(stream: &mut Stream, value: &impl Serialize) -> Result<()> {
-    let payload = serde_json::to_vec(value).map_err(|_| fail("agent encoding failed"))?;
+    let payload =
+        Zeroizing::new(serde_json::to_vec(value).map_err(|_| fail("agent encoding failed"))?);
     let size = u32::try_from(payload.len()).map_err(|_| fail("oversized agent frame"))?;
     stream.write_u32(size).await.map_err(io)?;
     stream.write_all(&payload).await.map_err(io)?;
@@ -61,7 +76,7 @@ async fn read<T: serde::de::DeserializeOwned>(stream: &mut Stream, max: usize) -
     if size == 0 || size > max {
         return Err(fail("invalid agent frame size"));
     }
-    let mut payload = vec![0; size];
+    let mut payload = Zeroizing::new(vec![0; size]);
     stream.read_exact(&mut payload).await.map_err(io)?;
     serde_json::from_slice(&payload).map_err(|_| fail("invalid agent message"))
 }
@@ -110,10 +125,25 @@ impl Access {
         })
         .await?;
         match reply {
-            Reply::Lease { port, password } if port > 0 && !password.is_empty() => {
+            Reply::Lease { port, password } if port > 0 && !password.expose_secret().is_empty() => {
                 Ok(Connection::from_agent(port, password, lease))
             }
             _ => Err(fail("invalid agent lease")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn lease_wire_format_is_unchanged() {
+        let wire = r#"{"Lease":{"port":42000,"password":"sentinel-lease"}}"#;
+        let reply: Reply = serde_json::from_str(wire).unwrap();
+        assert_eq!(serde_json::to_string(&reply).unwrap(), wire);
+        let Reply::Lease { password, .. } = reply else {
+            panic!("expected lease")
+        };
+        assert!(!format!("{password:?}").contains("sentinel"));
     }
 }

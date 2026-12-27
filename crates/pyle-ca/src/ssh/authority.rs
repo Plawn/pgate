@@ -11,8 +11,9 @@ use crate::CaError;
 use crate::authority::CLOCK_SKEW;
 
 /// A freshly generated Ed25519 OpenSSH CA keypair.
+#[derive(Debug)]
 pub struct GeneratedSshCa {
-    pub private_key_openssh: String,
+    pub private_key_openssh: secrecy::SecretString,
     pub public_key_openssh: String,
 }
 
@@ -46,21 +47,20 @@ impl std::fmt::Debug for SshCertificateAuthority {
 impl SshCertificateAuthority {
     /// Generates a new Ed25519 OpenSSH CA keypair.
     pub fn generate(comment: &str) -> Result<GeneratedSshCa, CaError> {
-        let mut seed = [0u8; 32];
-        getrandom::fill(&mut seed).map_err(|e| CaError::Signing(format!("random source: {e}")))?;
+        let mut seed = zeroize::Zeroizing::new([0u8; 32]);
+        getrandom::fill(&mut *seed).map_err(|e| CaError::Signing(format!("random source: {e}")))?;
         let keypair = ssh_key::private::Ed25519Keypair::from_seed(&seed);
         let private_key = PrivateKey::new(keypair.into(), comment)
             .map_err(|e| CaError::Signing(e.to_string()))?;
-        let private_key_openssh = private_key
+        let mut private_key_openssh = private_key
             .to_openssh(LineEnding::LF)
-            .map_err(|e| CaError::Signing(e.to_string()))?
-            .to_string();
+            .map_err(|e| CaError::Signing(e.to_string()))?;
         let public_key_openssh = private_key
             .public_key()
             .to_openssh()
             .map_err(|e| CaError::Signing(e.to_string()))?;
         Ok(GeneratedSshCa {
-            private_key_openssh,
+            private_key_openssh: std::mem::take(&mut *private_key_openssh).into(),
             public_key_openssh,
         })
     }

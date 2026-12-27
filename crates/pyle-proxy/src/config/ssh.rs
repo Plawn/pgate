@@ -139,7 +139,7 @@ impl std::fmt::Debug for SshUserCaSettings {
 }
 
 /// OpenSSH Upstream CA settings (`pyle.ssh.upstream_ca`).
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct SshUpstreamCaSettings {
     /// Path or inline OpenSSH private key of the upstream CA (`TrustedUserCAKeys`).
@@ -155,15 +155,6 @@ impl Default for SshUpstreamCaSettings {
             key: None,
             cert_ttl_secs: NonZeroU64::new(60).expect("not zero"),
         }
-    }
-}
-
-impl std::fmt::Debug for SshUpstreamCaSettings {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SshUpstreamCaSettings")
-            .field("key", &self.key)
-            .field("cert_ttl_secs", &self.cert_ttl_secs)
-            .finish()
     }
 }
 

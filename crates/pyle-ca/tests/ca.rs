@@ -1,3 +1,4 @@
+use secrecy::ExposeSecret;
 use std::time::{Duration, SystemTime};
 
 use pyle_ca::{CaError, CertificateAuthority, TrustStore, read_certificate};
@@ -14,7 +15,7 @@ const TEN_YEARS: Duration = Duration::from_secs(10 * 365 * 24 * 3600);
 
 fn new_ca(name: &str) -> CertificateAuthority {
     let generated = CertificateAuthority::generate(name, TEN_YEARS).unwrap();
-    CertificateAuthority::from_pem(&generated.cert_pem, &generated.key_pem).unwrap()
+    CertificateAuthority::from_pem(&generated.cert_pem, generated.key_pem.expose_secret()).unwrap()
 }
 
 /// What the CLI does: a key pair that stays local, and a CSR for it.
@@ -59,7 +60,7 @@ fn sign_then_verify_round_trip() {
     assert_eq!(verified.serial.len(), 32, "{}", verified.serial);
     assert_eq!(verified.not_after, issued.not_after);
     let ttl = verified.not_after.duration_since(now).unwrap();
-    assert!(ttl > 8 * HOUR - Duration::from_secs(1) && ttl <= 8 * HOUR);
+    assert!(ttl > (8 * HOUR).saturating_sub(Duration::from_secs(1)) && ttl <= 8 * HOUR);
     // The backdating is not part of the issue time.
     let age = now.duration_since(verified.issued_at).unwrap();
     assert!(age < Duration::from_secs(1), "{age:?}");
@@ -269,17 +270,17 @@ fn ca_loading_checks_the_material() {
     let b = CertificateAuthority::generate("B", TEN_YEARS).unwrap();
 
     // Certificate of one CA with the key of another.
-    let err = CertificateAuthority::from_pem(&a.cert_pem, &b.key_pem).unwrap_err();
+    let err = CertificateAuthority::from_pem(&a.cert_pem, b.key_pem.expose_secret()).unwrap_err();
     assert!(err.to_string().contains("do not match"), "{err}");
 
     // A user certificate is not a CA.
-    let ca = CertificateAuthority::from_pem(&a.cert_pem, &a.key_pem).unwrap();
+    let ca = CertificateAuthority::from_pem(&a.cert_pem, a.key_pem.expose_secret()).unwrap();
     let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
     let leaf = ca.sign_csr(&csr_for(&key), &bob(), HOUR).unwrap();
     let err = CertificateAuthority::from_pem(&leaf.pem, &key.serialize_pem()).unwrap_err();
     assert!(err.to_string().contains("not a CA"), "{err}");
 
-    assert!(CertificateAuthority::from_pem("garbage", &a.key_pem).is_err());
+    assert!(CertificateAuthority::from_pem("garbage", a.key_pem.expose_secret()).is_err());
     assert!(CertificateAuthority::from_pem(&a.cert_pem, "garbage").is_err());
     assert!(TrustStore::from_pems(Vec::<String>::new()).is_err());
     assert!(TrustStore::from_pems(["garbage"]).is_err());
@@ -307,7 +308,7 @@ fn read_certificate_needs_the_identity_extension() {
     // A plain client certificate from the right CA but without the extension
     // cannot be turned into an identity.
     let generated = CertificateAuthority::generate("pyle user CA", TEN_YEARS).unwrap();
-    let ca_key = KeyPair::from_pem(&generated.key_pem).unwrap();
+    let ca_key = KeyPair::from_pem(generated.key_pem.expose_secret()).unwrap();
     let issuer = rcgen::Issuer::from_ca_cert_pem(&generated.cert_pem, ca_key).unwrap();
     let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
     let plain = CertificateParams::default()

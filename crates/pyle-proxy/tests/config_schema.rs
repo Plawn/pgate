@@ -261,7 +261,10 @@ audit:
 keycloak_sync: {client_secret: sentinel-oidc}
 sync_webhook: {secret: sentinel-sync}
 scim: {bearer_token: sentinel-scim}
-devices: {mdm: {webhook_secret: sentinel-mdm}}
+devices:
+  mdm:
+    webhook_secret: sentinel-mdm
+    provider: {url: 'https://localhost/{serial}?key=sentinel-mdm-url', auth_token: sentinel-mdm-token}
 access_requests:
   webhook_url: https://localhost/sentinel-url
   slack_signing_secret: sentinel-slack

@@ -1,3 +1,4 @@
+use secrecy::ExposeSecret;
 use std::time::{Duration, SystemTime};
 
 use pyle_ca::{CaError, SshCertificateAuthority, SshTrustStore};
@@ -19,8 +20,10 @@ fn user_ed25519_pubkey() -> String {
 fn ssh_user_cert_round_trip_and_rotation() {
     let ca1_gen = SshCertificateAuthority::generate("ca1").unwrap();
     let ca2_gen = SshCertificateAuthority::generate("ca2").unwrap();
-    let ca1 = SshCertificateAuthority::from_openssh(&ca1_gen.private_key_openssh).unwrap();
-    let ca2 = SshCertificateAuthority::from_openssh(&ca2_gen.private_key_openssh).unwrap();
+    let ca1 =
+        SshCertificateAuthority::from_openssh(ca1_gen.private_key_openssh.expose_secret()).unwrap();
+    let ca2 =
+        SshCertificateAuthority::from_openssh(ca2_gen.private_key_openssh.expose_secret()).unwrap();
 
     let id = Identity::of("sub-alice", "alice", ["/ops", "/dev"])
         .with_admin(true)
@@ -65,7 +68,9 @@ fn ssh_user_cert_round_trip_and_rotation() {
 #[test]
 fn ssh_host_cert_and_upstream_cert_validation() {
     let host_ca_gen = SshCertificateAuthority::generate("host-ca").unwrap();
-    let host_ca = SshCertificateAuthority::from_openssh(&host_ca_gen.private_key_openssh).unwrap();
+    let host_ca =
+        SshCertificateAuthority::from_openssh(host_ca_gen.private_key_openssh.expose_secret())
+            .unwrap();
     let host_pub = user_ed25519_pubkey();
 
     let issued_host = host_ca

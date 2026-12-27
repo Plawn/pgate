@@ -162,7 +162,7 @@ pub(super) async fn serve(
             subject: identity.sub.to_string(),
             database: database.to_owned(),
             role: role.to_string(),
-            device: identity.device.as_ref().map(|d| d.id.to_string()),
+            device: identity.device.as_ref().map(|d| d.id.clone()),
             request: grant.request.as_ref().map(|r| r.id.to_string()),
         };
         match crate::pg::strict::start(destination.clone(), open.id().to_string(), start).await {

@@ -12,6 +12,7 @@ struct Usable {
 }
 
 /// One consistent view for both discovery and authorization.
+#[derive(Debug)]
 pub struct Evaluation<'a> {
     pub rules: &'a Rules,
     pub grants: &'a [ActiveGrant],

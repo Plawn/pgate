@@ -57,7 +57,7 @@ impl RdsIam {
         port: u16,
         role: &str,
         now: SystemTime,
-    ) -> Result<String, String> {
+    ) -> Result<secrecy::SecretString, String> {
         let credentials = self
             .credentials
             .provide_credentials()
@@ -90,12 +90,9 @@ impl RdsIam {
             .body(())
             .map_err(|error| format!("cannot sign the IAM token: {error}"))?;
         instructions.apply_to_request_http1x(&mut request);
-        let signed = request.uri().to_string();
+        let signed = zeroize::Zeroizing::new(request.uri().to_string());
         // The token is the URL without its scheme.
-        Ok(signed
-            .strip_prefix("https://")
-            .unwrap_or(&signed)
-            .to_owned())
+        Ok(signed.strip_prefix("https://").unwrap_or(&signed).into())
     }
 }
 

@@ -1,3 +1,4 @@
+#![deny(missing_debug_implementations)]
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::print_stdout, clippy::print_stderr)

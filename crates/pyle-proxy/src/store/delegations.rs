@@ -29,7 +29,7 @@ impl Lease {
             subject: identity.sub.to_string(),
             database_name: scope.database.to_string(),
             role_name: scope.role.to_string(),
-            device_id: identity.device.as_ref().map(|d| d.id.to_string()),
+            device_id: identity.device.as_ref().map(|d| d.id.clone()),
             expires_at: stamp(expires),
         })
     }

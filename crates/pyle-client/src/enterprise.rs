@@ -171,7 +171,7 @@ fn signing_message(path: &Path, role: &str) -> io::Result<Vec<u8>> {
         return Err(io::Error::other("expected executable file"));
     }
     let mut hash = Sha256::new();
-    let mut buf = [0; 32768];
+    let mut buf = vec![0; 32768];
     loop {
         let n = file.read(&mut buf)?;
         if n == 0 {

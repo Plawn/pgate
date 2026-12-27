@@ -117,7 +117,7 @@ fn handle(stream: TcpStream, state: &str) -> Option<Result<String>> {
             "200 OK",
             "Login was not completed. You can close this tab.",
         );
-        let detail = param("error_description").unwrap_or(error.clone());
+        let detail = crate::oidc::public_error(&error).unwrap_or("provider refused login");
         return Some(Err(fail(if error == "access_denied" {
             format!("login cancelled ({detail})")
         } else {

@@ -94,6 +94,7 @@ impl CertificateAuthority {
 
 #[cfg(test)]
 mod tests {
+    use secrecy::ExposeSecret;
     use x509_parser::prelude::*;
 
     use super::*;
@@ -101,7 +102,7 @@ mod tests {
     #[test]
     fn the_certificate_names_the_role_and_nothing_else() {
         let ca = CertificateAuthority::generate("db CA", Duration::from_secs(3600)).unwrap();
-        let ca = CertificateAuthority::from_pem(&ca.cert_pem, &ca.key_pem).unwrap();
+        let ca = CertificateAuthority::from_pem(&ca.cert_pem, ca.key_pem.expose_secret()).unwrap();
         let now = SystemTime::now();
         let issued = ca
             .issue_client_at("demo_ro", Duration::from_secs(300), now)
@@ -139,7 +140,7 @@ mod tests {
     #[test]
     fn refuses_an_empty_name_and_a_zero_lifetime() {
         let ca = CertificateAuthority::generate("db CA", Duration::from_secs(3600)).unwrap();
-        let ca = CertificateAuthority::from_pem(&ca.cert_pem, &ca.key_pem).unwrap();
+        let ca = CertificateAuthority::from_pem(&ca.cert_pem, ca.key_pem.expose_secret()).unwrap();
         assert!(ca.issue_client("", Duration::from_secs(300)).is_err());
         assert!(ca.issue_client("demo_ro", Duration::ZERO).is_err());
     }

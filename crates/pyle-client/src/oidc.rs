@@ -36,7 +36,7 @@ pub fn discover(http: &Http, issuer: &str) -> Result<Provider> {
     if !reply.is_success() {
         return Err(fail(format!(
             "the identity provider at {issuer} did not describe itself: {}",
-            reply.reason()
+            OAuthError::of(reply).describe()
         )));
     }
     let provider: Provider = reply.json("OpenID configuration")?;
@@ -52,9 +52,9 @@ pub fn discover(http: &Http, issuer: &str) -> Result<Provider> {
 
 /// `bytes` random bytes, base64url encoded.
 pub fn random_token(bytes: usize) -> Result<String> {
-    let mut buffer = vec![0u8; bytes];
+    let mut buffer = zeroize::Zeroizing::new(vec![0u8; bytes]);
     getrandom::fill(&mut buffer).map_err(|e| fail(format!("no random source: {e}")))?;
-    Ok(URL_SAFE_NO_PAD.encode(buffer))
+    Ok(URL_SAFE_NO_PAD.encode(&*buffer))
 }
 
 /// An OIDC credential. Expose plaintext only at an HTTP or storage boundary.
@@ -100,24 +100,58 @@ pub struct Tokens {
     pub refresh_token: Option<Token>,
 }
 
-#[derive(Deserialize, Default)]
+// A provider can echo credentials in any field, including error_description.
+// Only known protocol codes may leave the authentication boundary.
+pub(crate) fn public_error(code: &str) -> Option<&str> {
+    match code {
+        "invalid_request"
+        | "invalid_client"
+        | "invalid_grant"
+        | "invalid_scope"
+        | "unauthorized_client"
+        | "unsupported_grant_type"
+        | "unsupported_response_type"
+        | "access_denied"
+        | "server_error"
+        | "temporarily_unavailable"
+        | "authorization_pending"
+        | "slow_down"
+        | "expired_token"
+        | "interaction_required"
+        | "login_required"
+        | "consent_required" => Some(code),
+        _ => None,
+    }
+}
+
 struct OAuthError {
-    #[serde(default)]
     error: String,
-    #[serde(default)]
-    error_description: Option<String>,
+    status: u16,
 }
 
 impl OAuthError {
-    fn of(reply: &Reply) -> Self {
-        serde_json::from_str(&reply.body).unwrap_or_default()
+    fn of(reply: Reply) -> Self {
+        #[derive(Deserialize)]
+        struct Code<'a> {
+            error: &'a str,
+        }
+        let body = zeroize::Zeroizing::new(reply.body);
+        let error = serde_json::from_str::<Code<'_>>(&body)
+            .ok()
+            .and_then(|code| public_error(code.error))
+            .unwrap_or_default()
+            .to_owned();
+        Self {
+            error,
+            status: reply.status,
+        }
     }
 
-    fn describe(&self, reply: &Reply) -> String {
-        match (&self.error_description, self.error.is_empty()) {
-            (Some(description), false) => format!("{} ({description})", self.error),
-            (None, false) => self.error.clone(),
-            _ => reply.reason(),
+    fn describe(&self) -> String {
+        if self.error.is_empty() {
+            format!("HTTP {}", self.status)
+        } else {
+            self.error.clone()
         }
     }
 }
@@ -191,7 +225,7 @@ pub fn exchange_code(
     if !reply.is_success() {
         return Err(fail(format!(
             "login failed: the identity provider refused the authorization code: {}",
-            OAuthError::of(&reply).describe(&reply)
+            OAuthError::of(reply).describe()
         )));
     }
     tokens(reply)
@@ -222,13 +256,13 @@ pub fn refresh(
     if reply.is_success() {
         return tokens(reply).map_err(RefreshError::Other);
     }
-    let error = OAuthError::of(&reply);
+    let error = OAuthError::of(reply);
     if error.error == "invalid_grant" {
         return Err(RefreshError::SessionEnded);
     }
     Err(RefreshError::Other(fail(format!(
         "could not refresh the session: {}",
-        error.describe(&reply)
+        error.describe()
     ))))
 }
 
@@ -252,7 +286,7 @@ pub fn revoke(
     } else {
         Err(fail(format!(
             "the identity provider did not revoke the session: {}",
-            OAuthError::of(&reply).describe(&reply)
+            OAuthError::of(reply).describe()
         )))
     }
 }
@@ -275,6 +309,24 @@ mod tests {
         assert!(!format!("{:?}", Some(vec![pair])).contains("synthetic"));
         let error = tokens(reply(r#"{"access_token": ["synthetic"]}"#)).unwrap_err();
         assert!(!error.to_string().contains("synthetic"));
+    }
+
+    #[test]
+    fn provider_errors_never_repeat_arbitrary_fields() {
+        for (body, expected) in [
+            (
+                r#"{"error":"invalid_client","error_description":"sentinel-secret"}"#,
+                "invalid_client",
+            ),
+            (r#"{"error":"sentinel-secret"}"#, "HTTP 400"),
+            ("sentinel-secret", "HTTP 400"),
+        ] {
+            let error = OAuthError::of(Reply {
+                status: 400,
+                body: body.into(),
+            });
+            assert_eq!(error.describe(), expected);
+        }
     }
 
     #[test]

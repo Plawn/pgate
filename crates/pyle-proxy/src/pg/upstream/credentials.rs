@@ -1,6 +1,5 @@
 //! What `pyled` holds to log in to a target as a role.
 
-use std::fmt;
 use std::sync::Arc;
 
 use super::{DatabaseCa, TokenSource};
@@ -9,7 +8,7 @@ use super::{DatabaseCa, TokenSource};
 ///
 /// One variant per method; the session code only ever sees this type, so a
 /// new method starts here.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum UpstreamAuth {
     /// The target must let the role in without asking (`trust`, peer…).
     None,
@@ -23,18 +22,6 @@ pub enum UpstreamAuth {
     /// where a password is asked for: IAM authentication of managed
     /// databases. Only ever built for a target reached over verified TLS.
     Token(Arc<TokenSource>),
-}
-
-// Hand-written: a derived `Debug` would print the password.
-impl fmt::Debug for UpstreamAuth {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::None => "None",
-            Self::Password(_) => "Password(<redacted>)",
-            Self::Certificate(_) => "Certificate",
-            Self::Token(_) => "Token",
-        })
-    }
 }
 
 #[cfg(test)]

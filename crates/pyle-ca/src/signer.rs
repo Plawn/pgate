@@ -27,6 +27,13 @@ pub struct PemSigner {
     key: KeyPair,
 }
 
+// Omit the signing material, including the underlying provider's Debug output.
+impl std::fmt::Debug for PemSigner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PemSigner").finish_non_exhaustive()
+    }
+}
+
 impl PemSigner {
     pub fn from_pem(key_pem: &str) -> Result<Self, CaError> {
         let key = KeyPair::from_pem(key_pem)
@@ -109,6 +116,7 @@ mod tests {
     use crate::{CertificateAuthority, TrustStore};
     use pyle_common::Identity;
     use rcgen::{CertificateParams, PKCS_ECDSA_P256_SHA256};
+    use secrecy::ExposeSecret;
     use std::time::{Duration, SystemTime};
 
     struct CustomRemoteSigner(PemSigner);
@@ -133,7 +141,8 @@ mod tests {
         assert_eq!(alg, &PKCS_ECDSA_P256_SHA256);
         assert_eq!(raw.len(), 65);
 
-        let signer = CustomRemoteSigner(PemSigner::from_pem(&generated.key_pem).unwrap());
+        let signer =
+            CustomRemoteSigner(PemSigner::from_pem(generated.key_pem.expose_secret()).unwrap());
         let ca = CertificateAuthority::from_signer(&generated.cert_pem, signer).unwrap();
 
         let client_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();

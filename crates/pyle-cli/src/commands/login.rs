@@ -198,10 +198,11 @@ pub(super) fn device_flow(
     oidc::device_login(http, provider, client_id, demand, |prompt| {
         eprintln!(
             "To log in, open {} on any device and enter the code: {}",
-            prompt.verification_uri, prompt.user_code
+            prompt.verification_uri.expose(),
+            prompt.user_code.expose()
         );
         if let Some(complete) = &prompt.verification_uri_complete {
-            eprintln!("Direct link: {complete}");
+            eprintln!("Direct link: {}", complete.expose());
         }
         eprintln!("Waiting for approval…");
     })

@@ -12,7 +12,7 @@ workspace = true
 [dependencies]
 tokio = { version = "1", features = ["rt", "net", "io-util", "sync", "macros", "time"] }
 pyle-ca.workspace = true
-zeroize = "1"
+secrecy = "0.10.3"
 pyle-common.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"

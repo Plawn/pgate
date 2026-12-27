@@ -1,6 +1,7 @@
 //! The instant a certificate stops being accepted: its `notAfter`, the same
 //! instant an open session is closed.
 
+use secrecy::ExposeSecret;
 use std::time::{Duration, SystemTime};
 
 use pyle_ca::{CaError, CertificateAuthority, TrustStore};
@@ -20,7 +21,8 @@ fn bob() -> Identity {
 #[test]
 fn a_certificate_is_refused_from_its_not_after_on() {
     let generated = CertificateAuthority::generate("pyle user CA", 3600 * SECOND).unwrap();
-    let ca = CertificateAuthority::from_pem(&generated.cert_pem, &generated.key_pem).unwrap();
+    let ca = CertificateAuthority::from_pem(&generated.cert_pem, generated.key_pem.expose_secret())
+        .unwrap();
     let trust = TrustStore::from_pems([ca.cert_pem()]).unwrap();
     let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
     let csr = CertificateParams::default()

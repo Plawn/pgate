@@ -5,17 +5,17 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use super::{Demand, OAuthError, Pkce, Provider, SCOPE, Tokens, tokens};
+use super::{Demand, OAuthError, Pkce, Provider, SCOPE, Token, Tokens, tokens};
 use crate::error::{Result, fail};
 use crate::http::Http;
 
 /// What the user must do to approve a device login.
 #[derive(Deserialize, Debug)]
 pub struct DevicePrompt {
-    device_code: String,
-    pub user_code: String,
-    pub verification_uri: String,
-    pub verification_uri_complete: Option<String>,
+    device_code: Token,
+    pub user_code: Token,
+    pub verification_uri: Token,
+    pub verification_uri_complete: Option<Token>,
     expires_in: u64,
     interval: Option<u64>,
 }
@@ -46,10 +46,11 @@ pub fn device_login(
     if !reply.is_success() {
         return Err(fail(format!(
             "device login could not start: {}",
-            OAuthError::of(&reply).describe(&reply)
+            OAuthError::of(reply).describe()
         )));
     }
-    let prompt: DevicePrompt = reply.json("device authorization response")?;
+    let prompt: DevicePrompt = serde_json::from_str(&zeroize::Zeroizing::new(reply.body))
+        .map_err(|_| fail("unexpected device authorization response"))?;
     show(&prompt);
 
     let deadline = Instant::now() + Duration::from_secs(prompt.expires_in);
@@ -64,14 +65,14 @@ pub fn device_login(
             &[
                 ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
                 ("client_id", client_id),
-                ("device_code", &prompt.device_code),
+                ("device_code", prompt.device_code.expose()),
                 ("code_verifier", pkce.verifier.expose()),
             ],
         )?;
         if reply.is_success() {
             return tokens(reply);
         }
-        let error = OAuthError::of(&reply);
+        let error = OAuthError::of(reply);
         match error.error.as_str() {
             "authorization_pending" => {}
             "slow_down" => interval += Duration::from_secs(5),
@@ -80,11 +81,27 @@ pub fn device_login(
                 return Err(fail("login timed out: the code was not approved in time"));
             }
             _ => {
-                return Err(fail(format!(
-                    "device login failed: {}",
-                    error.describe(&reply)
-                )));
+                return Err(fail(format!("device login failed: {}", error.describe())));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn debug_omits_device_code_and_user_links() {
+        let prompt: DevicePrompt = serde_json::from_str(
+            r#"{
+            "device_code":"sentinel-private","user_code":"sentinel-public",
+            "verification_uri":"https://localhost/sentinel-login",
+            "verification_uri_complete":"https://localhost/?user_code=sentinel-public",
+            "expires_in":60
+        }"#,
+        )
+        .unwrap();
+        assert_eq!(prompt.user_code.expose(), "sentinel-public");
+        assert!(!format!("{prompt:?} {prompt:#?}").contains("sentinel"));
     }
 }

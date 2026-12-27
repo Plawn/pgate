@@ -2,6 +2,7 @@
 //! creates the user CA and exits; `health` asks a running `pyled` how it is
 //! (the health check of a container that has neither shell nor curl).
 
+use secrecy::ExposeSecret;
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -188,7 +189,7 @@ fn ca_init(cert: &Path, key: &Path, common_name: &str, validity_days: u32) -> Re
     let validity = Duration::from_secs(u64::from(validity_days) * 24 * 3600);
     let ca = CertificateAuthority::generate(common_name, validity).map_err(|e| e.to_string())?;
 
-    write_new(key, ca.key_pem.as_bytes(), 0o600)?;
+    write_new(key, ca.key_pem.expose_secret().as_bytes(), 0o600)?;
     if let Err(e) = write_new(cert, ca.cert_pem.as_bytes(), 0o644) {
         // Do not leave a key without its certificate behind.
         let _ = std::fs::remove_file(key);
@@ -207,7 +208,11 @@ fn ssh_ca_init(pub_key: &Path, key: &Path, comment: &str) -> Result<(), String> 
         }
     }
     let generated = SshCertificateAuthority::generate(comment).map_err(|e| e.to_string())?;
-    write_new(key, generated.private_key_openssh.as_bytes(), 0o600)?;
+    write_new(
+        key,
+        generated.private_key_openssh.expose_secret().as_bytes(),
+        0o600,
+    )?;
     let mut pub_line = generated.public_key_openssh;
     pub_line.push('\n');
     if let Err(e) = write_new(pub_key, pub_line.as_bytes(), 0o644) {

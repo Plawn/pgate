@@ -3292,12 +3292,14 @@ dependencies = [
  "rcgen",
  "rustls-pki-types",
  "rustls-webpki",
+ "secrecy",
  "serde",
  "serde_json",
  "ssh-key",
  "thiserror 2.0.21",
  "time",
  "x509-parser",
+ "zeroize",
 ]
 
 [[package]]
@@ -3443,6 +3445,7 @@ dependencies = [
  "tokio-rustls",
  "tracing",
  "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -3453,12 +3456,12 @@ dependencies = [
  "flate2",
  "pyle-ca",
  "pyle-common",
+ "secrecy",
  "serde_json",
  "sha2",
  "tokio",
  "tokio-rustls",
  "url",
- "zeroize",
 ]
 
 [[package]]

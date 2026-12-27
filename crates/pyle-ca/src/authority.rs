@@ -22,9 +22,10 @@ pub(crate) const CLOCK_SKEW: Duration = Duration::from_secs(60);
 
 /// A freshly generated CA, as PEM. The key must be stored with care: whoever
 /// holds it can mint an identity for anyone.
+#[derive(Debug)]
 pub struct GeneratedCa {
     pub cert_pem: String,
-    pub key_pem: String,
+    pub key_pem: secrecy::SecretString,
 }
 
 /// A user certificate signed by the CA.
@@ -81,7 +82,7 @@ impl CertificateAuthority {
         let cert = params.self_signed(&key).map_err(signing)?;
         Ok(GeneratedCa {
             cert_pem: cert.pem(),
-            key_pem: key.serialize_pem(),
+            key_pem: key.serialize_pem().into(),
         })
     }
 

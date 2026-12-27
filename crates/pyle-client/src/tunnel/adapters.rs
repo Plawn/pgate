@@ -21,10 +21,14 @@ enum Guard {
     Agent { _lease: Box<crate::broker::Stream> },
 }
 impl Connection {
-    pub(crate) fn from_agent(port: u16, password: String, lease: crate::broker::Stream) -> Self {
+    pub(crate) fn from_agent(
+        port: u16,
+        password: SecretString,
+        lease: crate::broker::Stream,
+    ) -> Self {
         Self {
             address: ([127, 0, 0, 1], port).into(),
-            password: password.into(),
+            password,
             guard: Guard::Agent {
                 _lease: Box::new(lease),
             },

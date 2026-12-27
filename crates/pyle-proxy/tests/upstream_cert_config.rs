@@ -1,6 +1,7 @@
 //! `auth: cert` and `pyle.database_ca`: what the configuration must say
 //! before `pyled` starts.
 
+use secrecy::ExposeSecret;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,7 +15,14 @@ const HOUR: Duration = Duration::from_secs(3600);
 
 fn database_ca() -> Arc<DatabaseCa> {
     let ca = CertificateAuthority::generate("db CA", HOUR).unwrap();
-    Arc::new(DatabaseCa::from_pem(&ca.cert_pem, &ca.key_pem, Duration::from_secs(60)).unwrap())
+    Arc::new(
+        DatabaseCa::from_pem(
+            &ca.cert_pem,
+            ca.key_pem.expose_secret(),
+            Duration::from_secs(60),
+        )
+        .unwrap(),
+    )
 }
 
 fn by_certificate() -> DatabaseSettings {
@@ -102,29 +110,27 @@ fn the_user_ca_is_refused_as_database_ca() {
 
     settings.ca.cert = Some(write("user.crt", &user.cert_pem));
     settings.database_ca.cert = Some(write("db.crt", &db.cert_pem));
-    let error = DatabaseCa::from_settings(&settings).err().expect("no key");
+    let error = DatabaseCa::from_settings(&settings).expect_err("no key");
     assert!(error.contains("go together"), "{error}");
 
-    settings.database_ca.key = Some(write("db.key", &db.key_pem).into());
+    settings.database_ca.key = Some(write("db.key", db.key_pem.expose_secret()).into());
     assert!(DatabaseCa::from_settings(&settings).unwrap().is_some());
 
     // A copy of the user CA under another path is still the user CA.
     settings.database_ca.cert = Some(write("copy.crt", &user.cert_pem));
-    settings.database_ca.key = Some(write("copy.key", &user.key_pem).into());
-    let error = DatabaseCa::from_settings(&settings).err().expect("same CA");
+    settings.database_ca.key = Some(write("copy.key", user.key_pem.expose_secret()).into());
+    let error = DatabaseCa::from_settings(&settings).expect_err("same CA");
     assert!(error.contains("user CA"), "{error}");
 
     // Inline PEM works the same way, including the user CA comparison.
     settings.ca.cert = Some(user.cert_pem.clone());
     settings.database_ca.cert = Some(db.cert_pem.clone());
-    settings.database_ca.key = Some(db.key_pem.clone().into());
+    settings.database_ca.key = Some(db.key_pem.clone());
     assert!(DatabaseCa::from_settings(&settings).unwrap().is_some());
 
     settings.database_ca.cert = Some(user.cert_pem.clone());
-    settings.database_ca.key = Some(user.key_pem.clone().into());
-    let error = DatabaseCa::from_settings(&settings)
-        .err()
-        .expect("inline same CA");
+    settings.database_ca.key = Some(user.key_pem.clone());
+    let error = DatabaseCa::from_settings(&settings).expect_err("inline same CA");
     assert!(error.contains("user CA"), "{error}");
 
     std::fs::remove_dir_all(&dir).ok();

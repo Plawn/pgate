@@ -125,7 +125,7 @@ mod tests {
                 .expose(),
             "synthetic"
         );
-        for bad in ["".to_string(), "one\ntwo".to_string(), "a".repeat(65537)] {
+        for bad in [String::new(), "one\ntwo".to_string(), "a".repeat(65537)] {
             assert!(read_workload_token(bad.as_bytes()).is_err());
         }
     }

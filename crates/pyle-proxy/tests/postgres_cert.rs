@@ -5,6 +5,7 @@
 //! Ignored by default: needs `dev/gen-certs.sh` and `docker compose up -d
 //! postgres-target`. Run with `cargo test --test postgres_cert -- --ignored`.
 
+use secrecy::ExposeSecret;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -125,8 +126,12 @@ async fn a_certificate_of_another_ca_is_refused() {
     // The user CA, say: PostgreSQL must not take it for a role.
     let other =
         CertificateAuthority::generate("not the database CA", Duration::from_secs(3600)).unwrap();
-    let other =
-        DatabaseCa::from_pem(&other.cert_pem, &other.key_pem, Duration::from_secs(60)).unwrap();
+    let other = DatabaseCa::from_pem(
+        &other.cert_pem,
+        other.key_pem.expose_secret(),
+        Duration::from_secs(60),
+    )
+    .unwrap();
     let target = target(Arc::new(other), &["demo_cert"]);
 
     let error = login(&target, "demo_cert").await.err().expect("refused");

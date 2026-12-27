@@ -1,3 +1,4 @@
+#![deny(missing_debug_implementations)]
 #![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::print_stdout, clippy::print_stderr)
@@ -33,7 +34,7 @@ struct Receipt {
     event: Event,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
     Open {
@@ -62,6 +63,15 @@ pub struct Destination {
     directory: PathBuf,
     key: Arc<Ed25519KeyPair>,
     limit: u64,
+}
+
+// Omit the signing material, including the underlying provider's Debug output.
+impl std::fmt::Debug for Destination {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Destination")
+            .field("limit", &self.limit)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Destination {
@@ -122,6 +132,17 @@ pub struct Journal {
     previous: String,
     remaining: u64,
 }
+// Omit the signing material, including the underlying provider's Debug output.
+impl std::fmt::Debug for Journal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Journal")
+            .field("session", &self.session)
+            .field("sequence", &self.sequence)
+            .field("remaining", &self.remaining)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Journal {
     /// The caller must abandon the session on any I/O failure.
     pub fn append(&mut self, event: Event) -> io::Result<()> {

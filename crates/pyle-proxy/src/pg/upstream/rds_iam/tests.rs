@@ -6,6 +6,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use aws_credential_types::Credentials;
 
 use super::*;
+use secrecy::ExposeSecret;
 
 const HOST: &str = "demo.cluster-abc.eu-west-3.rds.amazonaws.com";
 const SECRET: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
@@ -32,6 +33,8 @@ async fn the_token_is_the_signed_address_of_the_instance() {
         .token(HOST, 5432, "demo_ro", now())
         .await
         .unwrap();
+    assert!(!format!("{token:?}").contains("X-Amz-"));
+    let token = token.expose_secret();
     assert_eq!(
         token,
         format!(
@@ -51,6 +54,8 @@ async fn temporary_credentials_put_their_session_token_in_it() {
         .token(HOST, 5432, "demo_ro", now())
         .await
         .unwrap();
+    assert!(!format!("{token:?}").contains("X-Amz-"));
+    let token = token.expose_secret();
     assert!(
         token.ends_with(
             "&X-Amz-Signature=8d6191fb8e575c2278c7350bdf2d520cce865c571361ce91a46cb7c3479bee15\
@@ -66,6 +71,8 @@ async fn a_role_name_is_escaped_before_it_is_signed() {
         .token(HOST, 5432, "app user@x", now())
         .await
         .unwrap();
+    assert!(!format!("{token:?}").contains("X-Amz-"));
+    let token = token.expose_secret();
     assert!(token.contains("DBUser=app%20user%40x&"), "{token}");
     assert!(
         token.ends_with(

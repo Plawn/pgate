@@ -9,7 +9,7 @@ Une ligne qui regroupe plusieurs livrables reste ouverte tant qu’il en manque.
 | Lot | Livré et testé localement | Prochaine vérification ou limite |
 |---|---|---|
 | 1. Qualité | [Migration Pyle](../../deploy/migration-pyle.md), 43 tests d’intégration du proxy, secrets serveur et client, CI, SSO Chrome, contrats, [schéma JSON](../../reference/pyle.schema.json) et [référence Clap](../../reference/cli.md). | Vérifier les installateurs et le retour arrière sur chaque OS. Maintenir l’[inventaire des secrets](../security.md) lors de chaque ajout. |
-| 2. Politiques et SSH | Évaluateurs SQL et SSH, tests génératifs, [simulation, diff, rejeu, explication et observation](../../access/policy-review.md). [Client et serveur OpenSSH](../../usage/ssh.md), PTY, révocation, SCP classique, rsync, Git et export asciinema depuis MinIO. | Rejeu des décisions limité aux ouvertures PostgreSQL. SFTP indisponible. |
+| 2. Politiques et SSH | Évaluateurs SQL et SSH, tests génératifs, [simulation, diff, rejeu, explication et observation](../../access/policy-review.md). [Client et serveur OpenSSH](../../usage/ssh.md), PTY, révocation, SCP classique, rsync, Git et export asciinema depuis MinIO. | Rejeu des décisions limité aux ouvertures PostgreSQL. |
 | 3. Audit | [Reçus PostgreSQL signés](../../observability/strict.md) avant transfert, rapport de vérification signé, [file persistante](../../observability/audit.md) avec reprise, déduplication et métriques, masquage SQL et terminal, export S3 avec Object Lock testé sur MinIO et rotation de clé vérifiée avec un collecteur HTTP local. | Vérifier le processus depuis le poste, qualifier le stockage sur AWS, éprouver une panne de volume réelle et mesurer le coût. |
 | 4. Délégation | [Identités de jobs](../../usage/workloads.md), [registre et révocation individuelle](../../usage/cli-run.md), [approbation d’une procédure PostgreSQL](../../access/policy-review.md). | Fournisseurs réels, parcours MCP, isolation du poste et règles SQL plus générales. |
 | 5. Réseaux privés | [Prototype de worker PostgreSQL](../../deploy/worker.md) en TLS mutuel, tests de déconnexion et [restauration de la base d’état](../../deploy/resilience.md). | Deux réseaux réels, bascule, déploiement progressif et endurance. |
@@ -235,7 +235,6 @@ des décisions cohérentes. Une configuration invalide laisse l'ancienne active.
 - [x] Faire un aller-retour binaire avec SCP classique (`-O`) et rsync,
   pousser et cloner un dépôt Git. Relire le terminal avec la couche
   d’archivage du proxy depuis MinIO et vérifier l’export asciinema.
-  Le sous-système SFTP reste indisponible.
 
 **Validation.** Publier une matrice des clients et usages vérifiés. Une
 session révoquée s'arrête, ses redirections aussi, et son rejeu reste lisible.

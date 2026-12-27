@@ -1,5 +1,6 @@
 //! Protocol 4.1 on both legs. The two handshakes have independent salts and sequence numbers.
 mod audit;
+mod upstream;
 use super::access::Access;
 use super::*;
 use crate::pg::upstream::{Io, UpstreamAuth};
@@ -36,8 +37,12 @@ pub async fn serve(peer: Arc<Peer>, mut client: TlsStream<TcpStream>) {
     } else {
         (login.user, login.db)
     };
+    let engine = match peer.context.targets.get(database).map(|t|t.engine) {
+        Some(Engine::Mysql) => Engine::Mysql,
+        _ => Engine::Doris,
+    };
     let mut access = match peer
-        .authorize(Engine::Doris, database, user, login.app.map(str::to_owned))
+        .authorize(engine, database, user, login.app.map(str::to_owned))
         .await
     {
         Ok(a) => a,
@@ -85,7 +90,11 @@ pub async fn serve(peer: Arc<Peer>, mut client: TlsStream<TcpStream>) {
 async fn connect(a: &Access, charset: u8) -> io::Result<Box<dyn Io>> {
     let t = &a.target;
     let mut tcp = TcpStream::connect(t.endpoint()).await?;
-    let (caps, salt) = server(&read(&mut tcp, 0).await?)?;
+    let greeting = read(&mut tcp,0).await?;
+    if t.engine == Engine::Mysql {
+        return upstream::connect(a,charset,tcp,&greeting).await;
+    }
+    let (caps, salt) = server(&greeting)?;
     if caps & DATABASE == 0 {
         return Err(invalid());
     }

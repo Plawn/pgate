@@ -49,7 +49,7 @@ impl Issuers {
         let method = match (settings.engine, settings.auth) {
             (Postgres, Auth::Auto) => Auth::Scram,
             (Postgres, method @ (Auth::Scram | Auth::Cert | Auth::RdsIam)) => method,
-            (Doris | Clickhouse, Auth::Auto | Auth::Password) => Auth::Password,
+            (Doris | Mysql | Clickhouse, Auth::Auto | Auth::Password) => Auth::Password,
             (Clickhouse, Auth::Cert) => Auth::Cert,
             _ => {
                 return Err(format!(

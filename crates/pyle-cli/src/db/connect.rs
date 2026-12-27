@@ -28,7 +28,10 @@ pub fn connect(
     if access.profile.key_store.require_direct().is_err() {
         return local_connect(access, psql_args);
     }
-    if access.engine == pyle_common::Engine::Doris {
+    if matches!(
+        access.engine,
+        pyle_common::Engine::Doris | pyle_common::Engine::Mysql
+    ) {
         let mut cmd = std::process::Command::new("mysql");
         cmd.env_remove("MYSQL_PWD")
             .arg("--no-defaults")
@@ -111,7 +114,10 @@ fn launch_error(error: &std::io::Error) -> CliError {
 /// Keep the relay in this process. The child receives only a local password.
 fn local_connect(access: super::Access, args: Vec<String>) -> Result<()> {
     use crate::tunnel::{self, ApplicationName, Tunnel};
-    let mysql = access.engine == pyle_common::Engine::Doris;
+    let mysql = matches!(
+        access.engine,
+        pyle_common::Engine::Doris | pyle_common::Engine::Mysql
+    );
     let tunnel = Tunnel {
         engine: access.engine,
         protocol: access.engine.default_protocol(),

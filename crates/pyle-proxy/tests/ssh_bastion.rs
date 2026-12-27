@@ -2,6 +2,9 @@
 //! client with ephemeral OpenSSH certificates, strict host-key verification,
 //! `direct-tcpip` port forwarding policy, and live revocation).
 
+mod common;
+#[path = "common/openssh.rs"]
+mod openssh;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::num::NonZeroU64;
@@ -247,6 +250,8 @@ async fn spawn_bastion(ctx: Arc<SshContext>) -> SocketAddr {
 }
 
 struct Fixture {
+    _container: Option<openssh::Target>,
+    archive: Option<common::fake_s3::FakeS3>,
     bastion_addr: SocketAddr,
     echo_addr: SocketAddr,
     sessions: Sessions,
@@ -257,6 +262,10 @@ struct Fixture {
 }
 
 async fn fixture() -> Fixture {
+    with_target(false).await
+}
+
+async fn with_target(real: bool) -> Fixture {
     let user_ca_gen = SshCertificateAuthority::generate("user-ca").unwrap();
     let upstream_ca_gen = SshCertificateAuthority::generate("upstream-ca").unwrap();
     let bastion_key = gen_ed25519("bastion");
@@ -264,8 +273,20 @@ async fn fixture() -> Fixture {
 
     let upstream_ca_pub =
         ssh_key::PublicKey::from_openssh(&upstream_ca_gen.public_key_openssh).unwrap();
-    let echo_addr = spawn_echo_server().await;
-    let target_addr = spawn_mock_target(target_key.clone(), upstream_ca_pub).await;
+    let archive = real.then(common::fake_s3::FakeS3::start);
+    let (container, target_addr, host_key, echo_addr) = if real {
+        let (target, addr, key) = openssh::Target::start(&upstream_ca_gen.public_key_openssh);
+        (Some(target), addr, key, "127.0.0.1:23456".parse().unwrap())
+    } else {
+        let echo = spawn_echo_server().await;
+        let addr = spawn_mock_target(target_key.clone(), upstream_ca_pub).await;
+        (
+            None,
+            addr,
+            target_key.public_key().to_openssh().unwrap(),
+            echo,
+        )
+    };
 
     let mut hosts = BTreeMap::new();
     hosts.insert(
@@ -273,14 +294,14 @@ async fn fixture() -> Fixture {
         SshHostSettings {
             address: "127.0.0.1".into(),
             port: target_addr.port(),
-            host_key: Some(target_key.public_key().to_openssh().unwrap()),
+            host_key: Some(host_key),
             host_principals: Vec::new(),
             logins: vec![OsUser::of("ubuntu")],
             port_forwarding: PortForwardSettings {
                 allowed_targets: vec![format!("127.0.0.1:{}", echo_addr.port())],
             },
             connect_timeout_secs: 5,
-            record_sessions: false,
+            record_sessions: real,
             record_input: false,
             require_acr: Vec::new(),
             max_auth_age_secs: None,
@@ -328,7 +349,9 @@ async fn fixture() -> Fixture {
         policy,
         locks: Locks::default(),
         sessions: sessions.clone(),
-        recordings: Recordings::none(),
+        recordings: archive
+            .as_ref()
+            .map_or_else(Recordings::none, |s| s.recordings(|_| {})),
         proxy_protocol: false,
         handshake_timeout: Duration::from_secs(5),
         drain_timeout: Duration::from_secs(1),
@@ -352,6 +375,8 @@ async fn fixture() -> Fixture {
     let alice_cert = Certificate::from_openssh(&issued.certificate).unwrap();
 
     Fixture {
+        _container: container,
+        archive,
         bastion_addr,
         echo_addr,
         sessions,
@@ -460,9 +485,21 @@ async fn ssh_bastion_exec_port_forwarding_and_live_revocation() {
 #[cfg(unix)]
 #[tokio::test]
 async fn openssh_certificate_shell_exec_and_revoked_forward() {
+    check_openssh(false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "requires a disposable OpenSSH container"]
+async fn openssh_server_pty_recording_and_revocation() {
+    check_openssh(true).await;
+}
+
+#[cfg(unix)]
+async fn check_openssh(real: bool) {
     use std::{fs, process::Stdio};
     use tokio::{process::Command, time::timeout};
-    let f = fixture().await;
+    let f = with_target(real).await;
     let dir = tempfile::tempdir().unwrap();
     let key = dir.path().join("id");
     f.alice_key
@@ -513,17 +550,81 @@ async fn openssh_certificate_shell_exec_and_revoked_forward() {
     assert!(!refused.status.success());
     assert!(refused.stdout.is_empty());
     write_host(&f.bastion_public);
-    for (command, expected) in [(Some("probe"), "ran:probe"), (None, "shell-ready")] {
-        let mut cmd = ssh();
-        cmd.arg("127.0.0.1").args(command);
-        let result = timeout(limit, cmd.output()).await.unwrap().unwrap();
+    if let Some(archive) = &f.archive {
+        let mut exec = ssh();
+        let cmd = exec.args(["127.0.0.1", "printf exec-ok"]).output();
+        let result = timeout(limit, cmd).await.unwrap().unwrap();
         assert!(
             result.status.success(),
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
-        assert_eq!(result.stdout, expected.as_bytes());
+        assert_eq!(result.stdout, b"exec-ok");
         wait_closed(&f.sessions).await;
+        let mut shell = ssh()
+            .env("TERM", "xterm")
+            .args(["-tt", "127.0.0.1"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        shell
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"test -t 0 && printf 'pyle-%s\n' ready\nexit\n")
+            .await
+            .unwrap();
+        let result = timeout(limit, shell.wait_with_output())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&result.stdout).contains("pyle-ready"),
+            "{:?}",
+            result.stdout
+        );
+        wait_closed(&f.sessions).await;
+        timeout(limit, async {
+            loop {
+                for object in archive.objects().values() {
+                    let lines = object.lines();
+                    let cast = pyle_common::cast::to_asciicast_v2(&lines);
+                    if cast.contains("pyle-ready") {
+                        assert!(lines.iter().any(|line| matches!(
+                            line,
+                            pyle_common::recording::RecordingLine::Terminal(
+                                pyle_common::recording::TerminalEvent::Pty { .. }
+                            )
+                        )));
+                        let header: serde_json::Value =
+                            serde_json::from_str(cast.lines().next().unwrap()).unwrap();
+                        assert_eq!(header["version"], 2);
+                        return;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("missing recorded PTY output");
+    } else {
+        for (command, expected) in [(Some("probe"), "ran:probe"), (None, "shell-ready")] {
+            let mut cmd = ssh();
+            cmd.arg("127.0.0.1").args(command);
+            let result = timeout(limit, cmd.output()).await.unwrap().unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            assert_eq!(result.stdout, expected.as_bytes());
+            wait_closed(&f.sessions).await;
+        }
     }
     let denied = timeout(
         limit,

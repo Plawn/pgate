@@ -28,6 +28,12 @@ jobs:
           bun install --frozen-lockfile
           bun run build
           bunx playwright install --with-deps chromium
+      - name: Verify the bastion against OpenSSH
+        run: |
+          docker build -t pyle-openssh-test:local tests/e2e/openssh
+          python3 scripts/integration-tests.py openssh
+      - name: Verify the MySQL 8 adapter
+        run: bash tests/e2e/mysql.sh
       - name: Start isolated state and database servers
         run: |
           dev/gen-certs.sh

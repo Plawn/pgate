@@ -149,3 +149,35 @@ Ajouter un client : un répertoire dans `tests/e2e/clients/`, qui lit les
 variables `PG*` (et `E2E_PREFIX`, préfixe de ses tables) et écrit une ligne
 `RESULT <scénario> ok|fail|skip <détail>` par scénario ; puis son image et sa
 commande dans `client_image` et `client_command` de `run.sh`.
+
+
+## MySQL 8.0
+
+Le moteur `mysql` partage le port client MySQL de Doris. Le catalogue
+détermine le moteur de la cible. La passerelle exige une connexion TLS
+vérifiée vers MySQL et un compte `caching_sha2_password`. Exemple de
+cible sous `pyle.databases` avec le listener `mysql` activé.
+
+```yaml
+analytics:
+  engine: mysql
+  host: mysql.internal
+  dbname: demo
+  tls: verify-full
+  tls_ca: /etc/pyle/mysql-ca.pem
+  roles:
+    demo_ro:
+      password: ${MYSQL_UPSTREAM_PASSWORD}
+      read_only: true
+```
+
+Attribuer le seul privilège SELECT au compte côté serveur. Pour une requête
+en lecture seule, la CLI exige aussi `read_only` et rejette les privilèges
+supplémentaires ou les rôles hérités signalés par `SHOW GRANTS`. Les
+privilèges du moteur limitent les changements de base et les effets des
+requêtes. L’option `strict_audit` reste réservée à PostgreSQL.
+
+`bash tests/e2e/mysql.sh` vérifie sur MySQL 8.0 les accès SQLx par le tunnel
+du SDK, le secret local, la commande de requête et le schéma de la CLI,
+la préparation, le refus d’écriture et la révocation. Les autres versions,
+MariaDB et les autres plugins d’authentification restent à qualifier.

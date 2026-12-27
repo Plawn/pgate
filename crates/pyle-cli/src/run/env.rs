@@ -58,7 +58,7 @@ impl Local<'_> {
         );
         match self.engine {
             Engine::Clickhouse => return format!("http://{login}@{HOST}:{}/", self.port),
-            Engine::Doris => {
+            Engine::Doris | Engine::Mysql => {
                 return format!(
                     "mysql://{}@{HOST}:{}/{}",
                     login,
@@ -86,8 +86,11 @@ pub fn variables(locals: &[Local<'_>]) -> Vec<(String, String)> {
         .iter()
         .filter(|local| local.opened.default)
         .flat_map(|local| {
-            if matches!(local.engine, Engine::Clickhouse | Engine::Doris) {
-                let keys = if local.engine == Engine::Doris {
+            if matches!(
+                local.engine,
+                Engine::Clickhouse | Engine::Doris | Engine::Mysql
+            ) {
+                let keys = if matches!(local.engine, Engine::Doris | Engine::Mysql) {
                     [
                         "MYSQL_HOST",
                         "MYSQL_TCP_PORT",

@@ -57,7 +57,13 @@ async fn setup_wire(
             read_only: false,
         },
     );
-    let targets = Targets::new([Target::new(&db, &config, None).unwrap()]);
+    let ca = if engine == Engine::Mysql {
+        config.tls = pyle_proxy::config::UpstreamTls::VerifyFull;
+        Some(std::fs::read_to_string("../../dev/certs/target-ca.crt").unwrap())
+    } else {
+        None
+    };
+    let targets = Targets::new([Target::new(&db, &config, ca.as_deref()).unwrap()]);
     let policy = Policy::new(
         vec![PolicyRule {
             group: GroupName::of("db-app-read"),
@@ -196,16 +202,32 @@ async fn clickhouse_live() {
 #[tokio::test]
 #[ignore = "set PYLE_DORIS_PORT to the test server's MySQL port"]
 async fn mysql_live() {
+    check_mysql(Engine::Doris, "PYLE_DORIS_PORT").await;
+}
+
+#[tokio::test]
+#[ignore = "requires MySQL 8 with verified TLS"]
+async fn mysql8_live() {
+    check_mysql(Engine::Mysql, "PYLE_MYSQL_PORT").await;
+}
+
+#[test]
+fn mysql_requires_verified_tls() {
+    let mut config = DatabaseSettings::plaintext("localhost", 3306);
+    config.engine = Engine::Mysql;
+    config.auth = UpstreamAuthMethod::Password;
+    assert!(
+        matches!(Target::new(&DatabaseName::of("demo"), &config, None), Err(e) if e.contains("verify-full"))
+    );
+}
+
+async fn check_mysql(engine: Engine, port: &str) {
     use sqlx::{
         Connection as _, Row,
         mysql::{MySqlConnectOptions, MySqlConnection, MySqlSslMode},
     };
-    let (_root, c, sessions) = setup(
-        Engine::Doris,
-        std::env::var("PYLE_DORIS_PORT").unwrap().parse().unwrap(),
-        USER,
-    )
-    .await;
+    let (_root, c, sessions) =
+        setup(engine, std::env::var(port).unwrap().parse().unwrap(), USER).await;
     cli_checks(&_root).await;
     let options = MySqlConnectOptions::new()
         .host("127.0.0.1")
@@ -229,7 +251,22 @@ async fn mysql_live() {
         .unwrap();
     assert_eq!(actual, "demo");
     let active = sessions.local().pop().unwrap();
-    assert_eq!(active.engine, Engine::Doris);
+    assert_eq!(active.engine, engine);
+    if engine == Engine::Mysql {
+        assert!(
+            sqlx::raw_sql("INSERT INTO sample VALUES (1)")
+                .execute(&mut conn)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM sample")
+                .fetch_one(&mut conn)
+                .await
+                .unwrap(),
+            0
+        );
+    }
     assert_eq!(active.protocol, pyle_common::Protocol::Mysql);
     assert!(sessions.close(
         &active.id,

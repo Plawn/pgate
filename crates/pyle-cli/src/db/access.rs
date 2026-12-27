@@ -85,8 +85,11 @@ impl Access {
     pub(super) fn environment(&self) -> Vec<(&'static str, String)> {
         let path = |path: &Path| path.to_string_lossy().into_owned();
         use pyle_common::Engine;
-        if matches!(self.engine, Engine::Doris | Engine::Clickhouse) {
-            let keys = if self.engine == Engine::Doris {
+        if matches!(
+            self.engine,
+            Engine::Doris | Engine::Mysql | Engine::Clickhouse
+        ) {
+            let keys = if matches!(self.engine, Engine::Doris | Engine::Mysql) {
                 [
                     "MYSQL_HOST",
                     "MYSQL_TCP_PORT",

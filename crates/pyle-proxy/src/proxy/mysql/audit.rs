@@ -113,7 +113,7 @@ impl<'a> Audit<'a> {
                 .unwrap_or_default();
             return self.emit(StatementOutcome::Error {
                 code: code.to_string(),
-                message: "Doris query failed".into(),
+                message: "MySQL protocol query failed".into(),
             });
         }
         if self.first {

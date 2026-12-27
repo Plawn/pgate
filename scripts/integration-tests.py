@@ -35,6 +35,7 @@ def inventory(executables):
 def require_environment(group):
     required = {
         "devices": ["PYLE_TEST_STORE_URL"],
+        "mysql": ["PYLE_MYSQL_PORT", "PYLE_TEST_CLI"],
         "engines": ["PYLE_CLICKHOUSE_PORT", "PYLE_DORIS_PORT", "PYLE_NATIVE_PORT", "PYLE_TEST_CLI"],
     }
     missing = [key for key in required.get(group, ()) if not os.environ.get(key)]
@@ -60,13 +61,13 @@ def publish(group, plan, failures):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("group", choices=["inventory", "compose", "capacity", "devices", "engines"])
+    parser.add_argument("group", choices=["inventory", "compose", "capacity", "devices", "engines", "mysql", "openssh"])
     group = parser.parse_args().group
     require_environment(group)
     plan = {}
     for line in PLAN.read_text().splitlines():
         job, name = line.split()
-        if job not in ("compose", "capacity", "devices", "engines") or name in plan:
+        if job not in ("compose", "capacity", "devices", "engines", "mysql", "openssh") or name in plan:
             sys.exit(f"Invalid integration plan entry: {line}")
         plan[name] = job
     executables = dict(binaries())

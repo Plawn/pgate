@@ -49,9 +49,22 @@ la première connexion et à chaque rotation.
 |---|---|
 | Client OpenSSH système vers le bastion natif | Certificat court, clé d’hôte erronée refusée, commande et shell sans PTY, transfert `-W` permis ou refusé, fermeture du transfert à la révocation. |
 | Client Rust vers le bastion | Commande, redirection, refus du login root et révocation. |
-| Serveur en aval | Serveur de test russh avec certificat amont et service d’écho en boucle locale. |
-| À qualifier | Serveur OpenSSH réel, PTY interactif, SCP/SFTP, rsync, Git, usage prolongé et export asciinema d’une session réelle. |
+| Serveur en aval | Serveur de test russh et serveur OpenSSH dans un conteneur Alpine. Les deux utilisent une CA amont éphémère. |
+| Client et serveur OpenSSH | Commande, shell avec PTY, export asciinema v2 du terminal depuis une archive simulée, refus d’une mauvaise clé de bastion, redirection autorisée ou refusée et révocation du tunnel. |
+| À qualifier | SCP classique, rsync et Git via commande distante, usage prolongé. Le bastion ne relaie pas le sous-système SFTP, également utilisé par les clients SCP récents. |
 
-Les deux parcours se lancent avec
+Les deux parcours avec cible simulée se lancent avec
 `cargo test --locked -p pyle-proxy --test ssh_bastion` sur Unix avec
 le programme `ssh` installé.
+
+
+Pour le parcours OpenSSH complet, depuis la racine du dépôt sur Unix avec
+Docker et le client OpenSSH installés, exécuter les commandes suivantes.
+
+```sh
+docker build -t pyle-openssh-test:local tests/e2e/openssh
+python3 scripts/integration-tests.py openssh
+```
+
+Le test publie le serveur uniquement sur une adresse de boucle locale.
+Le conteneur ne reçoit que la clé publique de la CA de test.

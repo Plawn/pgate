@@ -78,7 +78,7 @@ impl Remote {
     async fn run(&self, sql: &str, limits: &Limits, metadata: bool) -> Result<Answer> {
         match self.engine {
             Engine::Clickhouse => self.clickhouse(sql, limits).await,
-            Engine::Doris => self.doris(sql, limits, metadata).await,
+            Engine::Doris | Engine::Mysql => self.mysql(sql, limits, metadata).await,
             _ => Err(query_error("unsupported engine")),
         }
     }
@@ -159,7 +159,7 @@ impl Remote {
         }
         Ok(answer)
     }
-    async fn doris(&self, sql: &str, l: &Limits, metadata: bool) -> Result<Answer> {
+    async fn mysql(&self, sql: &str, l: &Limits, metadata: bool) -> Result<Answer> {
         use futures_util::TryStreamExt;
         use sqlx::{
             Column as _, Connection as _, Either, Row, TypeInfo,
@@ -180,7 +180,7 @@ impl Remote {
             let deny = || {
                 fail_as(
                     ErrorKind::Denied,
-                    "Doris requires a verified read-only account or explicit --write",
+                    "MySQL protocol requires a verified read-only account or explicit --write",
                 )
             };
             if !self.readonly {
@@ -192,6 +192,13 @@ impl Remote {
                 .map_err(|_| deny())?;
             if grants.is_empty()
                 || !grants.iter().all(|row| {
+                    if self.engine == Engine::Mysql {
+                        // Reject inherited roles, grant options and every non-SELECT privilege.
+                        let Ok(grant) = row.try_get_unchecked::<String, _>(0) else {
+                            return false;
+                        };
+                        return mysql_read_grant(&grant);
+                    }
                     // A role can carry additional inherited privileges.
                     let Ok(Some(roles)) = row.try_get_unchecked::<Option<String>, _>("Roles")
                     else {
@@ -235,13 +242,18 @@ impl Remote {
                 return Err(deny());
             }
         }
-        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-            "SET query_timeout = {}",
-            l.timeout.as_secs().max(1)
-        )))
-        .execute(&mut conn)
-        .await
-        .map_err(query_error)?;
+        let timeout = if self.engine == Engine::Mysql {
+            format!(
+                "SET SESSION max_execution_time = {}",
+                l.timeout.as_millis().clamp(1, u32::MAX as u128)
+            )
+        } else {
+            format!("SET query_timeout = {}", l.timeout.as_secs().max(1))
+        };
+        sqlx::raw_sql(sqlx::AssertSqlSafe(timeout))
+            .execute(&mut conn)
+            .await
+            .map_err(query_error)?;
         let mut stream = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_owned())).fetch_many(&mut conn);
         let mut answer = Answer {
             columns: vec![],
@@ -359,5 +371,24 @@ impl Remote {
             }
         }
         Ok(schemas)
+    }
+}
+
+fn mysql_read_grant(grant: &str) -> bool {
+    (grant.starts_with("GRANT SELECT ON ") || grant.starts_with("GRANT USAGE ON *.* TO "))
+        && grant.contains(" TO ")
+        && !grant.contains(" WITH ")
+}
+
+#[test]
+fn mysql_read_grants_refuse_writes_roles_and_grant_options() {
+    assert!(mysql_read_grant("GRANT USAGE ON *.* TO `demo`@`%`"));
+    assert!(mysql_read_grant("GRANT SELECT ON `demo`.* TO `demo`@`%`"));
+    for grant in [
+        "GRANT SELECT, INSERT ON *.* TO x",
+        "GRANT SELECT ON *.* TO x WITH GRANT OPTION",
+        "GRANT `ops`@`%` TO x",
+    ] {
+        assert!(!mysql_read_grant(grant));
     }
 }

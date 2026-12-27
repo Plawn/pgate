@@ -95,6 +95,9 @@ impl Target {
         tls_ca_pem: Option<&str>,
         issuers: &Issuers,
     ) -> Result<Self, String> {
+        if settings.engine == pyle_common::Engine::Mysql && settings.tls != UpstreamTls::VerifyFull {
+            return Err("mysql requires tls: verify-full".into());
+        }
         if settings.worker.is_some()
             && (settings.engine != pyle_common::Engine::Postgres
                 || settings.tls != UpstreamTls::VerifyFull)

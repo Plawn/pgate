@@ -38,3 +38,5 @@ devices devices::enrollment_and_selective_revocation
 engines engines::clickhouse_live
 engines engines::mysql_live
 engines engines::native_live
+mysql engines::mysql8_live
+openssh ssh_bastion::openssh_server_pty_recording_and_revocation

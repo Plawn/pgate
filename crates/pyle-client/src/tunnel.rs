@@ -98,7 +98,7 @@ impl Tunnel {
         }
         match self.engine {
             Engine::Clickhouse => return self.http(local).await,
-            Engine::Doris => {
+            Engine::Doris | Engine::Mysql => {
                 return self
                     .mysql(local)
                     .await

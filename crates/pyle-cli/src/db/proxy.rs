@@ -54,7 +54,7 @@ pub fn proxy(options: ProxyOptions) -> Result<()> {
     let port = options.port.unwrap_or(match engine {
         pyle_common::Engine::Clickhouse if options.native => 9000,
         pyle_common::Engine::Clickhouse => 8123,
-        pyle_common::Engine::Doris => 3306,
+        pyle_common::Engine::Doris | pyle_common::Engine::Mysql => 3306,
         _ => 5433,
     });
     let tunnel = Tunnel {
@@ -108,7 +108,7 @@ pub fn proxy(options: ProxyOptions) -> Result<()> {
                     println!("  Native   {shown}")
                 }
                 pyle_common::Engine::Clickhouse => println!("  URL   http://{shown}/"),
-                pyle_common::Engine::Doris => println!(
+                pyle_common::Engine::Doris | pyle_common::Engine::Mysql => println!(
                     "  URL   mysql://{}@{shown}/{}",
                     percent_encode(&user),
                     percent_encode(&database)

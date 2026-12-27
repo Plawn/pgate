@@ -53,6 +53,25 @@ et les reçus d’ouverture et de fin. Pour tourner la clé, drainer l’instanc
 archiver les reçus avec la référence de la clé publique, changer la clé privée
 et redémarrer. Garder les anciennes clés publiques pendant la rétention.
 
+### Tester la rotation et les exports
+
+Sur la base de test dédiée, le groupe `devices` enrôle un appareil, crée une
+demande temporaire et la fait approuver par un second utilisateur. Il ouvre
+ensuite deux sessions PostgreSQL avec le même certificat, la première avant
+la rotation et la seconde après le chargement de la nouvelle clé par une
+autre passerelle. Les deux sessions écrivent après la rotation. Le contrôle
+exige que chaque fichier soit accepté avec sa propre clé publique et refusé
+avec l’autre. Une session ouverte conserve son signataire initial.
+
+Le test recueille les lots `http_batch` sur un serveur HTTP local. Il
+rapproche le sujet, l’appareil, la demande et la session des reçus signés
+avec les événements `pg_session_start` et `pg_session_end`. Le champ
+`application_name` est une déclaration du client. L’identification du
+processus exige une source indépendante sur le poste. Le test ne qualifie
+ni l’ingestion chez un fournisseur SIEM ni la conservation en aval.
+
+### Comportement en cas de panne
+
 | Situation | Comportement |
 |---|---|
 | Création ou synchronisation initiale impossible | Refus avant le message de succès au client. |

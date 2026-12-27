@@ -26,6 +26,10 @@ pub async fn instance() -> Instance {
     let store = Store::connect(URL, Duration::from_secs(5))
         .await
         .expect("run `docker compose up -d` first");
+    with_store(store)
+}
+
+pub fn with_store(store: Store) -> Instance {
     let demo = DatabaseName::of("demo");
     let settings = PolicySettings {
         rules: vec![PolicyRule {

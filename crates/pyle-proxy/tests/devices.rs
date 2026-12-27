@@ -1,4 +1,6 @@
 //! A real TLS relay and an independent enrollment API sharing PostgreSQL.
+#[path = "common/audit_rotation.rs"]
+mod audit_rotation;
 mod common;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -58,6 +60,7 @@ async fn enrollment_and_selective_revocation(
     jwt: TestJwt,
     #[inject] ca: UserCa,
     #[inject] store: Store,
+    #[inject] audit: pyle_proxy::audit::Audit,
 ) {
     let tag = format!("{}-{}", std::process::id(), pyle_proxy::locks::unix_now());
     let token = |name: &str, roles: &[&str]| {
@@ -188,6 +191,8 @@ async fn enrollment_and_selective_revocation(
         .json();
     assert!(others.devices.is_empty());
     let (decision, cert, key, csr) = &devices[0];
+    audit_rotation::exercise(&store, &ca, cert).await;
+    audit.install();
     app.post("/api/v1/admin/devices/revoke")
         .bearer(&admin)
         .json(decision)

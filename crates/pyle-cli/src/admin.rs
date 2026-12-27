@@ -3,6 +3,8 @@
 //! access requests, for who asks and who answers.
 
 mod audit;
+mod delegations;
+pub use delegations::delegations;
 mod devices;
 pub use devices::devices;
 pub(crate) mod json;

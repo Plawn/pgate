@@ -248,6 +248,29 @@ async fn delegated_certificate_cannot_take_parent_write_role_and_follows_parent_
         role: pyle_common::RoleName::of("demo_ro"),
     });
     let cert = server.login(&identity);
+    let store = server.locks.store();
+    let register = |cert: &ClientCert| {
+        let verified = server
+            .ca
+            .trust()
+            .verify_pem(&cert.cert_pem, std::time::SystemTime::now())
+            .unwrap();
+        let expires = verified
+            .not_after
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        (verified.serial, expires)
+    };
+    let (serial, expires) = register(&cert);
+    let mut unknown = server.tls(Some(&cert)).await;
+    let refusal = connect_as(&mut unknown, "demo_ro", "demo").await;
+    assert_eq!(refusal.code, "28000");
+    assert_eq!(refusal.message, "delegation unavailable");
+    store
+        .issue_delegation(&serial, &identity, expires)
+        .await
+        .unwrap();
     for (db, role) in [
         ("demo", "demo_rw"),
         ("other", "demo_ro"),
@@ -257,6 +280,29 @@ async fn delegated_certificate_cannot_take_parent_write_role_and_follows_parent_
         assert!(connect_as(&mut client, role, db).await.is_denial());
     }
     let mut client = server.tls(Some(&cert)).await;
+    open(&mut client, "demo_ro", "demo").await;
+    assert!(matches!(pg.next_event().await, Event::Startup(_)));
+    assert!(store.revoke_delegation(&serial).await.unwrap());
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), read_refusal(&mut client))
+            .await
+            .unwrap()
+            .code,
+        "57P01"
+    );
+    assert_eq!(pg.next_event().await, Event::Closed);
+    let mut denied = server.tls(Some(&cert)).await;
+    assert_eq!(
+        connect_as(&mut denied, "demo_ro", "demo").await.code,
+        "28000"
+    );
+    let other = server.login(&identity);
+    let (serial, expires) = register(&other);
+    store
+        .issue_delegation(&serial, &identity, expires)
+        .await
+        .unwrap();
+    let mut client = server.tls(Some(&other)).await;
     open(&mut client, "demo_ro", "demo").await;
     assert!(matches!(pg.next_event().await, Event::Startup(_)));
     server.locks.insert(common::lock("sub-parent"));

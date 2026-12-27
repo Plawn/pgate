@@ -41,6 +41,52 @@ pub struct AdminController {
 
 #[routes]
 impl AdminController {
+    #[get("/delegations")]
+    #[guard(ApiRateLimit::spec())]
+    async fn delegations(&self) -> Result<Json<serde_json::Value>, HttpError> {
+        admin(&self.user, &self.locks)?;
+        let store = self.locks.store();
+        let leases = store.delegations().await.map_err(store_error)?;
+        Ok(Json(
+            serde_json::json!({"shared":store.is_shared(),"delegations":leases}),
+        ))
+    }
+
+    #[post("/delegations/revoke")]
+    #[guard(ApiRateLimit::spec())]
+    async fn revoke_delegation(
+        &self,
+        Json(body): Json<pyle_common::api::RevokeDelegation>,
+    ) -> Result<Json<serde_json::Value>, HttpError> {
+        let author = admin(&self.user, &self.locks)?;
+        let reason = body.reason.trim();
+        if reason.is_empty()
+            || reason.len() > MAX_REASON
+            || reason.chars().any(char::is_control)
+            || body.id.is_empty()
+            || body.id.len() > 128
+            || !body.id.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(HttpError::bad_request(
+                "expected a certificate serial and a reason",
+            ));
+        }
+        if !self
+            .locks
+            .store()
+            .revoke_delegation(&body.id)
+            .await
+            .map_err(store_error)?
+        {
+            return Err(HttpError::from_status(
+                StatusCode::NOT_FOUND,
+                "no active delegation",
+            ));
+        }
+        tracing::warn!(target:"pyle::audit",event="delegation_revoked",serial=%body.id,%author,reason,"delegation revoked");
+        Ok(Json(serde_json::json!({"id":body.id,"status":"revoked"})))
+    }
+
     #[get("/devices")]
     #[guard(ApiRateLimit::spec())]
     async fn devices(&self) -> Result<Json<pyle_common::devices::Inventory>, HttpError> {

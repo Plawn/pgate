@@ -424,3 +424,34 @@ async fn the_audit_trail_is_kept_searched_and_purged() {
     );
     assert_eq!(by(of_sub()).await.len(), 2);
 }
+
+#[tokio::test]
+#[ignore = "needs the docker-compose state store"]
+async fn delegation_registry_is_shared_and_checks_scope() {
+    let a = instance().await;
+    let b = instance().await;
+    let mut id = Identity::of("parent", "alice", ["read"]);
+    id.delegation = Some(pyle_common::identity::Delegation {
+        database: DatabaseName::of("demo"),
+        role: RoleName::of("ro"),
+    });
+    let serial = unique("delegation");
+    let expires = unix_now() + 120;
+    a.store
+        .issue_delegation(&serial, &id, expires)
+        .await
+        .unwrap();
+    assert!(b.store.delegation_allowed(&serial, &id, expires).await);
+    assert!(!b.store.delegation_allowed(&serial, &id, expires + 1).await);
+    assert!(
+        b.store
+            .issue_delegation(&serial, &id, expires)
+            .await
+            .is_err()
+    );
+    let mut altered = id.clone();
+    altered.delegation.as_mut().unwrap().role = RoleName::of("rw");
+    assert!(!b.store.delegation_allowed(&serial, &altered, expires).await);
+    assert!(b.store.revoke_delegation(&serial).await.unwrap());
+    assert!(!a.store.delegation_allowed(&serial, &id, expires).await);
+}

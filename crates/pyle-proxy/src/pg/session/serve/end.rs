@@ -10,6 +10,7 @@ pub(super) enum End {
     Expired,
     /// The approved request the role was held by reached its end.
     AccessExpired,
+    DelegationEnded,
 }
 
 /// Resolves when the access a request gave ends; never for a role held by
@@ -36,6 +37,7 @@ impl End {
             Self::Closed(CloseReason::Killed { .. }) => "killed",
             Self::Closed(CloseReason::MembershipChanged { .. }) => "membership_changed",
             Self::Expired => "certificate_expired",
+            Self::DelegationEnded => "delegation_ended",
             Self::AccessExpired => "access_expired",
         }
     }
@@ -45,10 +47,11 @@ impl End {
     pub(super) fn farewell(&self) -> Option<ErrorResponse> {
         match self {
             Self::Relayed(_) => None,
-            Self::Shutdown => Some(
-                termination("this pyle instance is shutting down")
-                    .hint("Connect again: another instance, or this one once restarted, will answer."),
-            ),
+            Self::Shutdown => {
+                Some(termination("this pyle instance is shutting down").hint(
+                    "Connect again: another instance, or this one once restarted, will answer.",
+                ))
+            }
             Self::Closed(CloseReason::Locked { reason }) => Some(
                 termination("your access was revoked by an administrator")
                     .detail(format!("Reason: {reason}")),
@@ -64,6 +67,7 @@ impl End {
             Self::Expired => {
                 Some(termination("your pyle certificate has expired").hint(LOGIN_HINT))
             }
+            Self::DelegationEnded => Some(termination("delegation no longer available")),
             Self::AccessExpired => Some(
                 termination("your temporary access to this database has expired")
                     .hint("`pyle request create` asks for a new one."),

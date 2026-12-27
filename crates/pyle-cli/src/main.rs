@@ -183,6 +183,9 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
         Command::Admin(AdminCommand::Unlock { user }) => admin::unlock(profile, user),
         Command::Device(cli::DeviceCommand::Id { .. }) => unreachable!(),
         Command::Device(cli::DeviceCommand::Ls) => admin::devices(profile, format, false, None),
+        Command::Admin(AdminCommand::Delegations { revoke, reason }) => {
+            admin::delegations(profile, format, revoke, reason)
+        }
         Command::Admin(AdminCommand::Devices { action }) => {
             admin::devices(profile, format, true, action)
         }

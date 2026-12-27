@@ -31,7 +31,9 @@ const SESSION_STALE_SECS: i64 = 60;
 
 mod access;
 mod audit;
+mod delegations;
 mod devices;
+pub use delegations::Lease;
 mod identities;
 mod locks;
 mod rate;
@@ -46,6 +48,7 @@ pub type StoreError = sqlx::Error;
 pub struct Store {
     pub(crate) devices: std::sync::Arc<crate::devices::DeviceSettings>,
     pool: Option<PgPool>,
+    leases: delegations::Registry,
 }
 
 /// A name read back from the store. One that no longer passes validation

@@ -62,6 +62,24 @@ pub(super) async fn serve(
         Ok(access) => access,
         Err(refusal) => return refuse(&mut client, &refusal).await,
     };
+    if !ctx
+        .locks
+        .store()
+        .delegation_allowed(&session.cert_serial, &current, cert_expires_at)
+        .await
+    {
+        audit_refusal(
+            session.peer,
+            "delegation",
+            Some(&session.identity),
+            Some(&session.startup),
+        );
+        return refuse(
+            &mut client,
+            &ErrorResponse::fatal(sqlstate::INVALID_AUTHORIZATION, "delegation unavailable"),
+        )
+        .await;
+    }
     let device_allowed = || {
         ctx.locks.store().device_allowed(
             &session.identity,
@@ -303,6 +321,7 @@ pub(super) async fn serve(
         _ = drained(&shutdown, ctx.drain_timeout) => End::Shutdown,
         reason = open.closed() => End::Closed(reason),
         _ = tokio::time::sleep(validity) => End::Expired,
+        _ = ctx.locks.store().delegation_ended(&session.cert_serial,identity,cert_expires_at) => End::DelegationEnded,
         _ = lease_over(grant.request.as_ref()) => End::AccessExpired,
         relayed = relay(&mut client, &mut server, &traffic, &mut journal, seen, answered) => End::Relayed(relayed),
     };

@@ -285,6 +285,12 @@ impl CertsController {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or_default();
+        if identity.delegation.is_some() {
+            store.issue_delegation(&issued.serial, identity, not_after).await.map_err(|_| {
+                tracing::error!(target:"pyle::audit",event="delegation_registration_failed",sub=%identity.sub,"delegation refused");
+                HttpError::from_status(StatusCode::SERVICE_UNAVAILABLE,"delegation registry unavailable")
+            })?;
+        }
         // What the Keycloak synchronization watches from now on.
         self.locks.memberships().record(identity, not_after).await;
         METRICS.certs_issued.inc();

@@ -40,3 +40,4 @@ engines engines::mysql_live
 engines engines::native_live
 mysql engines::mysql8_live
 openssh ssh_bastion::openssh_server_pty_recording_and_revocation
+compose store::delegation_registry_is_shared_and_checks_scope

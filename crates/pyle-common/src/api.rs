@@ -316,3 +316,10 @@ pub struct EndpointInfo {
     pub port: u16,
     pub ca: Option<String>,
 }
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RevokeDelegation {
+    pub id: String,
+    pub reason: String,
+}

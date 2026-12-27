@@ -426,6 +426,31 @@ async fn delegated_identity_loses_admin_and_is_bounded_by_parent(
         .trust()
         .verify_pem(&issued.certificate, SystemTime::now())
         .unwrap();
+    let list = "/api/v1/admin/delegations";
+    let revoke = "/api/v1/admin/delegations/revoke";
+    let reason = json!({"id":issued.serial,"reason":"job cancelled"});
+    let bob = token(&jwt, "bob", "bob", &[]);
+    app.get(list).bearer(&bob).send().await.assert_forbidden();
+    app.post(revoke)
+        .bearer(&bob)
+        .json(&reason)
+        .send()
+        .await
+        .assert_forbidden();
+    let snapshot: serde_json::Value = app.get(list).bearer(&parent).send().await.json();
+    assert_eq!(snapshot["delegations"][0]["serial"], issued.serial);
+    app.post(revoke)
+        .bearer(&parent)
+        .json(&reason)
+        .send()
+        .await
+        .assert_ok();
+    app.post(revoke)
+        .bearer(&parent)
+        .json(&reason)
+        .send()
+        .await
+        .assert_not_found();
     assert_eq!(cert.identity.sub, "parent");
     assert_eq!(cert.identity.delegation.unwrap().role, "demo_ro");
     assert!(!cert.identity.is_admin);

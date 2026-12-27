@@ -190,6 +190,13 @@ pub enum DeviceAction {
 
 #[derive(Subcommand)]
 pub enum AdminCommand {
+    /// List active delegations or revoke one certificate without locking its parent.
+    Delegations {
+        #[arg(long, requires = "reason", value_name = "SERIAL")]
+        revoke: Option<String>,
+        #[arg(long, requires = "revoke")]
+        reason: Option<String>,
+    },
     /// List devices, approve enrollment or revoke access.
     Devices {
         #[command(subcommand)]

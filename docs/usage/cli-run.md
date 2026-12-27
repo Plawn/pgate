@@ -172,3 +172,30 @@ Une commande exécutée avec le compte système du parent peut aussi avoir
 accès à son trousseau, à son profil ou à ses fichiers. Pour un agent non
 fiable, isoler ces ressources au niveau du système. Le certificat ne prouve
 ni l'identité de l'exécutable ni celle d'un modèle IA.
+
+### Consulter et révoquer une délégation
+
+```sh
+pyle --json admin delegations
+pyle admin delegations --revoke "$SERIAL" --reason "Fin de la mission"
+```
+
+Le registre contient les certificats délégués actifs, leur sujet parent, leur
+appareil éventuel, leur base, leur rôle et leur expiration. Les routes
+`GET /api/v1/admin/delegations` et `POST /api/v1/admin/delegations/revoke`
+exigent un administrateur. La révocation supprime le droit de ce certificat.
+Elle n'empêche pas un parent encore autorisé de demander un autre certificat.
+Pour cela, verrouiller le parent.
+
+Les nouvelles connexions vérifient le registre avant toute connexion amont.
+Les sessions déléguées ouvertes le consultent toutes les deux secondes et
+se ferment aussi en cas d'erreur ou de dépassement du délai de lecture
+(deux secondes). Une opération déjà transmise peut aboutir. La migration 15
+partage le registre entre instances. Sans base d'état le registre est local,
+borné à 10 000 entrées et perdu au redémarrage. Les certificats délégués
+antérieurs au registre doivent être renouvelés. Drainer les instances de
+l'ancienne version avant de s'appuyer sur la révocation individuelle.
+
+Les lignes expirées sont exclues des contrôles et de la liste. Une nouvelle
+émission les purge. Les événements `cert_issued`, `pg_session_start`,
+`delegation_revoked` et `pg_session_end` se recoupent par numéro de série.

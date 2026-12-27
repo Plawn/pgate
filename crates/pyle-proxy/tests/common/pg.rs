@@ -142,7 +142,7 @@ pub struct ClientCert {
 }
 
 impl ClientCert {
-    /// Valid for one hour from `issued_at`.
+    /// Valid for an hour or five minutes for a delegated identity.
     pub fn issue(ca: &UserCa, identity: &Identity, issued_at: SystemTime) -> Self {
         let key = rcgen::KeyPair::generate().unwrap();
         let csr = rcgen::CertificateParams::default()
@@ -152,7 +152,16 @@ impl ClientCert {
             .unwrap();
         let issued = ca
             .authority()
-            .sign_csr_at(&csr, identity, Duration::from_secs(3600), issued_at)
+            .sign_csr_at(
+                &csr,
+                identity,
+                Duration::from_secs(if identity.delegation.is_some() {
+                    300
+                } else {
+                    3600
+                }),
+                issued_at,
+            )
             .unwrap();
         Self {
             cert_pem: issued.pem,

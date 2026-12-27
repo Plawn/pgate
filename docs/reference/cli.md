@@ -1098,17 +1098,18 @@ Locks, open sessions, audit trail (administrator role) and access requests to an
 Usage: pyle admin [OPTIONS] <COMMAND>
 
 Commands:
-  devices   List devices, approve enrollment or revoke access
-  lock      Lock a user: no certificate, no new session, open sessions closed
-  unlock    Remove a lock, named by user name or Keycloak id
-  locks     List the locks in force
-  sessions  List the open sessions, or close one
-  requests  List the access requests waiting for an answer
-  approve   Approve an access request, by the id `pyle admin requests` shows
-  deny      Refuse an access request
-  replay    Read what a recorded session ran, in order, and how each statement ended. With --json, the lines of the recording as they are kept, one JSON object per line
-  audit     Read the audit trail: certificates, sessions, refusals, locks
-  help      Print this message or the help of the given subcommand(s)
+  delegations  List active delegations or revoke one certificate without locking its parent
+  devices      List devices, approve enrollment or revoke access
+  lock         Lock a user: no certificate, no new session, open sessions closed
+  unlock       Remove a lock, named by user name or Keycloak id
+  locks        List the locks in force
+  sessions     List the open sessions, or close one
+  requests     List the access requests waiting for an answer
+  approve      Approve an access request, by the id `pyle admin requests` shows
+  deny         Refuse an access request
+  replay       Read what a recorded session ran, in order, and how each statement ended. With --json, the lines of the recording as they are kept, one JSON object per line
+  audit        Read the audit trail: certificates, sessions, refusals, locks
+  help         Print this message or the help of the given subcommand(s)
 
 Options:
       --profile <PROFILE>
@@ -1116,6 +1117,30 @@ Options:
 
       --json
           Output for programs: one JSON document on stdout, errors as JSON on stderr (docs/usage/cli-json.md)
+
+  -h, --help
+          Print help
+```
+
+## `pyle admin delegations`
+
+```text
+List active delegations or revoke one certificate without locking its parent
+
+Usage: pyle admin delegations [OPTIONS]
+
+Options:
+      --profile <PROFILE>
+          Profile to use (one per server). Defaults to `PYLE_PROFILE`, then to the server of the project file, then to the last login
+
+      --revoke <SERIAL>
+
+
+      --json
+          Output for programs: one JSON document on stdout, errors as JSON on stderr (docs/usage/cli-json.md)
+
+      --reason <REASON>
+
 
   -h, --help
           Print help

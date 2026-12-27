@@ -45,8 +45,7 @@ pub(crate) fn selected_profile(
 }
 
 pub(crate) fn not_logged_in() -> crate::error::CliError {
-    fail_as(ErrorKind::NotLoggedIn, "not logged in")
-        .with_hint("run `pyle login --server <url>`")
+    fail_as(ErrorKind::NotLoggedIn, "not logged in").with_hint("run `pyle login --server <url>`")
 }
 
 pub fn logout(profile: Option<String>) -> Result<()> {

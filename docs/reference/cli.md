@@ -138,6 +138,7 @@ Commands:
   who-can   List group grants and requestable roles on one database in a standalone policy
   what-can  List database grants for one group
   diff      Compare standing grants, approval groups and request lifetimes between two files
+  test-ssh  Check SSH login, forwarding and request expectations offline
   replay    Review PostgreSQL session opens from an admin audit JSON export without changing access
   test      Check a list of expected decisions against the same rules as the proxy
   help      Print this message or the help of the given subcommand(s)
@@ -215,6 +216,34 @@ Arguments:
 
 
   <AFTER>
+
+
+Options:
+      --profile <PROFILE>
+          Profile to use (one per server). Defaults to `PYLE_PROFILE`, then to the server of the project file, then to the last login
+
+      --require-review
+          Exit unsuccessfully on additions or changes to approval conditions
+
+      --json
+          Output for programs: one JSON document on stdout, errors as JSON on stderr (docs/usage/cli-json.md)
+
+  -h, --help
+          Print help
+```
+
+## `pyle policy test-ssh`
+
+```text
+Check SSH login, forwarding and request expectations offline
+
+Usage: pyle policy test-ssh [OPTIONS] <FILE> <CASES>
+
+Arguments:
+  <FILE>
+
+
+  <CASES>
 
 
 Options:

@@ -1,0 +1,4 @@
+- identity: {sub: a, username: alice, groups: [db-app-read]}
+  database: app
+  role: alice
+  expect: deny

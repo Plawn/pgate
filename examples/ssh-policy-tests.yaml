@@ -1,0 +1,27 @@
+- identity: {sub: a, username: alice, groups: [support]}
+  host: web
+  expect: allow
+  forwarding: false
+- identity: {sub: a, username: alice, groups: [support]}
+  host: web
+  login: deploy
+  expect: request
+  max_ttl_secs: 300
+  forwarding: false
+- identity: {sub: b, username: bob, groups: [ops, support]}
+  host: web
+  expect: deny
+- identity: {sub: b, username: bob, groups: [ops, support]}
+  host: web
+  login: deploy
+  expect: allow
+  forwarding: true
+- identity: {sub: b, username: bob, groups: [ops, support]}
+  host: web
+  login: reader
+  expect: allow
+  forwarding: false
+- identity: {sub: c, username: carol, groups: [other]}
+  host: web
+  login: deploy
+  expect: deny

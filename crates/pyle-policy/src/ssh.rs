@@ -168,3 +168,25 @@ pub fn accesses(
         })
         .collect()
 }
+
+/// Explain policy membership. A forwarding grant is still subject to the
+/// destination allowlist of the SSH host.
+pub fn explain(
+    rules: &[SshPolicyRule],
+    requestable: &[SshRequestableRule],
+    identity: &Identity,
+    host: &str,
+    login: &str,
+) -> super::Guidance<SshGrant> {
+    if let SshDecision::Allow(grant) = authorize(rules, identity, host, login) {
+        return super::Guidance::Allow(grant);
+    }
+    super::Guidance::unavailable(
+        requestable
+            .iter()
+            .filter(|r| {
+                r.host == host && identity.in_group(&r.group) && r.logins.iter().any(|l| l == login)
+            })
+            .map(|r| r.max_ttl_secs),
+    )
+}

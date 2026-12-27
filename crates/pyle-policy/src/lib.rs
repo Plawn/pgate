@@ -120,3 +120,21 @@ impl Access {
         }
     }
 }
+
+/// Explain an explicit role or login. Only Allow carries the authority to
+/// start a session. A request still needs an independent approval.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Guidance<G> {
+    Allow(G),
+    Request { max_ttl_secs: NonZeroU64 },
+    Deny,
+}
+
+impl<G> Guidance<G> {
+    fn unavailable(lifetimes: impl Iterator<Item = NonZeroU64>) -> Self {
+        match lifetimes.max() {
+            Some(max_ttl_secs) => Self::Request { max_ttl_secs },
+            None => Self::Deny,
+        }
+    }
+}

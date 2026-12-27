@@ -35,6 +35,11 @@ proptest! {
         for role in ["role-0","role-1","role-2","elevated","unknown"] {
             let allowed=matches!(view.authorize(&identity,&name,role),Decision::Allow(_));
             prop_assert_eq!(allowed,roles.iter().any(|r| r==role));
+            let guidance=view.explain_role(&identity, &name, role);
+            prop_assert_eq!(matches!(guidance,pyle_policy::Guidance::Allow(_)),allowed);
+            let requestable=listed.iter().flat_map(|a| &a.requestable).any(|r| r.role==role);
+            let suggested=matches!(guidance,pyle_policy::Guidance::Request{..});
+            prop_assert_eq!(suggested,requestable);
             let mut reversed=rules.clone();
             reversed.rules.reverse();
             let other=Evaluation{rules:&reversed,..view};

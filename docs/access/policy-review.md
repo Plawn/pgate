@@ -63,3 +63,22 @@ limitent cet échantillon. `unobserved_roles` énumère les couples base et rôl
 permanents absents de l’échantillon, à examiner avec les responsables.
 Des usages saisonniers ou d’autres protocoles peuvent justifier leur maintien.
 Conserver les exports et les groupes avec les mêmes restrictions que l’audit.
+
+## Revue de déploiement
+
+`pyle --json policy diff --require-review approved.yaml proposed.yaml`
+rend le diff sur stdout et échoue dès qu'une ligne apparaît. Cela inclut un
+changement d'approbateurs ou une réduction de durée. Une suppression seule
+passe. Utiliser une référence protégée, joindre le diff et le rejeu au
+changement, puis réserver la mise à jour de la référence à un relecteur.
+Rejouer les ouvertures à chaque revue périodique. Une absence dans
+l'échantillon ne prouve jamais qu'un droit peut être supprimé.
+
+## Règles SSH
+
+`pyle policy test-ssh examples/ssh-policy.yaml examples/ssh-policy-tests.yaml`
+lit les sections `ssh_rules` et `ssh_requestable` seules. Chaque cas indique
+l'identité, l'hôte et `expect`. Omettre `login` vérifie le choix implicite.
+Les attentes facultatives `forwarding` et `max_ttl_secs` vérifient le droit
+de rediriger et la durée maximale demandable. Les destinations et la
+disponibilité du circuit d'approbation restent à vérifier sur le serveur.

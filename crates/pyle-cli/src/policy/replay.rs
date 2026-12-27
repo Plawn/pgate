@@ -51,9 +51,8 @@ fn assess(
         user,
         complete.cloned().unwrap_or_else(|| vec![witness]),
     );
-    if let pyle_policy::Decision::Allow(grant) = view.authorize(&identity, &db, &role)
-        && grant.role == role
-    {
+    let guidance = view.explain_role(&identity, &db, &role);
+    if matches!(guidance, Guidance::Allow(_)) {
         return "allow";
     }
     if event.detail.get("request").is_some_and(|v| !v.is_null()) {
@@ -62,7 +61,7 @@ fn assess(
     if complete.is_none() {
         return "missing_groups";
     }
-    if pyle_policy::asking(view.rules, &identity, &db).any(|rule| rule.roles.contains(&role)) {
+    if matches!(guidance, Guidance::Request { .. }) {
         "request"
     } else {
         "deny"

@@ -55,6 +55,22 @@ impl Evaluation<'_> {
         }
     }
 
+    /// Review one specific role. A protocol login can fall back to the
+    /// only available role when given the username. That fallback never
+    /// counts as evidence that the explicitly reviewed role is held.
+    pub fn explain_role(&self, identity: &Identity, database: &str, role: &str) -> Guidance<Grant> {
+        if let Decision::Allow(grant) = self.authorize(identity, database, role)
+            && grant.role == role
+        {
+            return Guidance::Allow(grant);
+        }
+        Guidance::unavailable(
+            asking(self.rules, identity, database)
+                .filter(|r| r.roles.iter().any(|candidate| candidate == role))
+                .map(|r| r.max_ttl_secs),
+        )
+    }
+
     /// Everything `identity` may reach or ask for, sorted by database name.
     pub fn accesses(&self, identity: &Identity) -> Vec<Access> {
         let rules = self.rules;

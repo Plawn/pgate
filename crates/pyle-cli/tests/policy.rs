@@ -51,3 +51,43 @@ fn offline_replay_distinguishes_denial_from_incomplete_history() {
         serde_json::json!([["billing", "billing_ro"]])
     );
 }
+
+#[test]
+fn explicit_role_is_not_the_protocol_default_and_changes_gate_deployment() {
+    assert_eq!(
+        run(&[
+            "test",
+            "policy.yaml",
+            "../tests/contracts/explicit-role.yaml"
+        ])["passed"],
+        1
+    );
+    assert_eq!(
+        run(&["test-ssh", "ssh-policy.yaml", "ssh-policy-tests.yaml"])["passed"],
+        6
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_pyle"))
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples"))
+        .args([
+            "--json",
+            "policy",
+            "diff",
+            "--require-review",
+            "../tests/contracts/no-grants.yaml",
+            "policy.yaml",
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(!json["added"].as_array().unwrap().is_empty());
+    assert_eq!(
+        run(&[
+            "diff",
+            "--require-review",
+            "policy.yaml",
+            "../tests/contracts/no-grants.yaml"
+        ])["added"],
+        serde_json::json!([])
+    );
+}

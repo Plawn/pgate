@@ -1,0 +1,5 @@
+ssh_rules:
+  - {group: support, host: web, logins: [reader]}
+  - {group: ops, host: web, logins: [deploy], allow_port_forwarding: true}
+ssh_requestable:
+  - {group: support, host: web, logins: [deploy], approvers: [ops], max_ttl_secs: 300}

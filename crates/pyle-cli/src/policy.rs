@@ -1,12 +1,13 @@
 //! Offline policy review. No credentials, project or server access required.
 mod replay;
+mod ssh;
 use crate::{
     error::{Result, fail},
     output::{self, Format},
 };
 use clap::Subcommand;
 use pyle_common::{DatabaseName, GroupName, Identity, RoleName};
-use pyle_policy::{Evaluation, Rules};
+use pyle_policy::{Evaluation, Guidance, Rules};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,7 +23,15 @@ pub enum Action {
     /// List database grants for one group.
     WhatCan { file: PathBuf, group: GroupName },
     /// Compare standing grants, approval groups and request lifetimes between two files.
-    Diff { before: PathBuf, after: PathBuf },
+    Diff {
+        before: PathBuf,
+        after: PathBuf,
+        /// Exit unsuccessfully on additions or changes to approval conditions.
+        #[arg(long)]
+        require_review: bool,
+    },
+    /// Check SSH login, forwarding and request expectations offline.
+    TestSsh { file: PathBuf, cases: PathBuf },
     /// Review PostgreSQL session opens from an admin audit JSON export without changing access.
     Replay {
         file: PathBuf,
@@ -126,7 +135,9 @@ fn rows(path: &Path) -> Result<BTreeSet<Row>> {
 
 pub fn execute(action: Action, format: Format) -> Result<()> {
     let mut report = BTreeMap::new();
+    let mut review = false;
     match action {
+        Action::TestSsh { file, cases } => return ssh::check(&file, &cases, format),
         Action::WhoCan { file, database } => {
             report.insert(
                 "rules",
@@ -145,9 +156,14 @@ pub fn execute(action: Action, format: Format) -> Result<()> {
                     .collect(),
             );
         }
-        Action::Diff { before, after } => {
+        Action::Diff {
+            before,
+            after,
+            require_review,
+        } => {
             let old = rows(&before)?;
             let new = rows(&after)?;
+            review = require_review && !new.is_subset(&old);
             report.insert("removed", old.difference(&new).cloned().collect());
             report.insert("added", new.difference(&old).cloned().collect());
         }
@@ -182,14 +198,10 @@ pub fn execute(action: Action, format: Format) -> Result<()> {
                         case.database
                     )));
                 }
-                let actual = match view.authorize(&case.identity, &case.database, &case.role) {
-                    pyle_policy::Decision::Allow(_) => Expected::Allow,
-                    _ if pyle_policy::asking(&rules, &case.identity, &case.database)
-                        .any(|r| r.roles.contains(&case.role)) =>
-                    {
-                        Expected::Request
-                    }
-                    _ => Expected::Deny,
+                let actual = match view.explain_role(&case.identity, &case.database, &case.role) {
+                    Guidance::Allow(_) => Expected::Allow,
+                    Guidance::Request { .. } => Expected::Request,
+                    Guidance::Deny => Expected::Deny,
                 };
                 if actual != case.expect {
                     return Err(fail(format!(
@@ -231,5 +243,10 @@ pub fn execute(action: Action, format: Format) -> Result<()> {
         },
         || json!(report),
     );
+    if review {
+        return Err(fail(
+            "policy adds or changes rights. Review the diff before deployment",
+        ));
+    }
     Ok(())
 }

@@ -317,10 +317,19 @@ Le détail est dans [Audit et observabilité](../observability/audit.md).
 | Docker Compose | Développement, exercices isolés et tests de migration. | Volumes distincts pour l'état et les archives, identités de démonstration exclues des environnements réels. |
 | Swarm | Déploiement décrit ci-dessus avec secrets montés et arrêt progressif. | Valider le routage des connexions longues et le drainage sur le réseau du site. |
 | Helm | Candidat si le site exploite déjà Kubernetes. Prévoir un volume exclusif par réplique pour la file locale, des sondes distinctes et un budget d'interruption. | Essai sur un cluster avec remplacement de pod, récupération de la file et rotation de secrets. Aucun chart qualifié. |
-| Terraform | Candidat pour le réseau, les identités de service, la base d'état et le stockage objet. Référencer les secrets hors du plan. | Faire vérifier le diff de politique et le plan avant application. Aucun provider Pyle ni module cloud qualifié. |
+| Terraform | Candidat pour le réseau, les identités de service, la base d'état et le stockage objet. Référencer les secrets hors du plan. | Faire vérifier le diff de politique et le plan avant application. Le module de revue local fonctionne avec OpenTofu. Aucun provider Pyle ni module cloud qualifié. |
 
 Pour l'instant conserver Docker et Swarm comme chemins documentés. Les règles
 restent sous contrôle de version. Utiliser
 [`pyle policy diff --require-review`](../access/policy-review.md) dans la
 revue du déploiement. Ne pas provisionner les clés privées dans les fichiers
 de valeurs, les plans ou l'état Terraform.
+
+Le module `integrations/terraform` contrôle l’empreinte approuvée d’une
+politique SQL et exécute `pyle policy test` sur une copie locale du fichier.
+Conserver les cas de test et l’empreinte de référence sous revue indépendante.
+Un changement de politique après validation bloque le plan. Lier le déploiement
+à l’empreinte produite par le module et utiliser un artefact immuable.
+Le test `bash integrations/terraform/test.sh` utilise OpenTofu sans accès
+cloud. Pour Terraform, fournir `TF_BIN=terraform`. Le binaire `pyle` doit
+être accessible sur le PATH.

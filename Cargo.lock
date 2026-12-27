@@ -3314,6 +3314,7 @@ dependencies = [
  "pyle-client",
  "pyle-common",
  "pyle-policy",
+ "pyle-testkit",
  "rcgen",
  "reqwest",
  "rustix",
@@ -3447,7 +3448,9 @@ dependencies = [
 name = "pyle-testkit"
 version = "0.1.3"
 dependencies = [
+ "pyle-ca",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

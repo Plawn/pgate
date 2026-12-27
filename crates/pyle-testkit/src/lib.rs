@@ -62,3 +62,11 @@ impl Switch {
         ack.await.map_err(io::Error::other)
     }
 }
+
+/// Fresh trust domain per test process. The PEM key never goes to disk.
+pub fn user_authority(name: &str, validity: std::time::Duration) -> pyle_ca::CertificateAuthority {
+    use pyle_ca::CertificateAuthority;
+    let generated = CertificateAuthority::generate(name, validity).expect("generate test CA");
+    let key = zeroize::Zeroizing::new(generated.key_pem);
+    CertificateAuthority::from_pem(&generated.cert_pem, &key).expect("load test CA")
+}

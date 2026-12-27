@@ -1,0 +1,94 @@
+{
+  "describe_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "database": {
+        "description": "A database name or an alias of the project file, as `list_databases` gives them. Without it, the default database of the project.",
+        "type": "string"
+      },
+      "role": {
+        "description": "The PostgreSQL role to connect as, one of the roles `list_databases` gives for the database. Without it, the role of the project file, else the role of the user that reads.",
+        "type": "string"
+      },
+      "table": {
+        "description": "One table or view: `name`, or `schema.name`.",
+        "type": "string"
+      }
+    },
+    "required": [],
+    "type": "object"
+  },
+  "list_databases": {
+    "additionalProperties": false,
+    "properties": {},
+    "required": [],
+    "type": "object"
+  },
+  "list_requests": {
+    "additionalProperties": false,
+    "properties": {},
+    "required": [],
+    "type": "object"
+  },
+  "query": {
+    "additionalProperties": false,
+    "properties": {
+      "database": {
+        "description": "A database name or an alias of the project file, as `list_databases` gives them. Without it, the default database of the project.",
+        "type": "string"
+      },
+      "limit": {
+        "description": "Rows returned at most (100 by default); `truncated` says when there were more.",
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "role": {
+        "description": "The PostgreSQL role to connect as, one of the roles `list_databases` gives for the database. Without it, the role of the project file, else the role of the user that reads.",
+        "type": "string"
+      },
+      "sql": {
+        "description": "One SQL statement.",
+        "type": "string"
+      },
+      "timeout_secs": {
+        "description": "Seconds the statement may run (30 by default).",
+        "maximum": 300,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "sql"
+    ],
+    "type": "object"
+  },
+  "request_access": {
+    "additionalProperties": false,
+    "properties": {
+      "database": {
+        "description": "A database name or an alias of the project file.",
+        "type": "string"
+      },
+      "reason": {
+        "description": "Why; shown to the approvers and kept in the audit trail.",
+        "type": "string"
+      },
+      "role": {
+        "description": "The role asked for.",
+        "type": "string"
+      },
+      "ttl": {
+        "description": "For how long, from the approval: `30m`, `8h`, `2d`. At most what `list_databases` gives for the role.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "database",
+      "role",
+      "reason",
+      "ttl"
+    ],
+    "type": "object"
+  }
+}

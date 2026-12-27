@@ -11,3 +11,5 @@ workspace = true
 
 [dependencies]
 tokio = { version = "1", features = ["rt", "net", "io-util", "sync", "macros"] }
+pyle-ca.workspace = true
+zeroize = "1"

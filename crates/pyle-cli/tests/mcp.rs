@@ -52,6 +52,18 @@ fn a_client_is_greeted_and_given_the_tools() {
 
     let listed = agent.request("tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().unwrap();
+    let schemas: serde_json::Map<String, serde_json::Value> = tools
+        .iter()
+        .map(|tool| {
+            (
+                tool["name"].as_str().unwrap().to_owned(),
+                tool["inputSchema"].clone(),
+            )
+        })
+        .collect();
+    let expected: serde_json::Value =
+        serde_json::from_str(include_str!("../../../tests/contracts/mcp-tools-v1.json")).unwrap();
+    assert_eq!(serde_json::Value::Object(schemas), expected);
     let names: Vec<&str> = tools
         .iter()
         .filter_map(|tool| tool["name"].as_str())

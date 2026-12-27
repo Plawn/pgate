@@ -1,0 +1,4 @@
+{"type":"start","session":"s1","sub":"a","username":"alice","database":"app","role":"app_ro","client_addr":"127.0.0.1:4189","started_at_ms":1000,"instance":"local"}
+{"type":"statement","seq":1,"at_ms":1010,"duration_ms":8,"kind":"execute","statement":"select $1","status":"ok","tag":"SELECT 1","rows":1}
+{"type":"lost","at_ms":1020,"statements":1,"reason":"full"}
+{"type":"end","ended_at_ms":1021,"reason":"disconnect","statements":2,"lost":1}

@@ -18,7 +18,6 @@ pub mod trail;
 
 use std::time::Duration;
 
-use pyle_ca::CertificateAuthority;
 use pyle_common::api::LockInfo;
 use pyle_common::{Sub, Username};
 use pyle_proxy::ca::UserCa;
@@ -30,10 +29,7 @@ use pyle_proxy::store::Store;
 pub const CERT_TTL: Duration = Duration::from_secs(8 * 3600);
 
 pub fn user_ca() -> UserCa {
-    let generated =
-        CertificateAuthority::generate("pyle test CA", Duration::from_secs(24 * 3600)).unwrap();
-    let authority =
-        CertificateAuthority::from_pem(&generated.cert_pem, &generated.key_pem).unwrap();
+    let authority = pyle_testkit::user_authority("pyle test CA", Duration::from_secs(24 * 3600));
     UserCa::new(authority, &[], CERT_TTL).unwrap()
 }
 

@@ -1,0 +1,3 @@
+{"type":"terminal","kind":"pty","at_ms":1000,"cols":88,"rows":25,"term":"xterm"}
+{"type":"terminal","kind":"output","at_ms":1100,"data":"hello\r\n"}
+{"type":"terminal","kind":"resize","at_ms":1300,"cols":96,"rows":26}

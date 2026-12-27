@@ -40,6 +40,7 @@ tokio-postgres = { version = "0.7.19", default-features = false }
 rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
+pyle-testkit = { path = "../pyle-testkit" }
 base64 = "0.23"
 sha2 = "0.11"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

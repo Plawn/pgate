@@ -91,9 +91,8 @@ pub struct Stub {
 
 impl Stub {
     pub fn start() -> Self {
-        let ca = CertificateAuthority::generate("stub user CA", Duration::from_secs(3600)).unwrap();
-        let ca_pem = ca.cert_pem.clone();
-        let authority = CertificateAuthority::from_pem(&ca.cert_pem, &ca.key_pem).unwrap();
+        let authority = pyle_testkit::user_authority("stub user CA", Duration::from_secs(3600));
+        let ca_pem = authority.cert_pem().to_owned();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let state = Arc::new(Mutex::new(State::default()));

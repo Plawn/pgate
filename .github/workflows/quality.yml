@@ -28,6 +28,11 @@ jobs:
           bun install --frozen-lockfile
           bun run build
           bunx playwright install --with-deps chromium
+      - name: Validate the published configuration schema
+        run: |
+          python3 -m venv "$RUNNER_TEMP/schema"
+          "$RUNNER_TEMP/schema/bin/pip" install jsonschema==4.25.1
+          "$RUNNER_TEMP/schema/bin/python" scripts/check-config-schema.py
       - name: Verify the bastion against OpenSSH
         run: |
           docker build -t pyle-openssh-test:local tests/e2e/openssh

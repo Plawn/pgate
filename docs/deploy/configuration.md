@@ -325,6 +325,15 @@ avec les types Rust réellement utilisés. Le test
 Une dérivation automatique avec `schemars` demanderait des descriptions
 spécifiques pour les clés vides transformées en absence, les niveaux ACR
 sous forme scalaire ou liste, les secrets et la substitution des variables
-d'environnement. Conserver ces tests comme référence. Une description
-JSON Schema destinée à l'éditeur devra accepter et refuser le même corpus
-avant de devenir un critère bloquant.
+d'environnement. Le [schéma JSON publié](../reference/pyle.schema.json) décrit la section
+`pyle` après substitution des variables, selon JSON Schema 2020-12.
+Extraire cette section pour la valider. Les contraintes entre champs, les
+adresses de socket, les fichiers de certificats et les privilèges des rôles
+restent à vérifier au chargement du serveur. La désérialisation accepte
+des noms de moteurs du SDK que le serveur peut ensuite refuser.
+
+Avec `jsonschema==4.25.1`, lancer `python3 scripts/check-config-schema.py`
+puis `cargo test -p pyle-proxy --locked --test config_schema`. Les deux
+contrôles partagent les cas de `tests/contracts/configuration.json`. Le test
+Rust vérifie également les valeurs par défaut publiées. Pour le champ MDM
+`serial_source`, le JSON `{"oid":"1.2.3"}` correspond au tag YAML `!oid '1.2.3'`.

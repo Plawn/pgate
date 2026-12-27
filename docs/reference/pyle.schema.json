@@ -1,0 +1,2125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pyle server settings",
+  "description": "The pyle section after resolving environment variables. Runtime checks still apply.",
+  "type": "object",
+  "properties": {
+    "devices": {
+      "$ref": "#/$defs/DeviceSettings"
+    },
+    "listener": {
+      "$ref": "#/$defs/ListenerSettings"
+    },
+    "listeners": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "postgres",
+          "mysql",
+          "clickhouse_http",
+          "clickhouse_native",
+          "bolt",
+          "resp",
+          "embedded"
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/ListenerSettings"
+      }
+    },
+    "auth": {
+      "$ref": "#/$defs/AuthSettings"
+    },
+    "api": {
+      "$ref": "#/$defs/ApiSettings"
+    },
+    "ca": {
+      "$ref": "#/$defs/CaSettings"
+    },
+    "database_ca": {
+      "$ref": "#/$defs/DatabaseCaSettings"
+    },
+    "databases": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[^\\u0000]+$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/DatabaseSettings"
+      }
+    },
+    "ssh": {
+      "$ref": "#/$defs/SshSettings"
+    },
+    "policy": {
+      "$ref": "#/$defs/PolicySettings"
+    },
+    "store": {
+      "$ref": "#/$defs/StoreSettings"
+    },
+    "keycloak_sync": {
+      "$ref": "#/$defs/KeycloakSyncSettings"
+    },
+    "sync_webhook": {
+      "$ref": "#/$defs/SyncWebhookSettings"
+    },
+    "scim": {
+      "$ref": "#/$defs/ScimSettings"
+    },
+    "access_requests": {
+      "$ref": "#/$defs/AccessRequestsSettings"
+    },
+    "audit": {
+      "$ref": "#/$defs/AuditSettings"
+    },
+    "recording": {
+      "$ref": "#/$defs/RecordingSettings"
+    },
+    "console": {
+      "$ref": "#/$defs/ConsoleSettings"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "CaSignerConfig": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "vault"
+            },
+            "addr": {
+              "type": "string"
+            },
+            "key_name": {
+              "type": "string"
+            },
+            "mount": {
+              "type": "string"
+            },
+            "key_version": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "namespace": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "token": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "writeOnly": true
+            },
+            "token_file": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "timeout_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "addr",
+            "key_name"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "aws_kms"
+            },
+            "key_id": {
+              "type": "string"
+            },
+            "region": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "endpoint_url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "timeout_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "key_id"
+          ]
+        }
+      ]
+    },
+    "Workload": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "const": "github"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "repository_id": {
+              "type": "string"
+            },
+            "branch": {
+              "type": "string"
+            },
+            "environment": {
+              "type": "string"
+            },
+            "workflow_ref": {
+              "type": "string"
+            },
+            "group": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\u0000]+$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "provider",
+            "repository",
+            "repository_id",
+            "branch",
+            "environment",
+            "workflow_ref",
+            "group"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "const": "gitlab"
+            },
+            "project_path": {
+              "type": "string"
+            },
+            "project_id": {
+              "type": "string"
+            },
+            "branch": {
+              "type": "string"
+            },
+            "environment": {
+              "type": "string"
+            },
+            "group": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\u0000]+$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "provider",
+            "project_path",
+            "project_id",
+            "branch",
+            "environment",
+            "group"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "const": "kubernetes"
+            },
+            "namespace": {
+              "type": "string"
+            },
+            "service_account": {
+              "type": "string"
+            },
+            "uid": {
+              "type": "string"
+            },
+            "group": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\u0000]+$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "provider",
+            "namespace",
+            "service_account",
+            "uid",
+            "group"
+          ]
+        }
+      ]
+    },
+    "SiemSinkConfig": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "http_batch"
+            },
+            "url": {
+              "type": "string",
+              "writeOnly": true
+            },
+            "batch_size": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "flush_interval_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "timeout_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "auth_header": {
+              "type": "string"
+            },
+            "auth_token": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "writeOnly": true
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "url"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "splunk_hec"
+            },
+            "url": {
+              "type": "string",
+              "writeOnly": true
+            },
+            "batch_size": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "flush_interval_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "timeout_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "token": {
+              "type": "string",
+              "writeOnly": true
+            },
+            "source": {
+              "type": "string"
+            },
+            "sourcetype": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "url",
+            "token"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "otlp"
+            },
+            "url": {
+              "type": "string",
+              "writeOnly": true
+            },
+            "batch_size": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "flush_interval_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "timeout_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            "auth_header": {
+              "type": "string"
+            },
+            "auth_token": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "writeOnly": true
+            },
+            "service_name": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "url"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "syslog_tls"
+            },
+            "host": {
+              "type": "string"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            "server_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ca_cert": {
+              "type": "string"
+            },
+            "app_name": {
+              "type": "string"
+            },
+            "timeout_secs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "host",
+            "ca_cert"
+          ]
+        }
+      ]
+    },
+    "AuditSpool": {
+      "type": "object",
+      "properties": {
+        "directory": {
+          "type": "string"
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "directory",
+        "max_bytes"
+      ]
+    },
+    "StrictAudit": {
+      "type": "object",
+      "properties": {
+        "directory": {
+          "type": "string"
+        },
+        "signing_key_file": {
+          "type": "string"
+        },
+        "max_session_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "directory",
+        "signing_key_file",
+        "max_session_bytes"
+      ]
+    },
+    "Level": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]+$"
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        }
+      ]
+    },
+    "Rule": {
+      "type": "object",
+      "properties": {
+        "require": {
+          "anyOf": [
+            {
+              "enum": [
+                "optional",
+                "approved",
+                "managed",
+                "attested"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "roles": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          },
+          "additionalProperties": {
+            "enum": [
+              "optional",
+              "approved",
+              "managed",
+              "attested"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "HttpMdmSettings": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "auth_header": {
+          "type": "string"
+        },
+        "auth_token": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "compliant_path": {
+          "type": "string"
+        },
+        "managed_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "os_version_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "disk_encrypted_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "interval_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false
+    },
+    "MdmSettings": {
+      "type": "object",
+      "properties": {
+        "ca_certs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "serial_source": {
+          "anyOf": [
+            {
+              "enum": [
+                "cn",
+                "san_dns",
+                "san_uri",
+                "subject_serial"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "oid": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "oid"
+              ]
+            }
+          ]
+        },
+        "require_client_auth_eku": {
+          "type": "boolean"
+        },
+        "webhook_secret": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HttpMdmSettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_posture_age_secs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "DeviceSettings": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "disabled",
+            "manual",
+            "automatic",
+            "preapproved",
+            "managed",
+            "attested"
+          ]
+        },
+        "default": {
+          "enum": [
+            "optional",
+            "approved",
+            "managed",
+            "attested"
+          ]
+        },
+        "databases": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Rule"
+          }
+        },
+        "preapproved": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "max_per_user": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tpm_enrollment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mdm": {
+          "$ref": "#/$defs/MdmSettings"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ListenerSettings": {
+      "type": "object",
+      "properties": {
+        "listen": {
+          "type": "string",
+          "default": "0.0.0.0:6432"
+        },
+        "tls_cert": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_ca": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_exchange": {
+          "enum": [
+            "prefer-pq",
+            "require-pq",
+            "classical"
+          ]
+        },
+        "public_host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "public_port": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proxy_protocol": {
+          "type": "boolean"
+        },
+        "max_sessions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "default": 512
+        },
+        "handshake_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "drain_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "shutdown_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuthSettings": {
+      "type": "object",
+      "properties": {
+        "workload": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Workload"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "jwks_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "audience": {
+          "type": "string"
+        },
+        "admin_role": {
+          "type": "string"
+        },
+        "admin_groups": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "groups_claim": {
+          "type": "string"
+        },
+        "username_claim": {
+          "type": "string"
+        },
+        "cli_client_id": {
+          "type": "string"
+        },
+        "leeway_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "allow_insecure_jwks_url": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "RateLimitSettings": {
+      "type": "object",
+      "properties": {
+        "max": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "window_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false
+    },
+    "ApiSettings": {
+      "type": "object",
+      "properties": {
+        "tpm_enrollment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trust_forwarded_for": {
+          "type": "boolean"
+        },
+        "cert_rate_limit": {
+          "$ref": "#/$defs/RateLimitSettings"
+        },
+        "rate_limit": {
+          "$ref": "#/$defs/RateLimitSettings"
+        },
+        "auth_failure_rate_limit": {
+          "$ref": "#/$defs/RateLimitSettings"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CaSettings": {
+      "type": "object",
+      "properties": {
+        "cert": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaSignerConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trusted": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cert_ttl_secs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615,
+          "default": 28800
+        }
+      },
+      "additionalProperties": false
+    },
+    "DatabaseCaSettings": {
+      "type": "object",
+      "properties": {
+        "cert": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaSignerConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cert_ttl_secs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false
+    },
+    "Files": {
+      "type": "object",
+      "properties": {
+        "certificate": {
+          "type": "string"
+        },
+        "private_key": {
+          "type": "string"
+        },
+        "peer_ca": {
+          "type": "string"
+        },
+        "peer_certificate": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "certificate",
+        "private_key",
+        "peer_ca",
+        "peer_certificate"
+      ]
+    },
+    "Route": {
+      "type": "object",
+      "properties": {
+        "listen": {
+          "type": "string"
+        },
+        "tls": {
+          "$ref": "#/$defs/Files"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "listen",
+        "tls"
+      ]
+    },
+    "Operation": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "observe",
+            "require_approval"
+          ],
+          "default": "observe"
+        },
+        "subjects": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "subjects"
+      ]
+    },
+    "RoleSettings": {
+      "type": "object",
+      "properties": {
+        "read_only": {
+          "type": "boolean"
+        },
+        "password": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "DatabaseSettings": {
+      "type": "object",
+      "properties": {
+        "worker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Route"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "strict_audit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StrictAudit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operations": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Operation"
+          }
+        },
+        "engine": {
+          "enum": [
+            "postgres",
+            "mysql",
+            "sqlite",
+            "duckdb",
+            "clickhouse",
+            "doris",
+            "neo4j",
+            "falkordb"
+          ],
+          "default": "postgres"
+        },
+        "native_port": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 0
+        },
+        "dbname": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls": {
+          "enum": [
+            "disable",
+            "verify-full"
+          ],
+          "default": "verify-full"
+        },
+        "tls_ca": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_server_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_exchange": {
+          "enum": [
+            "prefer-pq",
+            "require-pq",
+            "classical"
+          ],
+          "default": "prefer-pq"
+        },
+        "auth": {
+          "enum": [
+            "scram",
+            "password",
+            "cert",
+            "rds-iam"
+          ]
+        },
+        "aws_region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "roles": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/RoleSettings"
+          }
+        },
+        "connect_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "default": 10
+        },
+        "log_queries": {
+          "type": "boolean"
+        },
+        "log_queries_max_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "default": 4096
+        },
+        "record_sessions": {
+          "type": "boolean"
+        },
+        "require_acr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Level"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Level"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "max_auth_age_secs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "host"
+      ]
+    },
+    "SshListenerSettings": {
+      "type": "object",
+      "properties": {
+        "listen": {
+          "type": "string"
+        },
+        "public_host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "public_port": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host_key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host_cert": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proxy_protocol": {
+          "type": "boolean"
+        },
+        "max_sessions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "handshake_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "drain_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "shutdown_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false
+    },
+    "SshUserCaSettings": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trusted": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cert_ttl_secs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false
+    },
+    "SshUpstreamCaSettings": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cert_ttl_secs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false
+    },
+    "SshHostCaSettings": {
+      "type": "object",
+      "properties": {
+        "pub_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "PortForwardSettings": {
+      "type": "object",
+      "properties": {
+        "allowed_targets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "SshHostSettings": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 22
+        },
+        "host_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host_principals": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "logins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          }
+        },
+        "port_forwarding": {
+          "$ref": "#/$defs/PortForwardSettings"
+        },
+        "connect_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "record_sessions": {
+          "type": "boolean"
+        },
+        "record_input": {
+          "type": "boolean"
+        },
+        "require_acr": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          }
+        },
+        "max_auth_age_secs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "address"
+      ]
+    },
+    "SshSettings": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "listener": {
+          "$ref": "#/$defs/SshListenerSettings"
+        },
+        "user_ca": {
+          "$ref": "#/$defs/SshUserCaSettings"
+        },
+        "upstream_ca": {
+          "$ref": "#/$defs/SshUpstreamCaSettings"
+        },
+        "host_ca": {
+          "$ref": "#/$defs/SshHostCaSettings"
+        },
+        "hosts": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/SshHostSettings"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "PolicyRule": {
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "database": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "group",
+        "database",
+        "roles"
+      ]
+    },
+    "RequestableRule": {
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "database": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          }
+        },
+        "approvers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          }
+        },
+        "max_ttl_secs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "group",
+        "database",
+        "roles",
+        "approvers",
+        "max_ttl_secs"
+      ]
+    },
+    "Rules": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PolicyRule"
+          }
+        },
+        "requestable": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RequestableRule"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "SshPolicyRule": {
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "logins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          }
+        },
+        "allow_port_forwarding": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "group",
+        "host",
+        "logins"
+      ]
+    },
+    "SshRequestableRule": {
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "logins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          }
+        },
+        "approvers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          }
+        },
+        "max_ttl_secs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "group",
+        "host",
+        "logins",
+        "approvers",
+        "max_ttl_secs"
+      ]
+    },
+    "PolicySettings": {
+      "type": "object",
+      "properties": {
+        "observe": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rules"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PolicyRule"
+          }
+        },
+        "requestable": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RequestableRule"
+          }
+        },
+        "ssh_rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SshPolicyRule"
+          }
+        },
+        "ssh_requestable": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SshRequestableRule"
+          }
+        },
+        "file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "StoreSettings": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resync_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "max_staleness_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "connect_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false
+    },
+    "KeycloakSyncSettings": {
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "type": "string"
+        },
+        "client_secret": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "interval_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "admin_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "SyncWebhookSettings": {
+      "type": "object",
+      "properties": {
+        "secret": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ScimSettings": {
+      "type": "object",
+      "properties": {
+        "bearer_token": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "allow_username_as_sub": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "AccessRequestsSettings": {
+      "type": "object",
+      "properties": {
+        "webhook_url": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "webhook_format": {
+          "enum": [
+            "generic",
+            "slack_blocks",
+            "teams_adaptive_card"
+          ]
+        },
+        "webhook_timeout_secs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slack_signing_secret": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "teams_webhook_secret": {
+          "anyOf": [
+            {
+              "type": "string",
+              "writeOnly": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuditSettings": {
+      "type": "object",
+      "properties": {
+        "redact_content": {
+          "type": "boolean",
+          "default": false
+        },
+        "spool": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AuditSpool"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "store": {
+          "type": "boolean"
+        },
+        "retention_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 90
+        },
+        "siem": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SiemSinkConfig"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "RecordingSettings": {
+      "type": "object",
+      "properties": {
+        "live_ssh": {
+          "type": "boolean",
+          "default": false
+        },
+        "bucket": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "endpoint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "object_lock": {
+          "enum": [
+            "compliance",
+            "governance",
+            "bucket-default"
+          ],
+          "default": "compliance"
+        },
+        "retention_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "default": 365
+        },
+        "max_statement_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "queue_statements": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        },
+        "segment_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        },
+        "flush_secs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false
+    },
+    "ConsoleSettings": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "request",
+              "decide",
+              "close_session",
+              "simulate",
+              "follow_ssh"
+            ]
+          }
+        },
+        "client_id": {
+          "type": "string",
+          "default": "pyle-console",
+          "pattern": "\\S"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

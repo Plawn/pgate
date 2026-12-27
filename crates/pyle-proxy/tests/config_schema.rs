@@ -282,3 +282,101 @@ databases:
     assert!(!format!("{settings:#?}").contains("sentinel-"));
     assert!(!format!("{settings:?}").contains("sentinel-"));
 }
+
+#[test]
+fn published_schema_corpus_matches_the_real_parser() {
+    let cases: Vec<(bool, serde_json::Value)> =
+        serde_json::from_str(include_str!("../../../tests/contracts/configuration.json")).unwrap();
+    for (i, (expected, settings)) in cases.iter().enumerate() {
+        let json = serde_json::from_value::<PyleSettings>(settings.clone());
+        assert_eq!(
+            json.is_ok(),
+            *expected,
+            "JSON configuration case {}: {:?}",
+            i + 1,
+            json.err()
+        );
+        // serde_yaml represents externally tagged newtypes as YAML tags.
+        let parsed = if settings.pointer("/devices/mdm/serial_source/oid").is_some() {
+            read("devices: {mode: managed, mdm: {serial_source: !oid '1.2.3'}}")
+        } else {
+            read(&serde_yaml::to_string(settings).unwrap())
+        };
+        assert_eq!(
+            parsed.is_ok(),
+            *expected,
+            "configuration case {}: {:?}",
+            i + 1,
+            parsed.err()
+        );
+    }
+}
+
+#[test]
+fn schema_defaults_match_the_server() {
+    let doc: serde_json::Value =
+        serde_json::from_str(include_str!("../../../docs/reference/pyle.schema.json")).unwrap();
+    let props = |name: &str| &doc["$defs"][name]["properties"];
+    let config =
+        read("databases: { demo: { host: db } }\nssh: { hosts: { demo: { address: ssh } } }")
+            .unwrap();
+    let db = &config.databases["demo"];
+    let mut checked = 0;
+    macro_rules! defaults {
+        ($name:literal,$item:expr,$($field:ident),+) => {{
+            let fields=props($name);
+            $(assert_eq!(fields[stringify!($field)]["default"],serde_json::json!($item.$field));checked+=1;)+
+        }}
+    }
+    defaults!(
+        "DatabaseSettings",
+        db,
+        port,
+        engine,
+        connect_timeout_secs,
+        log_queries_max_bytes
+    );
+    assert_eq!(
+        props("DatabaseSettings")["tls_key_exchange"]["default"],
+        db.tls_key_exchange.as_str()
+    );
+    assert_eq!(props("DatabaseSettings")["tls"]["default"], "verify-full");
+    assert_eq!(db.tls, pyle_proxy::config::UpstreamTls::VerifyFull);
+    defaults!("ListenerSettings", config.listener, listen, max_sessions);
+    defaults!("CaSettings", config.ca, cert_ttl_secs);
+    defaults!("SshHostSettings", config.ssh.hosts["demo"], port);
+    defaults!(
+        "AuditSettings",
+        config.audit,
+        retention_days,
+        redact_content
+    );
+    defaults!("ConsoleSettings", config.console, enabled, client_id);
+    defaults!(
+        "RecordingSettings",
+        config.recording,
+        live_ssh,
+        retention_days
+    );
+    assert_eq!(
+        props("RecordingSettings")["object_lock"]["default"],
+        "compliance"
+    );
+    assert_eq!(config.recording.object_lock, ObjectLock::Compliance);
+    assert_eq!(props("Operation")["mode"]["default"], "observe");
+    assert_eq!(
+        pyle_proxy::pg::operation::Mode::default(),
+        pyle_proxy::pg::operation::Mode::Observe
+    );
+    assert_eq!(
+        checked + 4,
+        doc["$defs"]
+            .as_object()
+            .unwrap()
+            .values()
+            .filter_map(|s| s["properties"].as_object())
+            .flat_map(|p| p.values())
+            .filter(|p| p.get("default").is_some())
+            .count()
+    );
+}

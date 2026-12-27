@@ -223,3 +223,12 @@ isoler la CA, les cibles et le stockage de cette instance.
 Les [certificats délégués](../usage/cli-run.md) portent le sujet du parent
 et un périmètre signé. La restriction couvre le certificat et son tunnel.
 Isoler l'agent du profil parent reste une responsabilité du système hôte.
+
+## Worker privé
+
+Le [worker PostgreSQL](../deploy/worker.md) ouvre uniquement des connexions
+sortantes. Le couple de certificats dédié identifie le trajet. Le worker
+peut interrompre ou retarder le trafic. Conserver une CA PostgreSQL distincte
+et vérifier le nom de la base pour protéger les échanges de bout en bout.
+Une clé de worker compromise impose son remplacement et la fermeture du
+trajet sur la passerelle. Ne pas réutiliser cette clé sur une autre cible.

@@ -6,6 +6,6 @@ mod cli;
 
 #[r2e::main]
 async fn main() {
-    cli::dispatch();
+    cli::dispatch().await;
     r2e::exit_on_boot_error(r2e::launch!(PyledApp).await);
 }

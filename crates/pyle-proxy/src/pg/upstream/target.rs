@@ -19,7 +19,7 @@ use crate::config::{DatabaseSettings, KeyExchange, UpstreamTls};
 use crate::pg::kx;
 use crate::pg::tls::ALPN_POSTGRESQL;
 
-const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
+pub(super) const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
 
 struct TargetTls {
     connector: TlsConnector,
@@ -40,6 +40,7 @@ pub struct Target {
     port: u16,
     pub(crate) dbname: String,
     tls: Option<TargetTls>,
+    worker: Option<super::worker::Gateway>,
     roles: BTreeMap<RoleName, UpstreamAuth>,
     connect_timeout: Duration,
     /// `Some(max)`: statements are written to the audit trail, cut at `max` bytes.
@@ -94,6 +95,12 @@ impl Target {
         tls_ca_pem: Option<&str>,
         issuers: &Issuers,
     ) -> Result<Self, String> {
+        if settings.worker.is_some()
+            && (settings.engine != pyle_common::Engine::Postgres
+                || settings.tls != UpstreamTls::VerifyFull)
+        {
+            return Err("worker requires PostgreSQL with tls: verify-full".into());
+        }
         let passwordless = issuers.passwordless(settings)?;
         if settings.strict_audit.is_some() && settings.engine != pyle_common::Engine::Postgres {
             return Err("strict_audit requires PostgreSQL frontend frames".into());
@@ -196,6 +203,12 @@ impl Target {
             })
             .collect::<Result<_, String>>()?;
         Ok(Self {
+            worker: settings
+                .worker
+                .as_ref()
+                .map(|route| super::worker::Gateway::bind(route, name))
+                .transpose()
+                .map_err(|e| format!("worker: {e}"))?,
             name: name.clone(),
             host: settings.host.clone(),
             port,
@@ -258,14 +271,29 @@ impl Target {
         &self,
         certificate: Option<(&RoleName, &DatabaseCa)>,
     ) -> Result<Box<dyn Io>, UpstreamError> {
-        let mut tcp = TcpStream::connect((self.host.as_str(), self.port))
+        if let Some(worker) = &self.worker {
+            let link = worker.open().await.map_err(UpstreamError::Connect)?;
+            return self.negotiate(link, certificate).await;
+        }
+        let tcp = TcpStream::connect((self.host.as_str(), self.port))
             .await
             .map_err(UpstreamError::Connect)?;
-        // Queries are small writes waiting for an answer.
         let _ = tcp.set_nodelay(true);
-        let Some(_) = &self.tls else {
+        if self.tls.is_none() {
             return Ok(Box::new(tcp));
-        };
+        }
+        self.negotiate(tcp, certificate).await
+    }
+
+    pub fn worker_address(&self) -> Option<std::net::SocketAddr> {
+        self.worker.as_ref().map(|worker| worker.address)
+    }
+
+    async fn negotiate(
+        &self,
+        mut tcp: impl Io + 'static,
+        certificate: Option<(&RoleName, &DatabaseCa)>,
+    ) -> Result<Box<dyn Io>, UpstreamError> {
         tcp.write_all(&SSL_REQUEST).await?;
         match tcp.read_u8().await? {
             b'S' => {}
@@ -279,7 +307,7 @@ impl Target {
     }
     pub(crate) async fn upgrade(
         &self,
-        tcp: TcpStream,
+        tcp: impl Io + 'static,
         certificate: Option<(&RoleName, &DatabaseCa)>,
     ) -> Result<Box<dyn Io>, UpstreamError> {
         let Some(tls) = &self.tls else {

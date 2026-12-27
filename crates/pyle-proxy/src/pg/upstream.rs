@@ -19,6 +19,7 @@ mod issuers;
 mod rds_iam;
 mod target;
 mod token;
+pub mod worker;
 
 use pyle_common::RoleName;
 use r2e::rt::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};

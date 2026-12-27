@@ -13,6 +13,9 @@ use super::{KeyExchange, UpstreamAuthMethod, unset};
 #[derive(Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct DatabaseSettings {
+    /// An authenticated private PostgreSQL route. Never falls back to direct.
+    #[serde(default)]
+    pub worker: Option<crate::pg::upstream::worker::Route>,
     #[serde(default)]
     pub strict_audit: Option<crate::pg::strict::Settings>,
     #[serde(default = "postgres")]
@@ -117,6 +120,7 @@ impl DatabaseSettings {
     pub fn plaintext(host: &str, port: u16) -> Self {
         Self {
             native_port: None,
+            worker: None,
             strict_audit: None,
             engine: postgres(),
             host: host.to_owned(),

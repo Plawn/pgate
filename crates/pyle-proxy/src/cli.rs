@@ -26,6 +26,8 @@ struct Cli {
 enum Command {
     /// Run the proxy and the control API (default).
     Serve,
+    /// Connect one private PostgreSQL target to a dedicated gateway listener.
+    Worker { config: PathBuf },
     /// Manage the internal CA that signs user certificates.
     Ca {
         #[command(subcommand)]
@@ -79,9 +81,16 @@ enum CaCommand {
 
 /// Parses the command line. Returns when `pyled` should serve; runs an
 /// administration command and exits the process otherwise.
-pub fn dispatch() {
+pub async fn dispatch() {
     match Cli::parse().command {
         None | Some(Command::Serve) => {}
+        Some(Command::Worker { config }) => {
+            if let Err(error) = crate::pg::upstream::worker::run(&config).await {
+                eprintln!("worker failed: {error}");
+                std::process::exit(1);
+            }
+            std::process::exit(0);
+        }
         Some(Command::Health { port }) => {
             let port = port
                 .or_else(|| std::env::var("R2E_SERVER_PORT").ok()?.parse().ok())

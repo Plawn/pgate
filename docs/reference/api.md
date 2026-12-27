@@ -314,6 +314,15 @@ l'enregistrement d'une session ouverte grandit.
 `500` : un segment qui n'est pas ce que `pgated` écrit. Chaque lecture
 laisse un événement `recording_read`.
 
+## Routes Enterprise (MDM, SCIM 2.0, JIT interactif)
+
+| Route | Authentification | Documentation |
+|---|---|---|
+| `POST /api/v1/mdm/events` | HMAC-SHA256 (`X-Pgate-Signature` + `X-Pgate-Timestamp`) ou Bearer (`pgate.devices.mdm.webhook_secret`) | [MDM macOS, certificats machine et `.pkg`](../usage/macos-mdm.md) |
+| `/scim/v2/ServiceProviderConfig`, `/scim/v2/Schemas`, `/scim/v2/ResourceTypes`, `/scim/v2/Users`, `/scim/v2/Groups` | Bearer (`pgate.scim.bearer_token`) | [OIDC générique et SCIM 2.0](../identity/oidc-scim.md) |
+| `POST /api/v1/integrations/slack/actions`, `POST /api/v1/integrations/teams/actions` | HMAC Slack `v0=` / secret Teams | [Accès temporaire sur demande](../access/access-requests.md#approbations-interactives-slack-et-microsoft-teams) |
+| `GET / POST / DELETE /api/v1/admin/external-identities` | Jeton OIDC `pgate-admin` | [Accès temporaire sur demande](../access/access-requests.md#approbations-interactives-slack-et-microsoft-teams) |
+
 ## `GET /healthz`, `GET /readyz`
 
 Sans authentification. `/healthz` répond `200` tant que le processus tourne.

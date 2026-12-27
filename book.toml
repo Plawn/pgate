@@ -1,6 +1,6 @@
 [book]
 title = "pgate"
-description = "Proxy d'accès PostgreSQL avec SSO Keycloak et certificats clients courts"
+description = "Proxy d'accès PostgreSQL, ClickHouse et Apache Doris avec SSO OIDC, SCIM 2.0, certificats courts et confiance matérielle MDM/TPM"
 language = "fr"
 src = "docs"
 

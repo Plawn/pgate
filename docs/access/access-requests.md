@@ -145,6 +145,42 @@ L'envoi ne retient pas la demande : elle existe que le message soit parti ou
 non, un échec n'est qu'une ligne de log (sans l'adresse, qui est le secret
 du webhook). Seule la création est annoncée, pas la réponse.
 
+## Approbations interactives Slack et Microsoft Teams
+
+Pour répondre directement depuis un message Slack (Block Kit) ou une carte
+Microsoft Teams (Adaptive Card via bot / Power Automate) :
+
+```yaml
+pgate:
+  access_requests:
+    webhook_url: "${PGATE_ACCESS_WEBHOOK_URL}"
+    webhook_format: slack_blocks # generic | slack_blocks | teams_adaptive_card
+    slack_signing_secret: "${PGATE_SLACK_SIGNING_SECRET}"
+    teams_webhook_secret: "${PGATE_TEAMS_WEBHOOK_SECRET}"
+```
+
+- **Callback Slack** (`POST /api/v1/integrations/slack/actions`) : vérifie
+  `X-Slack-Signature` (`v0=<HMAC-SHA256>`) et `X-Slack-Request-Timestamp`
+  (fenêtre anti-rejeu de 5 minutes).
+- **Callback Teams** (`POST /api/v1/integrations/teams/actions`) : vérifie
+  `X-Pgate-Signature: sha256=<hex>` ou `Authorization: Bearer <secret>`.
+- **Identité immuable de l'approbateur** : `pgated` ne fait jamais confiance
+  au nom ou à l'adresse email portés par le webhook. L'approbateur est résolu
+  strictement via la table `pgate_external_identities` (couple `(team.id,
+  user.id)` pour Slack, `(tenant_id, aad_object_id)` pour Teams), gérée par
+  l'API d'administration :
+
+  ```sh
+  POST   /api/v1/admin/external-identities   # {"provider":"slack","tenant_id":"T…","external_user_id":"U…","sub":"…"}
+  GET    /api/v1/admin/external-identities
+  DELETE /api/v1/admin/external-identities/{provider}/{tenant_id}/{external_user_id}
+  ```
+
+- **Contrôles identiques à l'API REST** : les verrous (`ensure_unlocked`), les
+  retraits de groupes, les groupes d'approbateurs et l'interdiction
+  d'auto-approbation s'appliquent exactement comme sur `POST
+  /api/v1/admin/requests/{id}/approve`.
+
 ## Audit
 
 | Événement | Quand | Champs propres |

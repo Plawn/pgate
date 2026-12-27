@@ -9,6 +9,7 @@
   - [Fichier projet `.pgate.toml`](usage/project-file.md)
   - [Appareils et révocation par poste](usage/devices.md)
   - [Postes administrés et attestation TPM](usage/enterprise.md)
+  - [MDM macOS, certificats machine et `.pkg`](usage/macos-mdm.md)
   - [Démon local `pgate-agent`](usage/agent.md)
   - [`pgate run`](usage/cli-run.md)
   - [Sorties JSON](usage/cli-json.md)
@@ -22,6 +23,7 @@
 - [Démarrage rapide en local](deploy/quickstart.md)
 - [Déploiement](deploy/deployment.md)
   - [Rotation de la CA utilisateurs](deploy/ca-rotation.md)
+  - [Signataires CA distants (Vault & AWS KMS)](deploy/kms-signers.md)
 - [Configuration de référence](deploy/configuration.md)
 - [Runbook](deploy/runbook.md)
 - [Capacité et reprise après panne](deploy/resilience.md)
@@ -29,6 +31,7 @@
 # Identités
 
 - [Keycloak](identity/keycloak.md)
+- [OIDC générique et SCIM 2.0](identity/oidc-scim.md)
 - [Suivi de Keycloak](identity/keycloak-sync.md)
   - [Webhook de l'annuaire](identity/sync-webhook.md)
 
@@ -49,6 +52,7 @@
 # Observer
 
 - [Audit et observabilité](observability/audit.md)
+- [Export SIEM](observability/siem.md)
 - [Enregistrement des sessions](observability/session-recording.md)
 - [Console web](observability/console.md)
 

@@ -120,7 +120,17 @@ fn finish(
     result: std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error>,
 ) -> Result<Reply> {
     let unreachable = |e: ureq::Error| {
-        let message = format!("cannot reach {}: {e}", origin(url));
+        // Transport errors can contain the complete URI or arbitrary server text.
+        let reason = match e {
+            ureq::Error::Io(err) => err.kind().to_string(),
+            ureq::Error::BadUri(_) => "invalid URI".into(),
+            ureq::Error::Timeout(_) => "request timed out".into(),
+            ureq::Error::HostNotFound => "host not found".into(),
+            ureq::Error::Rustls(_) | ureq::Error::Tls(_) => "TLS connection failed".into(),
+            ureq::Error::BodyExceedsLimit(_) => "response too large".into(),
+            _ => "HTTP transport error".into(),
+        };
+        let message = format!("cannot reach {}: {reason}", origin(url));
         fail_as(ErrorKind::Unreachable, message)
     };
     let mut response = result.map_err(unreachable)?;
@@ -133,6 +143,23 @@ fn finish(
 fn origin(url: &str) -> String {
     match url::Url::parse(url) {
         Ok(parsed) => parsed.origin().ascii_serialization(),
-        Err(_) => url.to_owned(),
+        Err(_) => "invalid endpoint".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn transport_errors_hide_endpoint_secrets_even_for_invalid_uris() {
+        for endpoint in [
+            "https://alice:sentinel@localhost/path?key=sentinel",
+            "invalid-sentinel",
+        ] {
+            let error = finish(endpoint, Err(ureq::Error::BadUri("sentinel".into())))
+                .err()
+                .unwrap();
+            assert!(!format!("{error} {error:?}").contains("sentinel"));
+        }
     }
 }

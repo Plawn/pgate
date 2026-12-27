@@ -21,6 +21,7 @@ use super::listing;
 use crate::aws::{AwsIdentity, describe, percent_encoded};
 use crate::config::{ObjectLock, RecordingSettings};
 use crate::locks::unix_now;
+use secrecy::ExposeSecret;
 
 /// Budget of one call to the archive.
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -58,7 +59,7 @@ pub struct Archive {
     credentials: SharedCredentialsProvider,
     region: String,
     /// The bucket, as an address: keys are appended after a `/`.
-    bucket_url: String,
+    bucket_url: secrecy::SecretString,
     prefix: String,
     retention: Retention,
 }
@@ -73,7 +74,9 @@ impl Archive {
     ) -> Result<Self, String> {
         let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
         if !bucket.chars().all(plain) {
-            return Err(format!("pyle.recording.bucket {bucket:?} is not a bucket name"));
+            return Err(format!(
+                "pyle.recording.bucket {bucket:?} is not a bucket name"
+            ));
         }
         let prefix = &settings.prefix;
         if prefix.starts_with('/') || !prefix.chars().all(|c| plain(c) || c == '/') {
@@ -87,13 +90,20 @@ impl Archive {
             // Another service than Amazon's: the bucket in the path, and a
             // region only because a signature names one.
             (Some(endpoint), region) => (
-                format!("{}/{bucket}", endpoint.trim_end_matches('/')),
+                format!(
+                    "{}/{bucket}",
+                    endpoint.expose_secret().trim_end_matches('/')
+                ),
                 region.unwrap_or("us-east-1"),
             ),
-            (None, Some(region)) if bucket.contains('.') => {
-                (format!("https://s3.{region}.amazonaws.com/{bucket}"), region)
-            }
-            (None, Some(region)) => (format!("https://{bucket}.s3.{region}.amazonaws.com"), region),
+            (None, Some(region)) if bucket.contains('.') => (
+                format!("https://s3.{region}.amazonaws.com/{bucket}"),
+                region,
+            ),
+            (None, Some(region)) => (
+                format!("https://{bucket}.s3.{region}.amazonaws.com"),
+                region,
+            ),
             (None, None) => {
                 return Err(
                     "pyle.recording needs the region of the bucket: set region, or AWS_REGION \
@@ -110,7 +120,7 @@ impl Archive {
                 .map_err(|error| format!("pyle.recording: {error}"))?,
             credentials: identity.credentials.clone(),
             region: region.to_owned(),
-            bucket_url,
+            bucket_url: bucket_url.into(),
             prefix: prefix.clone(),
             retention: match settings.object_lock {
                 ObjectLock::Compliance => Retention::Locked {
@@ -149,7 +159,7 @@ impl Archive {
             headers.push(("x-amz-object-lock-mode", mode.to_owned()));
             headers.push(("x-amz-object-lock-retain-until-date", until));
         }
-        let url = format!("{}/{key}", self.bucket_url);
+        let url = format!("{}/{key}", self.bucket_url.expose_secret());
         self.call("PUT", &url, &headers, body).await.map(drop)
     }
 
@@ -160,7 +170,7 @@ impl Archive {
         loop {
             let mut url = format!(
                 "{}?list-type=2&prefix={}",
-                self.bucket_url,
+                self.bucket_url.expose_secret(),
                 percent_encoded(&folder)
             );
             if let Some(token) = &token {
@@ -179,14 +189,14 @@ impl Archive {
     }
 
     pub async fn get(&self, key: &str) -> Result<Vec<u8>, ArchiveError> {
-        let url = format!("{}/{key}", self.bucket_url);
+        let url = format!("{}/{key}", self.bucket_url.expose_secret());
         self.call("GET", &url, &[], Vec::new()).await
     }
 
     /// Whether the bucket has Object Lock on: without it the retention asked
     /// for each segment is refused, or worth nothing.
     pub async fn locked(&self) -> Result<bool, ArchiveError> {
-        let url = format!("{}?object-lock=", self.bucket_url);
+        let url = format!("{}?object-lock=", self.bucket_url.expose_secret());
         match self.call("GET", &url, &[], Vec::new()).await {
             Ok(answer) => Ok(String::from_utf8_lossy(&answer)
                 .contains("<ObjectLockEnabled>Enabled</ObjectLockEnabled>")),
@@ -205,9 +215,13 @@ impl Archive {
         let unsigned = |error: &dyn std::fmt::Display| {
             ArchiveError::Unreachable(format!("cannot sign the request: {error}"))
         };
-        let credentials = self.credentials.provide_credentials().await.map_err(|error| {
-            ArchiveError::Unreachable(format!("no AWS credentials: {}", describe(&error)))
-        })?;
+        let credentials = self
+            .credentials
+            .provide_credentials()
+            .await
+            .map_err(|error| {
+                ArchiveError::Unreachable(format!("no AWS credentials: {}", describe(&error)))
+            })?;
         let identity = credentials.into();
         let mut settings = SigningSettings::default();
         settings.percent_encoding_mode = PercentEncodingMode::Single;

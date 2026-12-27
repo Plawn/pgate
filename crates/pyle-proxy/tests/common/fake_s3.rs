@@ -23,7 +23,7 @@ impl FakeS3 {
     /// The archive `pyled` holds when its settings point here.
     pub fn recordings(&self, change: impl FnOnce(&mut RecordingSettings)) -> Recordings {
         let mut settings = RecordingSettings {
-            endpoint: Some(format!("http://{}", self.addr)),
+            endpoint: Some(format!("http://{}", self.addr).into()),
             prefix: "pyle/".into(),
             ..RecordingSettings::default()
         };

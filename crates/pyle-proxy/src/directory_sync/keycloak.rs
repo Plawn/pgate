@@ -80,7 +80,12 @@ impl KeycloakDirectory {
             return Ok(None);
         };
         let issuer = settings.auth.issuer.trim_end_matches('/');
-        let admin = match sync.admin_url.as_deref().filter(|url| !url.is_empty()) {
+        let admin = match sync
+            .admin_url
+            .as_ref()
+            .map(secrecy::ExposeSecret::expose_secret)
+            .filter(|url| !url.is_empty())
+        {
             Some(url) => url.trim_end_matches('/').to_owned(),
             None if issuer.contains("/realms/") => issuer.replacen("/realms/", "/admin/realms/", 1),
             None => {
@@ -119,25 +124,26 @@ impl KeycloakDirectory {
         allow_http: bool,
     ) -> Result<Self, String> {
         let parse = |what: &str, url: &str| -> Result<Url, String> {
-            let parsed = Url::parse(url)
-                .map_err(|e| format!("invalid Keycloak {what} URL \"{url}\": {e}"))?;
+            let parsed =
+                Url::parse(url).map_err(|e| format!("invalid Keycloak {what} URL: {e}"))?;
             match parsed.scheme() {
                 "https" => {}
                 // The client secret and the answers travel on this link.
                 "http" if allow_http => {}
                 _ => {
                     return Err(format!(
-                        "the Keycloak {what} URL \"{url}\" is not https (plain http is accepted \
+                        "the Keycloak {what} URL is not https (plain http is accepted \
                          with pyle.auth.allow_insecure_jwks_url, for local development)"
                     ));
                 }
             }
             if parsed.cannot_be_a_base() {
-                return Err(format!("invalid Keycloak {what} URL \"{url}\""));
+                return Err(format!("invalid Keycloak {what} URL"));
             }
             Ok(parsed)
         };
         let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(timeout)
             .build()
             .map_err(|e| format!("cannot build the Keycloak HTTP client: {e}"))?;
@@ -172,7 +178,7 @@ impl KeycloakDirectory {
             .form(&form)
             .send()
             .await
-            .map_err(|e| error(format!("no token: {e}")))?;
+            .map_err(|e| error(format!("no token: {}", e.without_url())))?;
         if !response.status().is_success() {
             return Err(error(format!(
                 "no token: client \"{}\" was answered {}",
@@ -183,7 +189,7 @@ impl KeycloakDirectory {
         let token: TokenResponse = response
             .json()
             .await
-            .map_err(|e| error(format!("unreadable token response: {e}")))?;
+            .map_err(|e| error(format!("unreadable token response: {}", e.without_url())))?;
         let lifetime = Duration::from_secs(token.expires_in.unwrap_or(60));
         *cached = Some(Token {
             value: token.access_token.clone(),
@@ -196,28 +202,28 @@ impl KeycloakDirectory {
     /// an answer.
     async fn get<T: DeserializeOwned>(&self, url: Url) -> Result<Option<T>, DirectoryError> {
         let token = self.token().await?;
-        let path = url.path().to_owned();
         let response = self
             .http
             .get(url)
             .bearer_auth(secrecy::ExposeSecret::expose_secret(&token))
             .send()
             .await
-            .map_err(|e| error(format!("GET {path}: {e}")))?;
+            .map_err(|e| error(format!("Keycloak user lookup: {}", e.without_url())))?;
         match response.status() {
             StatusCode::NOT_FOUND => Ok(None),
-            status if status.is_success() => response
-                .json()
-                .await
-                .map(Some)
-                .map_err(|e| error(format!("GET {path}: unreadable answer: {e}"))),
+            status if status.is_success() => response.json().await.map(Some).map_err(|e| {
+                error(format!(
+                    "Keycloak user lookup: unreadable answer: {}",
+                    e.without_url()
+                ))
+            }),
             status => {
                 if status == StatusCode::UNAUTHORIZED {
                     // Revoked or rotated under us: ask for another next time.
                     *self.token.lock().await = None;
                 }
                 Err(error(format!(
-                    "GET {path}: answered {status} (the service account of \"{}\" needs the \
+                    "Keycloak user lookup: answered {status} (the service account of \"{}\" needs the \
                      view-users role of realm-management)",
                     self.client_id
                 )))

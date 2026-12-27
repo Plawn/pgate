@@ -39,7 +39,7 @@ pub struct Health {
 #[derive(Clone)]
 pub struct Readiness {
     locks: Locks,
-    jwks_url: String,
+    jwks_url: secrecy::SecretString,
     http: reqwest::Client,
     last: Arc<Mutex<Option<(Instant, Health)>>>,
 }
@@ -48,7 +48,7 @@ impl Readiness {
     pub fn new(locks: Locks, jwks_url: String) -> Self {
         Self {
             locks,
-            jwks_url,
+            jwks_url: jwks_url.into(),
             http: reqwest::Client::builder()
                 .timeout(CHECK_TIMEOUT)
                 .build()
@@ -124,7 +124,7 @@ impl Readiness {
     async fn has_keys(&self) -> Option<bool> {
         let mut response = self
             .http
-            .get(&self.jwks_url)
+            .get(secrecy::ExposeSecret::expose_secret(&self.jwks_url))
             .send()
             .await
             .ok()?

@@ -15,8 +15,8 @@ pub struct AuthSettings {
     pub issuer: String,
     /// JWKS endpoint; defaults to `<issuer>/protocol/openid-connect/certs` (Keycloak).
     /// Set explicitly for Okta (`<issuer>/v1/keys`), Entra ID, or Google Workspace.
-    #[serde(deserialize_with = "unset::when_empty")]
-    pub jwks_url: Option<String>,
+    #[serde(deserialize_with = "unset::secret")]
+    pub jwks_url: Option<secrecy::SecretString>,
     /// Expected `aud`. Also the Keycloak client whose roles carry [`Self::admin_role`].
     pub audience: String,
     /// Client role (on the `audience` client) that makes a user a pyle admin.
@@ -60,7 +60,7 @@ impl Default for AuthSettings {
 impl AuthSettings {
     pub fn jwks_url(&self) -> String {
         match &self.jwks_url {
-            Some(url) => url.clone(),
+            Some(url) => secrecy::ExposeSecret::expose_secret(url).to_owned(),
             None => format!(
                 "{}/protocol/openid-connect/certs",
                 self.issuer.trim_end_matches('/')

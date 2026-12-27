@@ -14,7 +14,7 @@
 #[cfg(any(feature = "kms-vault", feature = "kms-aws"))]
 use pyle_ca::CaError;
 use pyle_ca::CertificateAuthority;
-#[cfg(feature = "kms-vault")]
+#[cfg(any(feature = "kms-vault", feature = "kms-aws"))]
 use secrecy::ExposeSecret;
 use serde::Deserialize;
 
@@ -25,7 +25,7 @@ pub enum CaSignerConfig {
     /// HashiCorp Vault Transit Engine (`POST /v1/<mount>/sign/<key_name>`).
     Vault {
         /// Vault server base URL, e.g. `https://vault.internal:8200`.
-        addr: String,
+        addr: secrecy::SecretString,
         /// Transit key name (ECDSA P-256, ECDSA P-384, or Ed25519).
         key_name: String,
         /// Transit mount path (default: `"transit"`).
@@ -56,7 +56,7 @@ pub enum CaSignerConfig {
         region: Option<String>,
         /// Optional custom endpoint URL (e.g. LocalStack or VPC endpoint).
         #[serde(default)]
-        endpoint_url: Option<String>,
+        endpoint_url: Option<secrecy::SecretString>,
         /// Optional HTTP timeout in seconds (default: 10).
         #[serde(default = "default_timeout_secs")]
         timeout_secs: u64,
@@ -117,7 +117,7 @@ pub async fn build_authority(
         } => {
             let signer = vault::VaultTransitSigner::new(
                 cert_pem,
-                addr,
+                addr.expose_secret(),
                 mount,
                 key_name,
                 *key_version,
@@ -146,7 +146,7 @@ pub async fn build_authority(
                 cert_pem,
                 key_id,
                 region.as_deref(),
-                endpoint_url.as_deref(),
+                endpoint_url.as_ref().map(ExposeSecret::expose_secret),
                 *timeout_secs,
             )
             .await?;
@@ -193,7 +193,7 @@ mod vault {
     pub struct VaultTransitSigner {
         alg: &'static rcgen::SignatureAlgorithm,
         public_key: Vec<u8>,
-        sign_url: String,
+        sign_url: secrecy::SecretString,
         key_version: Option<u32>,
         namespace: Option<String>,
         token: Option<secrecy::SecretString>,
@@ -265,7 +265,7 @@ mod vault {
             let meta: serde_json::Value = resp
                 .json()
                 .await
-                .map_err(|e| format!("Vault key metadata JSON: {e}"))?;
+                .map_err(|e| format!("Vault key metadata JSON: {}", e.without_url()))?;
             let version_key = match key_version {
                 Some(v) => v.to_string(),
                 None => meta
@@ -283,7 +283,7 @@ mod vault {
             Ok(Self {
                 alg,
                 public_key,
-                sign_url,
+                sign_url: sign_url.into(),
                 key_version,
                 namespace: namespace.map(str::to_owned),
                 token: token.map(Into::into),
@@ -361,7 +361,7 @@ mod vault {
             let result = tokio::task::block_in_place(|| {
                 handle.block_on(async move {
                     let mut req = http
-                        .post(&url)
+                        .post(url.expose_secret())
                         .header("X-Vault-Token", token.expose_secret())
                         .json(&body);
                     if let Some(ns) = ns {
@@ -376,10 +376,9 @@ mod vault {
                             resp.status().as_u16()
                         )));
                     }
-                    let payload: serde_json::Value = resp
-                        .json()
-                        .await
-                        .map_err(|e| CaError::Signing(format!("Vault JSON: {e}")))?;
+                    let payload: serde_json::Value = resp.json().await.map_err(|e| {
+                        CaError::Signing(format!("Vault JSON: {}", e.without_url()))
+                    })?;
                     let sig_str = payload
                         .pointer("/data/signature")
                         .and_then(serde_json::Value::as_str)
@@ -425,7 +424,7 @@ mod aws_kms {
         public_key: Vec<u8>,
         key_id: String,
         region: String,
-        endpoint: String,
+        endpoint: secrecy::SecretString,
         identity: AwsIdentity,
         http: reqwest::Client,
         handle: tokio::runtime::Handle,
@@ -493,7 +492,7 @@ mod aws_kms {
                 public_key,
                 key_id: key_id.to_owned(),
                 region,
-                endpoint,
+                endpoint: endpoint.into(),
                 identity,
                 http,
                 handle: tokio::runtime::Handle::current(),
@@ -559,7 +558,7 @@ mod aws_kms {
         }
         resp.json()
             .await
-            .map_err(|e| format!("AWS KMS {target} JSON: {e}"))
+            .map_err(|e| format!("AWS KMS {target} JSON: {}", e.without_url()))
     }
 
     impl CaSigner for AwsKmsSigner {
@@ -598,7 +597,7 @@ mod aws_kms {
                         &http,
                         &identity,
                         &region,
-                        &endpoint,
+                        endpoint.expose_secret(),
                         "TrentService.Sign",
                         body,
                     )

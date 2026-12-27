@@ -251,7 +251,7 @@ pub async fn create_jwt_validator(
     }
     let jwks = JwksCache::new(config.clone())
         .await
-        .map_err(|e| format!("cannot load the JWKS from {}: {e}", auth.jwks_url()))?;
+        .map_err(|_| "cannot load the JWKS, check pyle.auth.jwks_url and issuer connectivity")?;
     Ok(Arc::new(JwtClaimsValidator::new(Arc::new(jwks), config)))
 }
 

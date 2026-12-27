@@ -25,8 +25,8 @@ pub struct RecordingSettings {
     pub region: Option<String>,
     /// Address of an S3-compatible service (MinIO…), reached with the
     /// bucket in the path. Left out: Amazon S3.
-    #[serde(deserialize_with = "unset::when_empty")]
-    pub endpoint: Option<String>,
+    #[serde(deserialize_with = "unset::secret")]
+    pub endpoint: Option<secrecy::SecretString>,
     /// What keeps a segment from being changed or deleted once written.
     pub object_lock: ObjectLock,
     /// How long a segment is locked, from the moment it is written. Never

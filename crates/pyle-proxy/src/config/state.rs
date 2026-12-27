@@ -70,7 +70,7 @@ pub struct KeycloakSyncSettings {
     /// Admin API of the realm (`…/admin/realms/<realm>`); defaults to
     /// `auth.issuer` with `/realms/` turned into `/admin/realms/`. Tokens are
     /// asked on the same host.
-    pub admin_url: Option<String>,
+    pub admin_url: Option<secrecy::SecretString>,
 }
 
 impl Default for KeycloakSyncSettings {

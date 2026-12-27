@@ -45,7 +45,7 @@ fn an_empty_value_is_an_unset_key() {
     .unwrap();
     assert_eq!(settings.listener.tls_ca, None);
     assert_eq!(settings.listener.public_host, None);
-    assert_eq!(settings.auth.jwks_url, None);
+    assert!(settings.auth.jwks_url.is_none());
     assert!(settings.ca.cert.is_none() && settings.ca.key.is_none());
     assert_eq!(settings.database_ca.cert, None);
     assert!(settings.database_ca.key.is_none());
@@ -117,7 +117,7 @@ fn the_archive_of_recordings_is_optional_and_never_kept_for_no_time() {
     let settings = read("recording: { bucket: '', region: '', endpoint: '' }\n").unwrap();
     let recording = &settings.recording;
     assert_eq!(recording.bucket, None);
-    assert_eq!((&recording.region, &recording.endpoint), (&None, &None));
+    assert!(recording.region.is_none() && recording.endpoint.is_none());
     assert_eq!(recording.object_lock, ObjectLock::Compliance);
     assert_eq!(recording.retention_days.get(), 365);
 
@@ -252,13 +252,15 @@ fn inline_pem_keys_are_redacted_in_debug_output() {
 fn nested_secrets_are_redacted_even_in_pretty_debug() {
     let settings = read(
         r#"
+auth: {jwks_url: 'https://localhost/sentinel-jwks'}
+recording: {endpoint: 'https://localhost/sentinel-bucket'}
 store: {url: 'postgres://sentinel-store@localhost/state'}
-ca: {signer: {type: vault, addr: https://localhost, key_name: ca, token: sentinel-vault}}
+ca: {signer: {type: vault, addr: https://localhost/sentinel-addr, key_name: ca, token: sentinel-vault}}
 audit:
   siem:
     - {type: http_batch, url: https://localhost/sentinel-siem, auth_token: sentinel-http}
     - {type: splunk_hec, url: https://localhost/sentinel-hec, token: sentinel-splunk}
-keycloak_sync: {client_secret: sentinel-oidc}
+keycloak_sync: {admin_url: https://localhost/sentinel-admin, client_secret: sentinel-oidc}
 sync_webhook: {secret: sentinel-sync}
 scim: {bearer_token: sentinel-scim}
 devices:

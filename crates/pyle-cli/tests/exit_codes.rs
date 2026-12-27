@@ -134,3 +134,30 @@ fn the_session_says_it_is_pyle_query_with_the_reading_role() {
     assert!(parameters.contains(&application), "{parameters:?}");
     assert!(parameters.contains(&("user".to_owned(), "demo_rw".to_owned())));
 }
+
+#[test]
+fn redirected_no_color_keeps_help_and_recovery_hints_on_their_own_streams() {
+    let home = Home::new("exit-no-color");
+    let run = |args: &[&str]| {
+        let output = home.pyle(args).env("NO_COLOR", "1").output().unwrap();
+        assert!(!output.stdout.contains(&0x1b));
+        assert!(!output.stderr.contains(&0x1b));
+        output
+    };
+    let help = run(&["--help"]);
+    assert_success(&help);
+    assert!(!help.stdout.is_empty());
+    assert!(help.stderr.is_empty());
+    let refused = run(&["db", "ls"]);
+    assert_eq!(refused.status.code(), Some(3));
+    assert!(refused.stdout.is_empty());
+    assert!(text(&refused.stderr).contains("pyle login"));
+    let (code, json) = error(&run(&["--json", "db", "ls"]));
+    assert_eq!(code, 3);
+    assert!(
+        json["error"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("pyle login")
+    );
+}

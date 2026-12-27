@@ -11,6 +11,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_BATCH: u64 = 16 * 1024 * 1024;
 
+// Do not treat ENOSPC from the filesystem as an oversized message.
+// Physical exhaustion is transient even with an empty outbox.
+#[derive(Debug, thiserror::Error)]
+#[error("audit spool quota exceeded")]
+struct QuotaExceeded;
+
+fn exceeded_quota(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|cause| cause.is::<QuotaExceeded>())
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
@@ -141,10 +153,7 @@ impl Spool {
         let size = data.len() as u64;
         if size > MAX_BATCH || size > self.limit.saturating_sub(self.used) {
             METRICS.audit_spool_full.inc();
-            return Err(io::Error::new(
-                io::ErrorKind::StorageFull,
-                "audit spool quota exceeded",
-            ));
+            return Err(io::Error::new(io::ErrorKind::StorageFull, QuotaExceeded));
         }
         let mut nonce = [0; 16];
         getrandom::fill(&mut nonce).map_err(|_| io::Error::other("no entropy for audit id"))?;
@@ -245,12 +254,8 @@ impl Audit {
                                 offset += n;
                                 break;
                             }
-                            Err(e) if e.kind() == io::ErrorKind::StorageFull && n > 1 => n /= 2,
-                            Err(e)
-                                if e.kind() == io::ErrorKind::StorageFull
-                                    && queue.used == 0
-                                    && n == 1 =>
-                            {
+                            Err(e) if exceeded_quota(&e) && n > 1 => n /= 2,
+                            Err(e) if exceeded_quota(&e) && queue.used == 0 && n == 1 => {
                                 // A single event larger than the entire quota cannot
                                 // ever be staged. Report it and let later rows through.
                                 METRICS.audit_dropped.inc();
@@ -262,6 +267,9 @@ impl Audit {
                             }
                             Err(e) => {
                                 audit.requeue_failed(pending.into_iter().skip(offset));
+                                if offset != 0 {
+                                    sync_directory(&queue.dir)?;
+                                }
                                 return Err(e);
                             }
                         }
@@ -290,5 +298,18 @@ impl Audit {
             Spool::open(config).map_err(|e| format!("audit.spool: {e}"))?,
         ));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn full_disk_does_not_make_an_event_undeliverable() {
+        assert!(!exceeded_quota(&io::ErrorKind::StorageFull.into()));
+        assert!(exceeded_quota(&io::Error::new(
+            io::ErrorKind::StorageFull,
+            QuotaExceeded
+        )));
     }
 }

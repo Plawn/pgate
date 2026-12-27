@@ -3353,6 +3353,7 @@ dependencies = [
  "rustls",
  "rustls-platform-verifier",
  "same-file",
+ "secrecy",
  "security-framework",
  "serde",
  "serde_json",

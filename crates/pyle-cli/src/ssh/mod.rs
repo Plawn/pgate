@@ -31,7 +31,7 @@ pub fn ls(profile_name: Option<String>, format: Format) -> Result<()> {
     let mut profile = profile.ok_or_else(not_logged_in)?;
     let http = Http::new();
     let token = session::access_token(&http, &dir, &mut profile)?;
-    let hosts = pyle_client::ssh::list_hosts(&http, &profile.server, &token)?;
+    let hosts = pyle_client::ssh::list_hosts(&http, &profile.server, token.expose())?;
     output::emit(&SshHostsView(&hosts), format);
     Ok(())
 }

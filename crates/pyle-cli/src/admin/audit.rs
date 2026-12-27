@@ -45,7 +45,7 @@ pub fn audit(options: AuditOptions) -> Result<()> {
             pairs.append_pair("limit", &limit.to_string());
         }
     }
-    let reply = admin.http.get_auth(url.as_str(), &admin.token)?;
+    let reply = admin.http.get_auth(url.as_str(), admin.token.expose())?;
     let found: AuditResponse = accepted(reply, "read the audit trail")?.json("audit events")?;
     output::show(
         options.format,

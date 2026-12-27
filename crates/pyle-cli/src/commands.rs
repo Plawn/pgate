@@ -122,7 +122,7 @@ pub(crate) fn databases(profile: Option<String>) -> Result<Vec<DatabaseAccess>> 
     let mut profile = profile.ok_or_else(not_logged_in)?;
     let http = Http::new();
     let token = session::access_token(&http, &dir, &mut profile)?;
-    let access = session::databases(&http, &profile.server, &token)?;
+    let access = session::databases(&http, &profile.server, token.expose())?;
     let _guard = dir.lock()?;
     if dir
         .load()?

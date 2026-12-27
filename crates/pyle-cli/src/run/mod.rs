@@ -145,7 +145,7 @@ fn refuse_closed(profile: Option<String>, opened: &[Opened]) -> Result<()> {
     let mut profile = profile.ok_or_else(not_logged_in)?;
     let http = Http::new();
     let databases = login::access_token(&http, &dir, &mut profile)
-        .and_then(|token| login::databases(&http, &profile.server, &token));
+        .and_then(|token| login::databases(&http, &profile.server, token.expose()));
     let databases = match databases {
         Ok(databases) => databases,
         Err(error) if matches!(error.kind, ErrorKind::Generic | ErrorKind::Unreachable) => {

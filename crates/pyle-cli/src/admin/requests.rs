@@ -50,7 +50,7 @@ fn answered(reply: Reply, action: &str) -> Result<Reply> {
 pub(crate) fn ask(profile: Option<String>, new: &NewAccessRequest) -> Result<AccessRequest> {
     let client = Admin::open(profile)?;
     let url = client.api(&["requests"])?;
-    let reply = client.http.post_json(&url, &client.token, new)?;
+    let reply = client.http.post_json(&url, client.token.expose(), new)?;
     let action = format!("ask for role {} on database {}", new.role, new.database);
     answered(reply, &action)?.json("the request")
 }
@@ -60,7 +60,7 @@ pub(crate) fn asked(profile: Option<String>) -> Result<Vec<AccessRequest>> {
     let client = Admin::open(profile)?;
     let reply = client
         .http
-        .get_auth(&client.api(&["requests"])?, &client.token)?;
+        .get_auth(&client.api(&["requests"])?, client.token.expose())?;
     let listed: AccessRequestsResponse =
         answered(reply, "list your requests")?.json("list of requests")?;
     Ok(listed.requests)
@@ -106,7 +106,7 @@ pub fn to_answer(profile: Option<String>, all: bool, format: Format) -> Result<(
     if all {
         url.push_str("?all=true");
     }
-    let reply = client.http.get_auth(&url, &client.token)?;
+    let reply = client.http.get_auth(&url, client.token.expose())?;
     let listed: AccessRequestsResponse =
         answered(reply, "list the requests")?.json("list of requests")?;
     let text = || match (listed.requests.is_empty(), all) {
@@ -123,7 +123,7 @@ pub fn approve(profile: Option<String>, id: RequestId) -> Result<()> {
     let url = client.url(&["requests", &id, "approve"])?;
     let reply = client
         .http
-        .post_json(&url, &client.token, &serde_json::json!({}))?;
+        .post_json(&url, client.token.expose(), &serde_json::json!({}))?;
     let approved: AccessRequest =
         answered(reply, &format!("approve request {id}"))?.json("the request")?;
     let left = approved
@@ -147,7 +147,7 @@ pub fn deny(profile: Option<String>, id: RequestId, reason: Option<String>) -> R
     let url = client.url(&["requests", &id, "deny"])?;
     let reply = client
         .http
-        .post_json(&url, &client.token, &DenyBody { reason })?;
+        .post_json(&url, client.token.expose(), &DenyBody { reason })?;
     let denied: AccessRequest =
         answered(reply, &format!("deny request {id}"))?.json("the request")?;
     println!(

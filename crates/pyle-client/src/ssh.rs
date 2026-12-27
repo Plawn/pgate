@@ -58,7 +58,7 @@ pub fn prepare(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<S
 
     if !cert_is_fresh(&paths.cert) {
         let access_token = session::access_token(http, dir, profile)?;
-        let issued = request_cert(http, &profile.server, &access_token, &pub_key_line)?;
+        let issued = request_cert(http, &profile.server, access_token.expose(), &pub_key_line)?;
         let mut line = issued.certificate;
         if !line.ends_with('\n') {
             line.push('\n');

@@ -65,11 +65,11 @@ pub fn device_login(
                 ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
                 ("client_id", client_id),
                 ("device_code", &prompt.device_code),
-                ("code_verifier", &pkce.verifier),
+                ("code_verifier", pkce.verifier.expose()),
             ],
         )?;
         if reply.is_success() {
-            return tokens(&reply);
+            return tokens(reply);
         }
         let error = OAuthError::of(&reply);
         match error.error.as_str() {

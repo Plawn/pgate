@@ -18,7 +18,7 @@ pub fn devices(
             } else {
                 admin.api(&["devices"])?
             };
-            let reply = admin.http.get_auth(&url, &admin.token)?;
+            let reply = admin.http.get_auth(&url, admin.token.expose())?;
             let list: Inventory = accepted(reply, "list devices")?.json("device inventory")?;
             output::show(format, || display(&list), || serde_json::json!(list));
             return Ok(());
@@ -26,7 +26,7 @@ pub fn devices(
     };
     let reply = admin.http.post_json(
         &admin.url(&["devices", verb])?,
-        &admin.token,
+        admin.token.expose(),
         &DeviceDecision { id, reason },
     )?;
     let result: serde_json::Value =

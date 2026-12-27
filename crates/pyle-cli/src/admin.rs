@@ -39,7 +39,7 @@ pub struct LockOptions {
 struct Admin {
     http: Http,
     server: String,
-    token: String,
+    token: pyle_client::oidc::Token,
 }
 
 impl Admin {
@@ -105,7 +105,7 @@ pub fn lock(options: LockOptions) -> Result<()> {
     };
     let reply = admin
         .http
-        .post_json(&admin.url(&["locks"])?, &admin.token, &request)?;
+        .post_json(&admin.url(&["locks"])?, admin.token.expose(), &request)?;
     let locked: LockResponse =
         accepted(reply, &format!("lock {}", request.target))?.json("answer to the lock")?;
     let until = match locked.lock.expires_at {
@@ -130,7 +130,7 @@ pub fn unlock(profile: Option<String>, user: String) -> Result<()> {
     let admin = Admin::open(profile)?;
     let reply = admin
         .http
-        .delete_auth(&admin.url(&["locks", &user])?, &admin.token)?;
+        .delete_auth(&admin.url(&["locks", &user])?, admin.token.expose())?;
     let lock: LockInfo = accepted(reply, &format!("unlock {user}"))?.json("removed lock")?;
     println!("{} is unlocked.", display_name(&lock));
     Ok(())
@@ -138,7 +138,9 @@ pub fn unlock(profile: Option<String>, user: String) -> Result<()> {
 
 pub fn locks(profile: Option<String>, format: Format) -> Result<()> {
     let admin = Admin::open(profile)?;
-    let reply = admin.http.get_auth(&admin.url(&["locks"])?, &admin.token)?;
+    let reply = admin
+        .http
+        .get_auth(&admin.url(&["locks"])?, admin.token.expose())?;
     let listed: LocksResponse = accepted(reply, "list the locks")?.json("list of locks")?;
     output::show(
         format,
@@ -152,7 +154,7 @@ pub fn sessions(profile: Option<String>, format: Format) -> Result<()> {
     let admin = Admin::open(profile)?;
     let reply = admin
         .http
-        .get_auth(&admin.url(&["sessions"])?, &admin.token)?;
+        .get_auth(&admin.url(&["sessions"])?, admin.token.expose())?;
     let listed: SessionsResponse =
         accepted(reply, "list the sessions")?.json("list of sessions")?;
     output::show(
@@ -167,7 +169,7 @@ pub fn kill(profile: Option<String>, id: String) -> Result<()> {
     let admin = Admin::open(profile)?;
     let reply = admin
         .http
-        .delete_auth(&admin.url(&["sessions", &id])?, &admin.token)?;
+        .delete_auth(&admin.url(&["sessions", &id])?, admin.token.expose())?;
     let session: SessionInfo =
         accepted(reply, &format!("close session {id}"))?.json("closed session")?;
     println!(

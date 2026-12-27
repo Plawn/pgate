@@ -271,7 +271,7 @@ pub(crate) async fn identity(dir: &ProfileDir, p: &Profile) -> Result<Arc<Certif
         }
         let h = Http::new();
         let token = session::refresh_locked(&h, &dir, &mut current)?;
-        let cred = session::issue(&h, &current.server, &token, current.key_store)?;
+        let cred = session::issue(&h, &current.server, token.expose(), current.key_store)?;
         if cred.certificate.identity.sub != current.identity.sub {
             return Err(fail("unexpected certificate identity"));
         }

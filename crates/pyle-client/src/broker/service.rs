@@ -105,7 +105,7 @@ impl LiveIdentity {
 struct Renewal {
     provider: oidc::Provider,
     client: String,
-    token: zeroize::Zeroizing<String>,
+    token: oidc::Token,
 }
 impl Renewal {
     async fn maintain(mut self, shared: Arc<Shared>) -> Result<()> {
@@ -126,13 +126,13 @@ impl Renewal {
             &http,
             &self.provider.token_endpoint,
             &self.client,
-            &self.token,
+            self.token.expose(),
         )
         .map_err(|_| fail("agent session ended, sign in again"))?;
         if let Some(new) = tokens.refresh_token {
-            self.token = new.into();
+            self.token = new;
         }
-        let databases = session::databases(&http, &shared.server, &tokens.access_token)?;
+        let databases = session::databases(&http, &shared.server, tokens.access_token.expose())?;
         let renew = shared
             .current
             .read()
@@ -143,7 +143,7 @@ impl Renewal {
             Some(session::issue(
                 &http,
                 &shared.server,
-                &tokens.access_token,
+                tokens.access_token.expose(),
                 shared.store,
             )?)
         } else {
@@ -163,7 +163,7 @@ impl Renewal {
 impl Drop for Renewal {
     fn drop(&mut self) {
         if let Some(url) = &self.provider.revocation_endpoint
-            && oidc::revoke(&Http::new(), url, &self.client, &self.token).is_err()
+            && oidc::revoke(&Http::new(), url, &self.client, self.token.expose()).is_err()
         {
             eprintln!("pyle-agent: unable to revoke the login at the identity provider");
         }
@@ -370,12 +370,11 @@ impl Agent {
                 client,
                 token: tokens
                     .refresh_token
-                    .ok_or_else(|| fail("agent requires a refresh token"))?
-                    .into(),
+                    .ok_or_else(|| fail("agent requires a refresh token"))?,
             };
             let http = Http::new();
-            let credentials = session::issue(&http, &server, &tokens.access_token, store)?;
-            let databases = session::databases(&http, &server, &tokens.access_token)?;
+            let credentials = session::issue(&http, &server, tokens.access_token.expose(), store)?;
+            let databases = session::databases(&http, &server, tokens.access_token.expose())?;
             let proxy = session::discover(&http, &server)?;
             let current = Arc::new(RwLock::new(Snapshot {
                 credentials,

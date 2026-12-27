@@ -121,7 +121,7 @@ pub fn step_up(options: LoginOptions, database: DatabaseName) -> Result<()> {
     };
     home.set_current(&dir.name)?;
 
-    let Some(asked) = asked_by(&http, &profile.server, &token, &database)? else {
+    let Some(asked) = asked_by(&http, &profile.server, token.expose(), &database)? else {
         eprintln!("Database {database} asks for nothing more than a login.");
         return print_logged_in(&profile);
     };
@@ -154,7 +154,7 @@ pub fn before_connect(profile: Option<String>, database: &DatabaseName) -> Resul
     let Ok(token) = session::access_token(&http, &dir, &mut profile) else {
         return Ok(());
     };
-    let Ok(Some(asked)) = asked_by(&http, &profile.server, &token, database) else {
+    let Ok(Some(asked)) = asked_by(&http, &profile.server, token.expose(), database) else {
         return Ok(());
     };
     let Err(reason) = check(database, &asked, &profile.identity.authentication) else {

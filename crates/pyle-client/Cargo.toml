@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 same-file = "1"
 zeroize = "1"
+secrecy = { version = "0.10.3", features = ["serde"] }
 
 db-protocol.workspace = true
 hyper.workspace = true

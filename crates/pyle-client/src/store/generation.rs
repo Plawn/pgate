@@ -259,9 +259,9 @@ mod tests {
             .count();
         dir.delete(Some(&reread)).unwrap();
         assert_eq!(files, 2);
-        assert_eq!(first.as_deref(), Some("synthetic"));
+        assert_eq!(first.as_ref().map(|t| t.expose()), Some("synthetic"));
         assert_eq!(rotated.unwrap(), TokenStore::Keyring);
-        assert_eq!(second.as_deref(), Some("rotated"));
+        assert_eq!(second.as_ref().map(|t| t.expose()), Some("rotated"));
         assert!(dir.load_refresh_token(&reread).is_none());
         fs::remove_dir_all(&root).unwrap();
     }
@@ -352,7 +352,10 @@ mod tests {
             fs::read_to_string(dir.cert_path(&loaded)).unwrap(),
             "cert-1"
         );
-        assert_eq!(dir.load_refresh_token(&loaded).as_deref(), Some("tok-1"));
+        assert_eq!(
+            dir.load_refresh_token(&loaded).as_ref().map(|t| t.expose()),
+            Some("tok-1")
+        );
         let gen_entries: Vec<_> = fs::read_dir(dir.generations_dir())
             .unwrap()
             .flatten()
@@ -410,7 +413,7 @@ mod tests {
             format!("srv-{tag}")
         );
         assert_eq!(
-            dir.load_refresh_token(&active).as_deref(),
+            dir.load_refresh_token(&active).as_ref().map(|t| t.expose()),
             Some(format!("tok-{tag}").as_str())
         );
         fs::remove_dir_all(&root).unwrap();
@@ -433,7 +436,7 @@ mod tests {
             "legacy-key"
         );
         assert_eq!(
-            dir.load_refresh_token(&loaded).as_deref(),
+            dir.load_refresh_token(&loaded).as_ref().map(|t| t.expose()),
             Some("legacy-tok")
         );
 

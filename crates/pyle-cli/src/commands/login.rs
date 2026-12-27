@@ -36,8 +36,8 @@ pub fn login(options: LoginOptions) -> Result<()> {
         && let Some(mut profile) = existing.clone().filter(|p| p.server == server)
         && let Ok(access_token) = session::refresh_locked(&http, &dir, &mut profile)
     {
-        let credentials = session::request_certificate(&http, &server, &access_token)?;
-        if let Ok(dbs) = session::databases(&http, &server, &access_token) {
+        let credentials = session::request_certificate(&http, &server, access_token.expose())?;
+        if let Ok(dbs) = session::databases(&http, &server, access_token.expose()) {
             profile.databases = dbs
         }
         let refresh_token = dir.load_refresh_token(&profile);
@@ -52,7 +52,7 @@ pub fn login(options: LoginOptions) -> Result<()> {
             &mut profile,
             Some(&previous),
             &credentials,
-            refresh_token.as_deref(),
+            refresh_token.as_ref().map(|t| t.expose()),
             preference,
         )?;
         home.set_current(&dir.name)?;
@@ -76,7 +76,7 @@ pub(super) fn fresh_login(
     existing: Option<Profile>,
     options: &LoginOptions,
     demand: &Demand,
-) -> Result<(Profile, String)> {
+) -> Result<(Profile, pyle_client::oidc::Token)> {
     let preference = TokenStorePreference::from_env()?;
     let auth = session::auth_config(http, &server)?;
     let provider = oidc::discover(http, &auth.issuer)?;
@@ -85,7 +85,7 @@ pub(super) fn fresh_login(
     } else {
         browser_flow(http, &provider, &auth.client_id, options, demand)?
     };
-    let credentials = session::request_certificate(http, &server, &tokens.access_token)?;
+    let credentials = session::request_certificate(http, &server, tokens.access_token.expose())?;
 
     if tokens.refresh_token.is_none() && credentials.requires_refresh() {
         return Err(fail("protected CLI profiles require a refresh token"));
@@ -115,14 +115,14 @@ pub(super) fn fresh_login(
     };
     let _guard = dir.lock()?;
     profile.databases =
-        session::databases(http, &profile.server, &tokens.access_token).unwrap_or_default();
+        session::databases(http, &profile.server, tokens.access_token.expose()).unwrap_or_default();
     store_login(
         http,
         dir,
         &mut profile,
         existing.as_ref(),
         &credentials,
-        tokens.refresh_token.as_deref(),
+        tokens.refresh_token.as_ref().map(|t| t.expose()),
         preference,
     )?;
     Ok((profile, tokens.access_token))

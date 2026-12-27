@@ -244,7 +244,7 @@ impl ProfileDir {
         Ok(TokenStore::File)
     }
 
-    pub fn load_refresh_token(&self, profile: &Profile) -> Option<String> {
+    pub fn load_refresh_token(&self, profile: &Profile) -> Option<crate::oidc::Token> {
         crate::enterprise::policy()
             .ok()?
             .check(profile.key_store, profile.token_store == TokenStore::File)
@@ -253,8 +253,9 @@ impl ProfileDir {
             TokenStore::Keyring => self.keyring_entry(profile).ok()?.get_password().ok()?,
             TokenStore::File => fs::read_to_string(self.token_path(profile)).ok()?,
         };
+        let token = zeroize::Zeroizing::new(token);
         let token = token.trim();
-        (!token.is_empty()).then(|| token.to_owned())
+        (!token.is_empty()).then(|| token.to_owned().into())
     }
 
     /// Removes key, certificate, token and profile. Missing pieces are fine.

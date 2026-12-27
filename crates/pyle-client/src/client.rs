@@ -71,7 +71,7 @@ pub fn logout_profile(home: &Home, name: &str) -> Result<Option<Logout>> {
         &profile.revocation_endpoint,
     ) {
         (Some(token), Some(endpoint)) => {
-            oidc::revoke(&Http::new(), endpoint, &profile.client_id, &token)
+            oidc::revoke(&Http::new(), endpoint, &profile.client_id, token.expose())
         }
         (None, _) => Ok(()),
         (Some(_), None) => Err(fail("the identity provider has no revocation endpoint")),
@@ -163,8 +163,8 @@ impl PyleClient {
     fn save(self, p: Provider, client_id: String, tokens: Tokens) -> Result<Session> {
         let dir = dir(&self.profile)?;
         let h = Http::new();
-        let cred = session::request_certificate(&h, &self.server, &tokens.access_token)?;
-        let databases = session::databases(&h, &self.server, &tokens.access_token)?;
+        let cred = session::request_certificate(&h, &self.server, tokens.access_token.expose())?;
+        let databases = session::databases(&h, &self.server, tokens.access_token.expose())?;
         let mut profile = Profile {
             server: self.server.clone(),
             issuer: p.issuer,
@@ -193,7 +193,7 @@ impl PyleClient {
             &mut profile,
             previous.as_ref(),
             &cred,
-            tokens.refresh_token.as_deref(),
+            tokens.refresh_token.as_ref().map(|t| t.expose()),
             TokenStorePreference::from_env()?,
         )?;
         Ok(Session {
@@ -212,12 +212,13 @@ impl PyleClient {
                 .ok_or_else(missing)?;
             let http = Http::new();
             let token = session::refresh_locked(&http, &dir, &mut profile)?;
-            profile.databases = session::databases(&http, &client.server, &token)?;
+            profile.databases = session::databases(&http, &client.server, token.expose())?;
             if profile.not_after <= unix_secs(SystemTime::now()) + 60
                 || profile.endpoints.is_empty()
             {
                 let previous = profile.clone();
-                let cred = session::issue(&http, &client.server, &token, profile.key_store)?;
+                let cred =
+                    session::issue(&http, &client.server, token.expose(), profile.key_store)?;
                 let refresh = dir.load_refresh_token(&profile);
                 store_login(
                     &http,
@@ -225,7 +226,7 @@ impl PyleClient {
                     &mut profile,
                     Some(&previous),
                     &cred,
-                    refresh.as_deref(),
+                    refresh.as_ref().map(|t| t.expose()),
                     match previous.token_store {
                         store::TokenStore::File => TokenStorePreference::File,
                         store::TokenStore::Keyring => TokenStorePreference::Keyring,
@@ -291,7 +292,7 @@ impl Session {
         blocking(move || {
             let h = Http::new();
             let token = session::access_token(&h, &dir(&name)?, &mut p)?;
-            let reply = h.get_auth(&format!("{}/api/v1/devices", p.server), &token)?;
+            let reply = h.get_auth(&format!("{}/api/v1/devices", p.server), token.expose())?;
             if !reply.is_success() {
                 return Err(refused(&reply, reply.reason()));
             }
@@ -307,7 +308,7 @@ impl Session {
         blocking(move || {
             let h = Http::new();
             let token = session::access_token(&h, &dir(&name)?, &mut p)?;
-            let reply = h.get_auth(&format!("{}/api/v1/requests", p.server), &token)?;
+            let reply = h.get_auth(&format!("{}/api/v1/requests", p.server), token.expose())?;
             if !reply.is_success() {
                 return Err(refused(&reply, reply.reason()));
             }
@@ -323,7 +324,11 @@ impl Session {
         blocking(move || {
             let h = Http::new();
             let token = session::access_token(&h, &dir(&name)?, &mut p)?;
-            let reply = h.post_json(&format!("{}/api/v1/requests", p.server), &token, &request)?;
+            let reply = h.post_json(
+                &format!("{}/api/v1/requests", p.server),
+                token.expose(),
+                &request,
+            )?;
             if !reply.is_success() {
                 return Err(refused(&reply, reply.reason()));
             }

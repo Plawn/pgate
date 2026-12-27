@@ -18,7 +18,7 @@ pub const LOGIN_AGAIN: &str = "your session has expired or was revoked: run `pyl
 /// An access token for the control API, obtained with the profile's refresh
 /// token. It lives in memory only. Keycloak rotates refresh tokens: the new
 /// one replaces the old one in the store.
-pub fn access_token(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<String> {
+pub fn access_token(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<oidc::Token> {
     let _guard = dir.lock()?;
     let latest = dir
         .load()?
@@ -29,7 +29,7 @@ pub fn access_token(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Res
     *profile = latest;
     refresh_locked(http, dir, profile)
 }
-pub fn refresh_locked(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<String> {
+pub fn refresh_locked(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> Result<oidc::Token> {
     profile.check_storage()?;
     if profile.token_store == crate::store::TokenStore::File
         && TokenStorePreference::from_env()? != TokenStorePreference::File
@@ -46,18 +46,21 @@ pub fn refresh_locked(http: &Http, dir: &ProfileDir, profile: &mut Profile) -> R
         http,
         &profile.token_endpoint,
         &profile.client_id,
-        &refresh_token,
+        refresh_token.expose(),
     )
     .map_err(|e| match e {
         RefreshError::SessionEnded => fail_as(ErrorKind::NotLoggedIn, LOGIN_AGAIN),
         RefreshError::Other(e) => e,
     })?;
-    if let Some(rotated) = tokens.refresh_token.filter(|new| *new != refresh_token) {
+    if let Some(rotated) = tokens
+        .refresh_token
+        .filter(|new| new.expose() != refresh_token.expose())
+    {
         let preference = match profile.token_store {
             crate::store::TokenStore::Keyring => TokenStorePreference::Keyring,
             crate::store::TokenStore::File => TokenStorePreference::File,
         };
-        dir.save_refresh_token(profile, &rotated, preference)?;
+        dir.save_refresh_token(profile, rotated.expose(), preference)?;
     }
     Ok(tokens.access_token)
 }

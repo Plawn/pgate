@@ -19,7 +19,7 @@ pub fn replay(
     while segment < segments {
         let reply = admin
             .http
-            .get_auth(&format!("{base}?segment={segment}"), &admin.token)?;
+            .get_auth(&format!("{base}?segment={segment}"), admin.token.expose())?;
         let page: RecordingPage = accepted(reply, &format!("read the recording of {session}"))?
             .json("segment of the recording")?;
         segments = page.segments;

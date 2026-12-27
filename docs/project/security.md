@@ -49,7 +49,13 @@ démarrer sinon ([pourquoi](../connections/upstream-cert-auth.md#deux-ca-jamais-
 
 Par défaut, `~/.pyle` conserve le certificat public, les CA et les
 métadonnées. Le trousseau du système conserve le jeton de renouvellement.
-Le jeton d'accès reste en mémoire. Chaque processus pyle ou hôte du SDK
+Le jeton d'accès reste en mémoire. Le SDK expose les jetons OIDC et le
+vérificateur PKCE via `oidc::Token`. Utiliser `expose()` uniquement au moment
+de transmettre le secret. Ce changement de type demande une adaptation
+des clients de bas niveau. Le type masque le débogage et efface sa mémoire
+à la destruction. Cela ne couvre ni les copies de la pile HTTP ni celles
+effectuées par le programme appelant.
+Chaque processus pyle ou hôte du SDK
 obtient sa propre clé mTLS. Sur macOS la Secure Enclave effectue les
 signatures. Le mode logiciel conserve la clé en mémoire sans garantie
 matérielle de non-exportabilité. Les [modes fichier](../usage/cli.md#ce-qui-est-stocké)

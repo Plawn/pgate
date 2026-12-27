@@ -24,6 +24,13 @@ impl Evaluation<'_> {
     /// A client that has no role in mind sends its own username: it then gets
     /// the role it may use on that database, provided there is exactly one.
     pub fn authorize(&self, identity: &Identity, database: &str, requested: &str) -> Decision {
+        if let Some(scope) = &identity.delegation
+            && (scope.database != database || scope.role != requested)
+        {
+            return Decision::Deny(Denial {
+                usable_roles: Vec::new(),
+            });
+        }
         let rules = self.rules;
         let mut usable = self.usable(rules, identity, database);
         let found = match usable.iter().position(|usable| usable.role == requested) {
@@ -151,6 +158,10 @@ impl Evaluation<'_> {
                 }
             }
         }
+        if let Some(scope) = &identity.delegation {
+            usable.retain(|entry| entry.database == scope.database && entry.role == scope.role);
+            return usable;
+        }
         // The one that lasts longest comes first.
         for grant in self
             .grants
@@ -210,8 +221,7 @@ pub fn asking<'a>(
     identity: &'a Identity,
     database: &'a str,
 ) -> impl Iterator<Item = &'a RequestableRule> {
-    rules
-        .requestable
-        .iter()
-        .filter(move |rule| rule.database == database && identity.in_group(&rule.group))
+    rules.requestable.iter().filter(move |rule| {
+        identity.delegation.is_none() && rule.database == database && identity.in_group(&rule.group)
+    })
 }

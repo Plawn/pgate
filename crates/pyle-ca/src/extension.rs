@@ -28,6 +28,7 @@ pub const IDENTITY_OID: &[u64] = &[1, 3, 6, 1, 4, 1, 32473, 1, 1];
 
 /// Version of the JSON schema written today.
 pub const IDENTITY_VERSION: u8 = 2;
+const DELEGATED_VERSION: u8 = 3;
 
 /// The oldest version still read: certificates issued before an upgrade
 /// stay good until they expire.
@@ -47,6 +48,8 @@ const TAG_UTF8_STRING: u8 = 0x0c;
 
 #[derive(Serialize, Deserialize)]
 struct Payload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    delegation: Option<pyle_common::identity::Delegation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     device: Option<pyle_common::devices::DeviceBinding>,
     v: u8,
@@ -89,7 +92,13 @@ pub(crate) fn encode(identity: &Identity) -> Result<Vec<u8>, CaError> {
         )));
     }
     let json = serde_json::to_vec(&Payload {
-        v: IDENTITY_VERSION,
+        // Old gateways reject v3. Never encode a restricted grant as v2.
+        v: if identity.delegation.is_some() {
+            DELEGATED_VERSION
+        } else {
+            IDENTITY_VERSION
+        },
+        delegation: identity.delegation.clone(),
         device: identity.device.clone(),
         username: identity.username.to_string(),
         groups: identity.groups.iter().map(ToString::to_string).collect(),
@@ -143,8 +152,13 @@ pub(crate) fn decode(sub: &str, value: &[u8]) -> Result<Identity, CaError> {
     }
 
     let payload: Payload = serde_json::from_slice(body).map_err(|_| bad("malformed JSON"))?;
-    if !(OLDEST_IDENTITY_VERSION..=IDENTITY_VERSION).contains(&payload.v) {
+    if !(OLDEST_IDENTITY_VERSION..=DELEGATED_VERSION).contains(&payload.v) {
         return Err(bad(&format!("unsupported version {}", payload.v)));
+    }
+    if (payload.v == DELEGATED_VERSION) != payload.delegation.is_some()
+        || (payload.v == DELEGATED_VERSION && payload.admin)
+    {
+        return Err(bad("invalid delegation"));
     }
     if payload.groups.len() > MAX_GROUPS {
         return Err(bad("too many groups"));
@@ -155,7 +169,8 @@ pub(crate) fn decode(sub: &str, value: &[u8]) -> Result<Identity, CaError> {
         at: payload.auth_time,
     };
     Identity::parse(sub, payload.username, payload.groups)
-        .map(|identity| {
+        .map(|mut identity| {
+            identity.delegation = payload.delegation;
             identity
                 .with_device(payload.device)
                 .with_admin(payload.admin)

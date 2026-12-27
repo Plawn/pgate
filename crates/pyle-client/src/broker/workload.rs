@@ -10,7 +10,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-fn bearer(reader: impl Read) -> Result<crate::oidc::Token> {
+pub fn read_workload_token(reader: impl Read) -> Result<crate::oidc::Token> {
     const LIMIT: u64 = 64 * 1024;
     let mut buffer = zeroize::Zeroizing::new(String::new());
     reader
@@ -33,13 +33,30 @@ fn bearer(reader: impl Read) -> Result<crate::oidc::Token> {
 /// is pinned to one explicit database and role for this certificate's lifetime.
 pub fn workload_tunnels(
     server: &str,
-    reader: impl Read,
+    token: crate::oidc::Token,
+    delegate: bool,
     targets: Vec<(DatabaseName, RoleName)>,
 ) -> Result<(Vec<Tunnel>, u64)> {
     let (_, server) = crate::normalize_server(server)?;
-    let token = bearer(reader)?;
+    let delegation = if delegate {
+        let [(database, role)] = targets.as_slice() else {
+            return Err(fail("a delegation requires one explicit database and role"));
+        };
+        Some(pyle_common::identity::Delegation {
+            database: database.clone(),
+            role: role.clone(),
+        })
+    } else {
+        None
+    };
     let http = Http::new();
-    let credentials = session::request_certificate(&http, &server, token.expose())?;
+    let credentials = session::issue_scoped(
+        &http,
+        &server,
+        token.expose(),
+        KeyStore::from_env()?,
+        delegation,
+    )?;
     let databases = session::databases(&http, &server, token.expose())?;
     drop(token);
     let proxy = session::discover(&http, &server)?;
@@ -103,11 +120,13 @@ mod tests {
     #[test]
     fn one_bounded_token_only() {
         assert_eq!(
-            bearer("synthetic\n".as_bytes()).unwrap().expose(),
+            read_workload_token("synthetic\n".as_bytes())
+                .unwrap()
+                .expose(),
             "synthetic"
         );
         for bad in ["".to_string(), "one\ntwo".to_string(), "a".repeat(65537)] {
-            assert!(bearer(bad.as_bytes()).is_err());
+            assert!(read_workload_token(bad.as_bytes()).is_err());
         }
     }
 }

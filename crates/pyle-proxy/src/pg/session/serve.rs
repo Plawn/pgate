@@ -233,6 +233,7 @@ pub(super) async fn serve(
         sub = %identity.sub,
         username = %identity.username,
         serial = %session.cert_serial,
+        delegation_id = identity.delegation.as_ref().map(|_|session.cert_serial.as_str()),
         device_id = identity.device.as_ref().map(|d| d.id.as_str()),
         session = %open.id(),
         %database,

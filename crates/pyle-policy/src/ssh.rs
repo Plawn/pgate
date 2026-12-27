@@ -49,6 +49,9 @@ pub fn authorize(
     host: &str,
     requested_login: &str,
 ) -> SshDecision {
+    if identity.delegation.is_some() {
+        return SshDecision::Deny;
+    }
     let mut allowed = held(rules, identity, host);
     if allowed.is_empty() {
         return SshDecision::Deny;
@@ -117,6 +120,9 @@ pub fn accesses(
     requestable: &[SshRequestableRule],
     identity: &Identity,
 ) -> Vec<Access> {
+    if identity.delegation.is_some() {
+        return Vec::new();
+    }
     let hosts: std::collections::BTreeSet<_> = rules
         .iter()
         .filter(|rule| identity.in_group(&rule.group))
@@ -178,6 +184,9 @@ pub fn explain(
     host: &str,
     login: &str,
 ) -> super::Guidance<SshGrant> {
+    if identity.delegation.is_some() {
+        return super::Guidance::Deny;
+    }
     if let SshDecision::Allow(grant) = authorize(rules, identity, host, login) {
         return super::Guidance::Allow(grant);
     }

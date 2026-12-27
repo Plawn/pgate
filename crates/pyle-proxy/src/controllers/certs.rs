@@ -28,6 +28,10 @@ pub struct CertsController {
     #[inject]
     ca: UserCa,
     #[inject]
+    policy: crate::policy::Policy,
+    #[inject]
+    targets: crate::pg::upstream::Targets,
+    #[inject]
     locks: Locks,
     #[inject]
     settings: PyleSettings,
@@ -213,7 +217,23 @@ impl CertsController {
             return Err(refusal);
         }
         let (current, _) = self.locks.memberships().current(identity, token_issued_at);
-        let bound = current.with_device(device);
+        let mut bound = current.with_device(device);
+        if let Some(scope) = request.delegation {
+            // No temporary or implicit roles. The same parent subject and
+            // device keep the ordinary withdrawal, lock and quarantine paths.
+            let eligible = self.targets.get(&scope.database).is_some_and(|target| {
+                target.engine == pyle_common::Engine::Postgres
+                    && target.read_only_roles.contains(&scope.role)
+            });
+            if !eligible || !self.policy.holds(&bound, &scope.database, &scope.role) {
+                tracing::warn!(target:"pyle::audit", event="delegation_refused",sub=%bound.sub,database=%scope.database,role=%scope.role,"delegation refused");
+                return Err(HttpError::forbidden(
+                    "delegation requires a permanent read-only PostgreSQL role",
+                ));
+            }
+            bound.is_admin = false;
+            bound.delegation = Some(scope);
+        }
         let identity = &bound;
         let ttl = match request.ttl_secs {
             None => max_ttl,
@@ -221,14 +241,23 @@ impl CertsController {
         };
 
         let now = std::time::SystemTime::now();
-        let ttl = if let Some(job) = &caller.job {
+        let deadline = if identity.delegation.is_some() {
+            Some(
+                caller
+                    .token_expiry
+                    .ok_or_else(|| HttpError::forbidden("missing parent expiry"))?,
+            )
+        } else {
+            caller.job.as_ref().map(|job| job.expires)
+        };
+        let ttl = if let Some(deadline) = deadline {
             let seconds = now
                 .duration_since(UNIX_EPOCH)
                 .map_err(|_| HttpError::forbidden("invalid clock"))?
                 .as_secs();
-            let remaining = job.expires.saturating_sub(seconds);
+            let remaining = deadline.saturating_sub(seconds).min(300);
             if remaining == 0 {
-                return Err(HttpError::forbidden("workload login expired"));
+                return Err(HttpError::forbidden("parent login expired"));
             }
             ttl.min(Duration::from_secs(remaining))
         } else {
@@ -262,6 +291,8 @@ impl CertsController {
         tracing::info!(
             target: "pyle::audit",
             event = "cert_issued",
+            delegated_database = identity.delegation.as_ref().map(|s|s.database.as_str()),
+            delegated_role = identity.delegation.as_ref().map(|s|s.role.as_str()),
             workload_source = caller.job.as_ref().map(|j| j.source.as_str()),
             workload_commit = caller.job.as_ref().and_then(|j| j.commit.as_deref()),
             workload_run = caller.job.as_ref().map(|j| j.run.as_str()),

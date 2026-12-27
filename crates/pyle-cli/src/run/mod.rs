@@ -31,6 +31,7 @@ use crate::tunnel::{self, ApplicationName, Listening, Tunnel};
 pub struct Options {
     pub profile: Option<String>,
     pub workload_server: Option<String>,
+    pub delegate: bool,
     /// Aliases or database names; none for those of the project.
     pub databases: Vec<String>,
     pub role: Option<String>,
@@ -56,22 +57,37 @@ pub fn run(context: &Context, options: Options) -> Result<()> {
     };
     let opened = plan::plan(asked, context.project()).map_err(usage)?;
 
-    let (tunnels, remaining) = if let Some(server) = &options.workload_server {
-        use std::io::IsTerminal;
-        if std::io::stdin().is_terminal() {
-            return Err(usage("pipe one OIDC token into pyle run".into()));
-        }
+    let (tunnels, remaining) = if options.delegate || options.workload_server.is_some() {
+        let (server, token) = if let Some(server) = &options.workload_server {
+            use std::io::IsTerminal;
+            if std::io::stdin().is_terminal() {
+                return Err(usage("pipe one OIDC token into pyle run".into()));
+            }
+            (
+                server.clone(),
+                pyle_client::broker::read_workload_token(std::io::stdin().lock())?,
+            )
+        } else {
+            let home = Home::locate()?;
+            let (dir, profile) = selected_profile(&home, options.profile)?;
+            let mut profile = profile.ok_or_else(not_logged_in)?;
+            let token = login::access_token(&Http::new(), &dir, &mut profile)?;
+            (profile.server, token)
+        };
         let targets = opened
             .iter()
             .map(|o| {
                 let role = o.role.clone().ok_or_else(|| {
-                    usage("workload runs require an explicit role for every database".into())
+                    usage(
+                        "workload and delegated runs require an explicit role for every database"
+                            .into(),
+                    )
                 })?;
                 Ok((o.database.clone(), role))
             })
             .collect::<Result<Vec<_>>>()?;
         let (tunnels, left) =
-            pyle_client::broker::workload_tunnels(server, std::io::stdin().lock(), targets)?;
+            pyle_client::broker::workload_tunnels(&server, token, options.delegate, targets)?;
         (tunnels, Some(left))
     } else {
         let reach =

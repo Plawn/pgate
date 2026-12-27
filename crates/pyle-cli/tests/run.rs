@@ -298,3 +298,22 @@ fn workload_run_has_no_saved_profile_or_child_bearer() {
         assert!(!home.profile("default").exists());
     }
 }
+
+#[test]
+fn delegation_rejects_an_older_gateway_that_ignores_the_scope() {
+    let (_stub, _pyled, home) = logged_in("delegation-legacy");
+    let out = shell(
+        &home,
+        &["demo", "--delegate", "--role", "demo_ro"],
+        "echo should-never-start",
+    )
+    .output()
+    .unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(
+        text(&out.stderr).contains("delegation"),
+        "{}",
+        text(&out.stderr)
+    );
+}

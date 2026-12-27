@@ -219,3 +219,7 @@ et à une seule règle d'identité. Le dépôt ou le compte, les droits de
 modification du workflow, le runner et le groupe configuré deviennent une
 frontière de confiance. La fenêtre est liée à l'émission initiale. Il faut
 isoler la CA, les cibles et le stockage de cette instance.
+
+Les [certificats délégués](../usage/cli-run.md) portent le sujet du parent
+et un périmètre signé. La restriction couvre le certificat et son tunnel.
+Isoler l'agent du profil parent reste une responsabilité du système hôte.

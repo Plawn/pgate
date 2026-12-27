@@ -30,6 +30,8 @@ pub struct PyleIdentity {
     pub(crate) console: Option<crate::console::Permissions>,
     roles: Vec<String>,
     issued_at: u64,
+    #[serde(skip)]
+    pub(crate) token_expiry: Option<u64>,
     /// True when admin privileges came directly from a client role (not solely
     /// from an OIDC group that can be withdrawn mid-token).
     admin_from_role: bool,
@@ -145,6 +147,7 @@ impl PyleIdentity {
         let identity = Identity::parse(claims.sub, username, groups)
             .map_err(|e| HttpError::unauthorized(format!("unusable token: {e}")))?;
         Ok(Self {
+            token_expiry: claims.exp,
             job: None,
             console: None,
             identity: identity

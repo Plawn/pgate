@@ -236,6 +236,7 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
         Command::Admin(AdminCommand::Deny { id, reason }) => requests::deny(profile, id, reason),
         Command::Run {
             workload_server,
+            delegate,
             databases,
             role,
             env,
@@ -244,6 +245,7 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
         } => {
             let options = run::Options {
                 workload_server,
+                delegate,
                 profile,
                 databases,
                 role,

@@ -84,6 +84,9 @@ impl Peer {
         } else {
             user
         };
+        if current.delegation.is_some() {
+            return Err("access denied");
+        }
         let Decision::Allow(grant) = ctx.policy.authorize(&current, database, requested) else {
             return Err("access denied");
         };

@@ -179,6 +179,7 @@ impl Workload {
             roles: Vec::new(),
             console: None,
             issued_at,
+            token_expiry: Some(expires),
             admin_from_role: false,
             admin_groups: Vec::new(),
             job: Some(Job {

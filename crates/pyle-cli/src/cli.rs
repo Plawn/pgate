@@ -99,6 +99,9 @@ pub enum Command {
         /// Pin the control API URL and specify a role for every database.
         #[arg(long, value_name = "URL")]
         workload_server: Option<String>,
+        /// Obtain a server-scoped certificate for one permanent read-only PostgreSQL role.
+        #[arg(long)]
+        delegate: bool,
         /// Aliases of the project file or database names. Without one, the
         /// database of PYLE_DATABASE, else every database of the project.
         databases: Vec<String>,

@@ -148,3 +148,27 @@ qu'avant le lancement : une fois la commande partie, le code est le sien. Un
 
 `pyle run` donne accès à des **personnes**, sur leur poste. Une application
 déployée a son propre compte sur la base.
+
+## Déléguer un seul rôle PostgreSQL
+
+```sh
+pyle run --delegate demo --role demo_ro -- ./analyse
+```
+
+Le parent se connecte avec son profil ou une [identité de job](workloads.md).
+Le serveur contrôle le droit permanent et exige un rôle marqué `read_only: true` sur la cible. La politique et la restriction sont vérifiées de nouveau
+à chaque ouverture. L'administrateur doit limiter les privilèges du rôle
+dans PostgreSQL. Le marquage seul ne bloque aucune instruction SQL.
+
+Le processus reçoit l'accès au tunnel local. Le certificat dédié reste en
+mémoire, sans privilège administrateur, et expire après cinq minutes au plus
+ou à l'expiration du jeton parent si elle est plus proche. Un verrou sur le
+parent coupe les connexions dérivées. La déconnexion locale ne constitue
+pas une révocation distante. Le numéro de série signé identifie la délégation
+dans `cert_issued` et `pg_session_start`. Un ancien serveur qui ignore la
+restriction ne permet pas de lancer la commande.
+
+Une commande exécutée avec le compte système du parent peut aussi avoir
+accès à son trousseau, à son profil ou à ses fichiers. Pour un agent non
+fiable, isoler ces ressources au niveau du système. Le certificat ne prouve
+ni l'identité de l'exécutable ni celle d'un modèle IA.

@@ -238,6 +238,7 @@ mod tests {
         };
         assert!(policy.challenge("unknown").await.is_err());
         let mut request = CertRequest {
+            delegation: None,
             device: None,
             device_capable: false,
             csr: rcgen::CertificateParams::default()

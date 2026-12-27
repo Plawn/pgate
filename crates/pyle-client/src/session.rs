@@ -178,6 +178,16 @@ pub(crate) fn issue(
     access_token: &str,
     store: crate::store::KeyStore,
 ) -> Result<Credentials> {
+    issue_scoped(http, server, access_token, store, None)
+}
+
+pub(crate) fn issue_scoped(
+    http: &Http,
+    server: &str,
+    access_token: &str,
+    store: crate::store::KeyStore,
+    delegation: Option<pyle_common::identity::Delegation>,
+) -> Result<Credentials> {
     let crypto = |e: rcgen::Error| fail(format!("could not generate a key pair: {e}"));
     let key = crate::agent::Key::new(store)?;
     let csr = rcgen::CertificateParams::default()
@@ -187,6 +197,7 @@ pub(crate) fn issue(
 
     let endpoint = format!("{server}/api/v1/certs");
     let mut request = CertRequest {
+        delegation,
         csr,
         ttl_secs: None,
         attestation: key.attest(http, server, access_token)?,
@@ -248,6 +259,11 @@ pub(crate) fn issue(
         .and_then(|trust| trust.verify_pem(&response.certificate, SystemTime::now()))
         .map_err(|e| fail(format!("pyled returned an unusable certificate: {e}")))?;
 
+    if certificate.identity.delegation != request.delegation {
+        return Err(fail(
+            "certificate does not match the requested delegation. Check gateway support",
+        ));
+    }
     if let Some((sub, id)) = expected
         && (certificate.identity.sub.as_str() != sub
             || certificate.identity.device.as_ref().is_none_or(|d| {

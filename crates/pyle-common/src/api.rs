@@ -27,6 +27,8 @@ pub struct TpmProof {
 /// Body of `POST /api/v1/certs`.
 #[derive(Serialize, Clone, Debug)]
 pub struct CertRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delegation: Option<crate::identity::Delegation>,
     pub device_capable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub device: Option<crate::devices::DeviceProof>,
@@ -45,6 +47,8 @@ pub struct CertRequest {
 /// server answers `400` with the reason, not a deserialization error.
 #[derive(Deserialize, Clone, Debug)]
 pub struct CertBody {
+    #[serde(default)]
+    pub delegation: Option<crate::identity::Delegation>,
     #[serde(default)]
     pub device_capable: bool,
     #[serde(default)]
@@ -71,6 +75,7 @@ impl TryFrom<CertBody> for CertRequest {
             Some(secs) => Some(NonZeroU64::new(secs).ok_or(InvalidCertRequest::Ttl)?),
         };
         Ok(Self {
+            delegation: body.delegation,
             device: body.device,
             device_capable: body.device_capable,
             csr: body.csr,

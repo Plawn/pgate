@@ -32,6 +32,11 @@ struct Payload {
 
 /// Encodes `identity` as a JSON string for the OpenSSH certificate extension.
 pub(crate) fn encode(identity: &Identity) -> Result<String, CaError> {
+    if identity.delegation.is_some() {
+        return Err(CaError::InvalidRequest(
+            "database delegations cannot mint SSH credentials".into(),
+        ));
+    }
     if identity.sub.is_empty() {
         return Err(CaError::InvalidRequest("empty subject".into()));
     }

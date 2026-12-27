@@ -3,6 +3,15 @@ use serde::{Deserialize, Serialize};
 use crate::authentication::Authentication;
 use crate::names::{GroupName, InvalidName, Sub, Username};
 
+/// Restriction carried by a version 3 database certificate. Its serial
+/// identifies the delegation. The subject remains the parent for revocation.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Delegation {
+    pub database: crate::DatabaseName,
+    pub role: crate::RoleName,
+}
+
 /// The real person behind a session, as asserted by Keycloak.
 ///
 /// It is built from the access token on the control API and from the client
@@ -10,6 +19,8 @@ use crate::names::{GroupName, InvalidName, Sub, Username};
 /// same user.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Identity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegation: Option<Delegation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<crate::devices::DeviceBinding>,
     /// Keycloak `sub`: stable, never reused. The key for locks and audit.
@@ -35,6 +46,7 @@ impl Identity {
             sub,
             username,
             device: None,
+            delegation: None,
             groups: groups.into_iter().collect(),
             is_admin: false,
             authentication: Authentication::unknown(),

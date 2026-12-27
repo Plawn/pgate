@@ -34,6 +34,7 @@ pub(super) fn authorize<'a>(
                 .targets
                 .get(database)
                 .filter(|target| target.engine == pyle_common::Engine::Postgres)
+                .filter(|target| identity.delegation.is_none() || target.read_only_roles.contains(&grant.role))
                 .and_then(|target| Some((target, target.role(&grant.role)?)));
             if let Some((target, auth)) = known {
                 // Allowed; whether they proved who they are well enough for

@@ -3,7 +3,7 @@
 mod ipc;
 mod service;
 mod workload;
-pub use workload::workload_tunnels;
+pub use workload::{read_workload_token, workload_tunnels};
 mod unlock;
 use crate::{Result, fail, store::KeyStore, tunnel::Connection};
 pub(crate) use ipc::Stream;

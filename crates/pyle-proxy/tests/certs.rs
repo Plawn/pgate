@@ -368,3 +368,66 @@ async fn workload_certificate_is_limited_to_the_run(
     assert!(!cert.identity.is_admin);
     assert!(cert.not_after.duration_since(UNIX_EPOCH).unwrap().as_secs() <= now_secs() + 300);
 }
+
+fn scoped_targets() -> pyle_proxy::pg::upstream::Targets {
+    use pyle_proxy::{
+        config::{DatabaseSettings, RoleSettings},
+        pg::upstream::{Target, Targets},
+    };
+    let mut demo = DatabaseSettings::plaintext("127.0.0.1", 1);
+    for name in ["demo_ro", "demo_rw"] {
+        demo.roles.insert(
+            pyle_common::RoleName::of(name),
+            RoleSettings {
+                read_only: name == "demo_ro",
+                ..Default::default()
+            },
+        );
+    }
+    Targets::new([Target::new(&pyle_common::DatabaseName::of("demo"), &demo, None).unwrap()])
+}
+
+#[r2e::test(app=PyledApp,with=|b| b.override_bean(common::user_ca())
+    .override_bean(common::pg_tls()).override_bean(scoped_targets()).override_bean(common::store()))]
+async fn delegated_identity_loses_admin_and_is_bounded_by_parent(
+    app: TestApp,
+    jwt: TestJwt,
+    #[inject] ca: UserCa,
+) {
+    let parent = jwt
+        .token_builder("parent")
+        .claim("preferred_username", "alice")
+        .claim("groups", json!(["db-app-write"]))
+        .client_roles("pyle-api", &["pyle-admin"])
+        .build();
+    let body =
+        |role: &str| json!({"csr":common::csr(),"delegation":{"database":"demo","role":role}});
+    app.post("/api/v1/certs")
+        .bearer(&parent)
+        .json(&body("demo_rw"))
+        .send()
+        .await
+        .assert_forbidden();
+    app.post("/api/v1/certs")
+        .bearer(&token(&jwt, "bob", "bob", &[]))
+        .json(&body("demo_ro"))
+        .send()
+        .await
+        .assert_forbidden();
+    let response = app
+        .post("/api/v1/certs")
+        .bearer(&parent)
+        .json(&body("demo_ro"))
+        .send()
+        .await;
+    response.assert_ok();
+    let issued: CertResponse = response.json();
+    let cert = ca
+        .trust()
+        .verify_pem(&issued.certificate, SystemTime::now())
+        .unwrap();
+    assert_eq!(cert.identity.sub, "parent");
+    assert_eq!(cert.identity.delegation.unwrap().role, "demo_ro");
+    assert!(!cert.identity.is_admin);
+    assert!(cert.not_after.duration_since(UNIX_EPOCH).unwrap().as_secs() <= now_secs() + 300);
+}

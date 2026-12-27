@@ -61,6 +61,13 @@ objet JSON :
 | `device` | Champ optionnel signé portant `id` et `tpm_attested` pour un [poste inscrit](../usage/devices.md). |
 | `auth_time`| Heure du login chez Keycloak (claim `auth_time`, secondes Unix), omise de même. Les deux servent à [`require_acr` et `max_auth_age_secs`](../access/step-up.md). |
 
+Pour une [délégation](../usage/cli-run.md), le certificat X.509 utilise
+exclusivement la version 3. Elle exige le champ
+`"delegation":{"database":"demo","role":"demo_ro"}` et interdit les droits
+administrateur. Les anciennes passerelles refusent cette version inconnue.
+Les certificats ordinaires restent en version 2. Le sujet et la liaison
+au poste restent ceux du parent.
+
 Bornes, vérifiées à l'émission avec une erreur explicite : 128 groupes et
 8 Kio de JSON au plus.
 

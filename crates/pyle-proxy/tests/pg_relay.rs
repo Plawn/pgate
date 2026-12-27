@@ -233,3 +233,35 @@ async fn a_client_that_names_no_role_gets_its_only_one() {
     let refusal = connect_as(&mut client, "bob", "demo").await;
     assert!(refusal.is_denial(), "{refusal:?}");
 }
+
+#[tokio::test]
+async fn delegated_certificate_cannot_take_parent_write_role_and_follows_parent_lock() {
+    let mut pg = FakePostgres::start(Script::Echo).await;
+    let mut target = pg.target("demo");
+    target
+        .read_only_roles
+        .push(pyle_common::RoleName::of("demo_ro"));
+    let server = proxy_to(target).await;
+    let mut identity = Identity::of("sub-parent", "parent", ["db-app-write"]);
+    identity.delegation = Some(pyle_common::identity::Delegation {
+        database: pyle_common::DatabaseName::of("demo"),
+        role: pyle_common::RoleName::of("demo_ro"),
+    });
+    let cert = server.login(&identity);
+    for (db, role) in [
+        ("demo", "demo_rw"),
+        ("other", "demo_ro"),
+        ("demo", "parent"),
+    ] {
+        let mut client = server.tls(Some(&cert)).await;
+        assert!(connect_as(&mut client, role, db).await.is_denial());
+    }
+    let mut client = server.tls(Some(&cert)).await;
+    open(&mut client, "demo_ro", "demo").await;
+    assert!(matches!(pg.next_event().await, Event::Startup(_)));
+    server.locks.insert(common::lock("sub-parent"));
+    pyle_proxy::revocation::sync(&server.locks, &server.sessions).await;
+    assert_eq!(read_refusal(&mut client).await.code, "57P01");
+    assert_eq!(pg.next_event().await, Event::Closed);
+    server.shutdown.cancel();
+}

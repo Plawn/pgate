@@ -888,6 +888,9 @@ Options:
       --workload-server <URL>
           Read one short-lived OIDC token from stdin, with no saved login. Pin the control API URL and specify a role for every database
 
+      --delegate
+          Obtain a server-scoped certificate for one permanent read-only PostgreSQL role
+
       --json
           Output for programs: one JSON document on stdout, errors as JSON on stderr (docs/usage/cli-json.md)
 

@@ -1,4 +1,4 @@
-module pgate.test/e2e/pgx
+module pyle.test/e2e/pgx
 
 go 1.25.0
 

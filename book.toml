@@ -1,5 +1,5 @@
 [book]
-title = "pgate"
+title = "pyle"
 description = "Proxy d'accès PostgreSQL, ClickHouse et Apache Doris avec SSO OIDC, SCIM 2.0, certificats courts et confiance matérielle MDM/TPM"
 language = "fr"
 src = "docs"

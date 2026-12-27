@@ -1,8 +1,8 @@
 # Le port PostgreSQL
 
-`pgated` écoute le protocole PostgreSQL sur `pgate.listener.listen` (6432 par
+`pyled` écoute le protocole PostgreSQL sur `pyle.listener.listen` (6432 par
 défaut). Un client s'y authentifie avec le certificat court obtenu par
-`pgate login` : aucun mot de passe ne circule côté client.
+`pyle login` : aucun mot de passe ne circule côté client.
 
 Cette page suit une connexion, de l'accept TCP au relais. La politique
 d'accès est dans [Politique d'accès](../access/policy.md), les clés de configuration dans
@@ -27,7 +27,7 @@ TLS ─► StartupMessage ─► certificat client ─► identité ─► autor
 - L'échange de clés hybride post-quantique `X25519MLKEM768` est préféré, avec
   repli sur les groupes classiques ; `tls_key_exchange` l'impose ou l'écarte
   ([Échange de clés post-quantique](../connections/post-quantum.md)).
-- Après `SSLRequest`, `pgated` ne lit que les 8 octets de la demande : rien de
+- Après `SSLRequest`, `pyled` ne lit que les 8 octets de la demande : rien de
   ce qu'un attaquant injecterait en clair avant le handshake n'est interprété
   dans la session chiffrée.
 - Le startup donne le rôle PostgreSQL (`user`) et la base (`database`, par
@@ -41,34 +41,34 @@ TLS ─► StartupMessage ─► certificat client ─► identité ─► autor
 
 Le handshake TLS **demande** un certificat client et vérifie que le client en
 détient la clé privée, mais ne le juge pas : la vérification contre les CA
-utilisateurs (`pgate.ca`, chaîne, dates, usage `clientAuth`, voir
+utilisateurs (`pyle.ca`, chaîne, dates, usage `clientAuth`, voir
 [Certificats et CA](certificates.md)) a lieu juste après, avant tout autre
 traitement. Ainsi un refus est une `ErrorResponse` PostgreSQL que `psql`
 affiche, et non une alerte TLS illisible.
 
 | Cas | SQLSTATE | Message |
 |---|---|---|
-| Connexion en clair | `28000` | `pgate only accepts TLS connections with a client certificate` |
+| Connexion en clair | `28000` | `pyle only accepts TLS connections with a client certificate` |
 | Pas de certificat client | `28000` | `a client certificate is required` |
-| Certificat expiré | `28000` | `your pgate certificate has expired` (indice : `pgate login`) |
-| Certificat pas encore valide | `28000` | `your pgate certificate is not valid yet` |
-| Certificat d'une autre CA | `28000` | `the client certificate was not issued by this pgate` |
-| Certificat invalide (pas un certificat utilisateur) | `28000` | `the client certificate is not a valid pgate certificate` |
+| Certificat expiré | `28000` | `your pyle certificate has expired` (indice : `pyle login`) |
+| Certificat pas encore valide | `28000` | `your pyle certificate is not valid yet` |
+| Certificat d'une autre CA | `28000` | `the client certificate was not issued by this pyle` |
+| Certificat invalide (pas un certificat utilisateur) | `28000` | `the client certificate is not a valid pyle certificate` |
 | Identité verrouillée | `28000` | `this identity is locked` (+ raison) |
-| Groupe retiré dans Keycloak depuis l'émission du certificat | `28000` | `your access to this database was withdrawn` (indice : `pgate login`) |
-| Base d'état injoignable depuis plus de `max_staleness_secs` | `57P03` | `pgate cannot check revocations right now, try again later` |
-| Limite de sessions atteinte | `53300` | `pgate has reached its session limit, try again later` |
+| Groupe retiré dans Keycloak depuis l'émission du certificat | `28000` | `your access to this database was withdrawn` (indice : `pyle login`) |
+| Base d'état injoignable depuis plus de `max_staleness_secs` | `57P03` | `pyle cannot check revocations right now, try again later` |
+| Limite de sessions atteinte | `53300` | `pyle has reached its session limit, try again later` |
 | Startup malformé | `08P01` | selon le défaut |
 | Protocole autre que 3.x | `0A000` | `unsupported frontend protocol …` |
 
 Un refus qui tient au certificat, à un verrou ou à la limite de sessions, et
 chaque authentification réussie, produisent une ligne d'audit (cible de log
-`pgate::audit`, événements `pg_auth_failed` avec `reason`, et
+`pyle::audit`, événements `pg_auth_failed` avec `reason`, et
 `pg_authenticated` avec `sub`, `username`, `serial`, `database`, `role`,
 `peer`). Un startup malformé, un protocole non géré, une poignée de main TLS
 ratée ou trop lente ne sont que des logs de débogage : il n'y a pas encore
 d'identité à nommer. Le délai dépassé est compté
-(`pgate_pg_connections_refused_total{reason="handshake_timeout"}`).
+(`pyle_pg_connections_refused_total{reason="handshake_timeout"}`).
 
 ## Autorisation
 
@@ -86,25 +86,25 @@ avec la commande à lancer, et l'audit
 
 Il n'y a qu'un port, quel que soit le nombre de bases : c'est le paramètre
 `database` du message de démarrage qui choisit la cible, parmi les clés de
-`pgate.databases`.
+`pyle.databases`.
 
 Les règles, le rôle par défaut, le rechargement à chaud et les droits à
 donner côté base cible sont dans [Politique d'accès](../access/policy.md).
 
 ## Connexion à la base cible
 
-`pgated` ouvre **une connexion à la cible par session cliente** (pas de
+`pyled` ouvre **une connexion à la cible par session cliente** (pas de
 pooling), sous le rôle PostgreSQL accordé :
 
 - **TLS** (`tls: verify-full`, le défaut) : `SSLRequest`, puis vérification du
   certificat de la cible contre `tls_ca` et du nom d'hôte contre `host`.
-  `tls_ca` est obligatoire dans ce mode : sans lui `pgated` refuse de démarrer.
+  `tls_ca` est obligatoire dans ce mode : sans lui `pyled` refuse de démarrer.
   `tls: disable` n'a de sens que pour une base sur la même machine.
 - **Authentification** (`auth: scram`, le défaut) : SCRAM-SHA-256 avec le mot
   de passe du rôle (`roles.<rôle>.password`, à fournir par variable
   d'environnement ou secret monté). Une cible qui demande le mot de passe en
-  clair ou en MD5 est refusée : `pgated` ne l'envoie pas. Avec `auth: cert`,
-  `pgated` présente à la place un certificat signé pour la session, sans mot
+  clair ou en MD5 est refusée : `pyled` ne l'envoie pas. Avec `auth: cert`,
+  `pyled` présente à la place un certificat signé pour la session, sans mot
   de passe : voir [Authentification vers la base par certificat](../connections/upstream-cert-auth.md). Avec
   `auth: rds-iam`, il répond à la demande de mot de passe en clair d'une
   instance RDS par un jeton IAM signé pour la session, et seulement là :
@@ -113,19 +113,19 @@ pooling), sous le rôle PostgreSQL accordé :
   (par défaut le nom de l'entrée) ; les autres paramètres du client
   (`application_name`, `options`, `client_encoding`…) sont transmis tels
   quels, dans la version de protocole du client. Par le tunnel de la CLI,
-  `application_name` commence par `pgate-cli/<commande>` ([Audit et observabilité](../observability/audit.md)).
+  `application_name` commence par `pyle-cli/<commande>` ([Audit et observabilité](../observability/audit.md)).
 - Le tout dans `connect_timeout_secs` (10 s par défaut).
 
 Le client reçoit ensuite `AuthenticationOk`, les `ParameterStatus` de la cible,
 un `BackendKeyData` **propre au proxy** et `ReadyForQuery`. À partir de là
-`pgated` ne lit plus le protocole : les octets passent dans les deux sens sans
+`pyled` ne lit plus le protocole : les octets passent dans les deux sens sans
 être modifiés ni mis en tampon au-delà d'un bloc, donc requêtes simples et
 étendues, `COPY`, `LISTEN`/`NOTIFY` et gros résultats fonctionnent comme en
 direct.
 
 ### Annulation (Ctrl+C)
 
-Le client ne voit jamais la clé d'annulation de la cible. `pgated` lui en donne
+Le client ne voit jamais la clé d'annulation de la cible. `pyled` lui en donne
 une à lui (PID et secret aléatoires) et garde la correspondance le temps de la
 session. Un `CancelRequest` — en clair ou dans TLS, sans certificat, comme le
 fait libpq — portant cette clé est rejoué vers la cible avec la vraie ; toute
@@ -145,11 +145,11 @@ Quand un côté ferme, l'autre est fermé aussitôt et la clé d'annulation est
 oubliée : il n'y a pas d'état à demi ouvert, une session dont la cible est
 partie ne garde pas sa place même si le client ne dit rien.
 
-À l'arrêt de `pgated` (`SIGTERM`), le port n'accepte plus de connexion et les
+À l'arrêt de `pyled` (`SIGTERM`), le port n'accepte plus de connexion et les
 poignées de main en cours sont abandonnées ; les sessions ouvertes continuent
 pendant `drain_timeout_secs`, et restent révocables et annulables pendant ce
 temps. Celles qui sont encore là à l'échéance reçoivent
-`FATAL 57P01 this pgate instance is shutting down` (un client qui se
+`FATAL 57P01 this pyle instance is shutting down` (un client qui se
 reconnecte arrive sur une autre instance) puis sont fermées des deux côtés ;
 `shutdown_timeout_secs` borne cette fermeture. Le processus se termine dès que
 la dernière session est partie, sans attendre l'échéance.
@@ -164,12 +164,12 @@ temporaire qui l'a ouverte arrive à son terme : voir
 
 | Situation | Erreur renvoyée |
 |---|---|
-| Cible injoignable, TLS invalide, délai dépassé | `08006` `pgate could not reach database "demo"` |
-| La cible refuse les identifiants de `pgated` (mot de passe faux, `pg_hba`, méthode non gérée) | `08004` `pgate could not log in to database "demo" as role "demo_ro"` |
+| Cible injoignable, TLS invalide, délai dépassé | `08006` `pyle could not reach database "demo"` |
+| La cible refuse les identifiants de `pyled` (mot de passe faux, `pg_hba`, méthode non gérée) | `08004` `pyle could not log in to database "demo" as role "demo_ro"` |
 | La cible refuse la session après l'authentification (trop de connexions, base absente…) | l'erreur de la cible, telle quelle |
 
 Dans les deux premiers cas le détail (adresse, message de la cible) va dans les
-logs de `pgated` (`pg_upstream_failed`), jamais au client.
+logs de `pyled` (`pg_upstream_failed`), jamais au client.
 
 ### Audit
 
@@ -182,26 +182,26 @@ octets dans chaque sens ; durée).
 
 ## Configuration
 
-Les clés de `pgate.listener` (adresse, certificat serveur, limites, arrêt) et
-de `pgate.databases.<nom>` (hôte, TLS, authentification, rôles) sont dans
-[Configuration de référence](../deploy/configuration.md#pgatelistener--port-postgresql).
+Les clés de `pyle.listener` (adresse, certificat serveur, limites, arrêt) et
+de `pyle.databases.<nom>` (hôte, TLS, authentification, rôles) sont dans
+[Configuration de référence](../deploy/configuration.md#pylelistener--port-postgresql).
 
 En développement, `dev/gen-certs.sh` crée un certificat serveur auto-signé
-(`dev/certs/pgated.{crt,key}`, SAN `localhost`, `127.0.0.1`, `::1`).
+(`dev/certs/pyled.{crt,key}`, SAN `localhost`, `127.0.0.1`, `::1`).
 
 ## Se connecter à la main
 
-Par défaut, `pgate db connect demo` ouvre un tunnel privé puis lance
-`psql`. Pour un autre client, `pgate db proxy demo` affiche le port local
+Par défaut, `pyle db connect demo` ouvre un tunnel privé puis lance
+`psql`. Pour un autre client, `pyle db proxy demo` affiche le port local
 et le mot de passe temporaire. Le mTLS direct avec libpq nécessite un
-[profil fichier explicite](../usage/cli.md#ouvrir-une-base). `pgate db env`
+[profil fichier explicite](../usage/cli.md#ouvrir-une-base). `pyle db env`
 fournit les chemins de la génération courante à ce client.
 
 `sslrootcert` vérifie le **serveur** : `server-ca.pem` est la CA annoncée par
-`pgate.listener.tls_ca`. `ca.pem` du profil est la CA des certificats
+`pyle.listener.tls_ca`. `ca.pem` du profil est la CA des certificats
 utilisateurs et ne sert pas ici.
 
-Le tunnel de `pgate db proxy` est un client comme un autre pour `pgated` : il
+Le tunnel de `pyle db proxy` est un client comme un autre pour `pyled` : il
 demande TLS (`SSLRequest`), présente le certificat de l'utilisateur, et envoie
 le message de démarrage du client local en y fixant `user` et `database`. Une
 demande d'annulation locale est rejouée sur une connexion TLS à part.

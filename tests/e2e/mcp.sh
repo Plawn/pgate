@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `pgate mcp` against the real pgated and the demo database (docs/usage/mcp.md),
+# `pyle mcp` against the real pyled and the demo database (docs/usage/mcp.md),
 # for run.sh which sources this file: an agent, played by mcp.py, greets the
 # server, reads the databases and a table, queries, is refused what writes
 # and what its user may not open, and its sessions are found in the audit
@@ -27,12 +27,12 @@ mcp() {
 
   # alice holds demo_ro, may ask for demo_rw, and has no access to e2e.
   mkdir -p "$mcp_project"
-  cat >"$mcp_project/.pgate.toml" <<TOML
+  cat >"$mcp_project/.pyle.toml" <<TOML
 server = "http://localhost:$api_port"
 database = "demo"
 role = "demo_ro"
 TOML
-  (cd "$mcp_project" && python3 "$here/mcp.py" e2e-agent "$pgate" --profile alice mcp) \
+  (cd "$mcp_project" && python3 "$here/mcp.py" e2e-agent "$pyle" --profile alice mcp) \
     >"$mcp_seen" 2>"$work/out/mcp.err" <<'CALLS' || true
 databases list_databases {}
 schema describe_schema {"table": "widgets"}
@@ -51,7 +51,7 @@ requests list_requests {}
 CALLS
   [[ -s "$mcp_seen" ]] || echo "{\"failed\": $(python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))' <"$work/out/mcp.err")}" >"$mcp_seen"
 
-  mcp_case mcp_hello 'r["hello"]["serverInfo"]["name"] == "pgate" and r["hello"]["protocolVersion"] == "2025-06-18"
+  mcp_case mcp_hello 'r["hello"]["serverInfo"]["name"] == "pyle" and r["hello"]["protocolVersion"] == "2025-06-18"
     and "tools" in r["hello"]["capabilities"] and r["exit"] == 0'
   mcp_case mcp_tools 'r["tools"] == ["list_databases", "describe_schema", "query", "list_requests", "request_access"]'
   mcp_case mcp_databases 'not r["databases"]["error"]
@@ -75,22 +75,22 @@ CALLS
   mcp_case mcp_role_denied 'r["role_denied"]["error"] and r["role_denied"]["text"].startswith("denied: ")
     and "call `request_access`" in r["role_denied"]["text"] and "`demo_rw`" in r["role_denied"]["text"]'
   mcp_case mcp_step_up 'r["step_up"]["error"] and r["step_up"]["text"].startswith("step_up_required: ")
-    and "! pgate login --step-up vault" in r["step_up"]["text"]'
+    and "! pyle login --step-up vault" in r["step_up"]["text"]'
   mcp_case mcp_requests 'not r["requests"]["error"] and isinstance(r["requests"]["d"]["requests"], list)'
 
   # Nobody logged in: the agent is told whom to ask.
-  python3 "$here/mcp.py" e2e-agent "$pgate" --profile nobody-here mcp \
+  python3 "$here/mcp.py" e2e-agent "$pyle" --profile nobody-here mcp \
     >"$mcp_seen" 2>"$work/out/mcp.err" <<<'not_logged_in query {"sql": "select 1", "database": "demo"}' || true
   [[ -s "$mcp_seen" ]] || echo '{}' >"$mcp_seen"
-  mcp_case mcp_not_logged_in 'r["not_logged_in"]["error"] and "! pgate login" in r["not_logged_in"]["text"]'
+  mcp_case mcp_not_logged_in 'r["not_logged_in"]["error"] and "! pyle login" in r["not_logged_in"]["text"]'
 
   # What the sessions said they are, as the audit trail keeps it.
   for _ in $(seq 1 25); do
-    out="$("$pgate" --profile carol admin audit --event pg_session_start --user alice \
+    out="$("$pyle" --profile carol admin audit --event pg_session_start --user alice \
       --database demo --limit 100 --json 2>&1)" || true
     python3 -c 'import json,sys
 d = json.load(sys.stdin)
-sys.exit(0 if any(e["detail"].get("application_name") == "pgate-mcp/e2e-agent" for e in d["events"]) else 1)' \
+sys.exit(0 if any(e["detail"].get("application_name") == "pyle-mcp/e2e-agent" for e in d["events"]) else 1)' \
       <<<"$out" 2>/dev/null && break
     out="not found: $out"
     sleep 0.2

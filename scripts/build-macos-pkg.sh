@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build a macOS installer package (.pkg) for pgate, pgate-agent, and pgate-session.
+# Build a macOS installer package (.pkg) for pyle, pyle-agent, and pyle-session.
 # Ready for MDM distribution (Jamf, Kandji, Mosyle, Fleet, Intune).
 #
 # Usage:
@@ -11,7 +11,7 @@
 #   APPLE_NOTARY_KEY_PATH          path to AuthKey_XXXX.p8 (App Store Connect API key)
 #   APPLE_NOTARY_KEY_ID            key ID
 #   APPLE_NOTARY_ISSUER_ID         issuer UUID
-#   PGATE_SIGNING_KEY_URI          optional Ed25519 key URI to generate .sig files
+#   PYLE_SIGNING_KEY_URI          optional Ed25519 key URI to generate .sig files
 #                                  for `trusted_signers` AFTER codesign
 set -eu
 
@@ -31,9 +31,9 @@ BIN_DIR="$2"
 OUT_PKG="$3"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ENTITLEMENTS="$SCRIPT_DIR/macos-entitlements.plist"
-IDENTIFIER="com.pgate.cli"
+IDENTIFIER="com.pyle.cli"
 
-for bin in pgate pgate-agent pgate-session; do
+for bin in pyle pyle-agent pyle-session; do
     if [ ! -x "$BIN_DIR/$bin" ]; then
         echo "missing executable: $BIN_DIR/$bin" >&2
         exit 1
@@ -44,15 +44,15 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
 mkdir -p "$STAGE/root/usr/local/bin"
-cp "$BIN_DIR/pgate" "$BIN_DIR/pgate-agent" "$BIN_DIR/pgate-session" "$STAGE/root/usr/local/bin/"
-chmod 0755 "$STAGE/root/usr/local/bin/pgate" \
-           "$STAGE/root/usr/local/bin/pgate-agent" \
-           "$STAGE/root/usr/local/bin/pgate-session"
+cp "$BIN_DIR/pyle" "$BIN_DIR/pyle-agent" "$BIN_DIR/pyle-session" "$STAGE/root/usr/local/bin/"
+chmod 0755 "$STAGE/root/usr/local/bin/pyle" \
+           "$STAGE/root/usr/local/bin/pyle-agent" \
+           "$STAGE/root/usr/local/bin/pyle-session"
 
 if [ "$UNSIGNED" -eq 0 ]; then
     : "${APPLE_DEVELOPER_ID_APP:?APPLE_DEVELOPER_ID_APP is required}"
     : "${APPLE_DEVELOPER_ID_INSTALLER:?APPLE_DEVELOPER_ID_INSTALLER is required}"
-    for bin in pgate pgate-agent pgate-session; do
+    for bin in pyle pyle-agent pyle-session; do
         codesign --force --options runtime --timestamp \
             --entitlements "$ENTITLEMENTS" \
             --sign "$APPLE_DEVELOPER_ID_APP" \
@@ -61,15 +61,15 @@ if [ "$UNSIGNED" -eq 0 ]; then
     done
 fi
 
-# Generate pgate .sig files AFTER codesign so hashes match the final signed Mach-O bytes.
-if [ -n "${PGATE_SIGNING_KEY_URI:-}" ]; then
-    sh "$SCRIPT_DIR/sign-executable.sh" application "$STAGE/root/usr/local/bin/pgate" "$PGATE_SIGNING_KEY_URI"
-    sh "$SCRIPT_DIR/sign-executable.sh" agent "$STAGE/root/usr/local/bin/pgate-agent" "$PGATE_SIGNING_KEY_URI"
-    sh "$SCRIPT_DIR/sign-executable.sh" session "$STAGE/root/usr/local/bin/pgate-session" "$PGATE_SIGNING_KEY_URI"
+# Generate pyle .sig files AFTER codesign so hashes match the final signed Mach-O bytes.
+if [ -n "${PYLE_SIGNING_KEY_URI:-}" ]; then
+    sh "$SCRIPT_DIR/sign-executable.sh" application "$STAGE/root/usr/local/bin/pyle" "$PYLE_SIGNING_KEY_URI"
+    sh "$SCRIPT_DIR/sign-executable.sh" agent "$STAGE/root/usr/local/bin/pyle-agent" "$PYLE_SIGNING_KEY_URI"
+    sh "$SCRIPT_DIR/sign-executable.sh" session "$STAGE/root/usr/local/bin/pyle-session" "$PYLE_SIGNING_KEY_URI"
     chmod 0644 "$STAGE/root/usr/local/bin/"*.sig
 fi
 
-COMPONENT_PKG="$STAGE/pgate-component.pkg"
+COMPONENT_PKG="$STAGE/pyle-component.pkg"
 pkgbuild \
     --root "$STAGE/root" \
     --identifier "$IDENTIFIER" \

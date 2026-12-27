@@ -1,11 +1,11 @@
 // The app of the example project: one page, the number of active users.
-// It reads DATABASE_URL, which `pgate run -- npm start` gives it; there is
+// It reads DATABASE_URL, which `pyle run -- npm start` gives it; there is
 // no password and no .env.
 const http = require("node:http");
 const { Pool } = require("pg");
 
 if (!process.env.DATABASE_URL) {
-  console.error("DATABASE_URL is not set: start the app with `pgate run -- npm start`");
+  console.error("DATABASE_URL is not set: start the app with `pyle run -- npm start`");
   process.exit(1);
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`mcp.py <client name> <command…>`: a coding agent in front of `pgate mcp`
+"""`mcp.py <client name> <command…>`: a coding agent in front of `pyle mcp`
 (docs/usage/mcp.md), for mcp.sh. It says hello under the client name, lists the
 tools, then makes the calls read on its standard input, one per line as
 `<label> <tool> <arguments in JSON>`, and prints one document: `hello`,
@@ -25,7 +25,7 @@ def main():
         send({"jsonrpc": "2.0", "id": sent, "method": method, "params": params})
         line = server.stdout.readline()
         if not line:
-            sys.exit(f"pgate mcp left before answering {method}")
+            sys.exit(f"pyle mcp left before answering {method}")
         answer = json.loads(line)
         if answer.get("id") != sent or "result" not in answer:
             sys.exit(f"{method}: {line.strip()}")

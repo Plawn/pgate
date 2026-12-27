@@ -1,6 +1,6 @@
 // What the tables show, kept apart from the page so it can be tested.
 
-/** `90` → `1m 30s`, like `pgate admin` prints a duration. */
+/** `90` → `1m 30s`, like `pyle admin` prints a duration. */
 export function duration(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
   const units: [string, number][] = [
@@ -71,7 +71,7 @@ export interface AuditFilters {
   session: string;
   /** A part of the `application_name` of `pg_session_start`, case aside. */
   application: string;
-  /** A duration back from now, as `pgate admin audit --since`. */
+  /** A duration back from now, as `pyle admin audit --since`. */
   since: string;
   limit: string;
 }

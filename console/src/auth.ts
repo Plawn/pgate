@@ -1,5 +1,5 @@
 // Login of the console: Authorization Code + PKCE with the identity provider
-// pgated names, in the browser. The tokens stay in sessionStorage: they go
+// pyled names, in the browser. The tokens stay in sessionStorage: they go
 // with the tab.
 
 import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
@@ -7,17 +7,17 @@ import { createSignal } from "solid-js";
 import { BASE, ROUTES, returnPath } from "./routes";
 
 export type Status =
-  /** Asking pgated where to log in. */
+  /** Asking pyled where to log in. */
   | "loading"
   /** No login in this tab. */
   | "anonymous"
-  /** Logged in; pgated has not said yet whether the console opens. */
+  /** Logged in; pyled has not said yet whether the console opens. */
   | "checking"
   /** An administrator, the console is open. */
   | "open"
   /** Logged in, not an administrator. */
   | "refused"
-  /** The console is turned off, or pgated cannot be reached. */
+  /** The console is turned off, or pyled cannot be reached. */
   | "error";
 
 export interface Opened {
@@ -42,7 +42,7 @@ function message(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-/** Asks pgated for the console of this user: 200 for an administrator. */
+/** Asks pyled for the console of this user: 200 for an administrator. */
 async function open(user: User): Promise<void> {
   setStatus("checking");
   const response = await fetch("/api/v1/admin/console", {
@@ -60,7 +60,7 @@ async function open(user: User): Promise<void> {
     await manager?.removeUser();
     setStatus("anonymous");
   } else {
-    throw new Error(`pgated answered ${response.status} to the console.`);
+    throw new Error(`pyled answered ${response.status} to the console.`);
   }
 }
 
@@ -71,7 +71,7 @@ export function initialize(): Promise<void> {
         headers: { Accept: "application/json" },
         cache: "no-store",
       });
-      if (response.status === 404) throw new Error("The web console is turned off on this pgated.");
+      if (response.status === 404) throw new Error("The web console is turned off on this pyled.");
       if (!response.ok) throw new Error(`Cannot read the login settings (${response.status}).`);
       const config = (await response.json()) as { issuer: string; client_id: string };
       const here = `${window.location.origin}${BASE}`;
@@ -120,7 +120,7 @@ export async function accessToken(): Promise<string | null> {
   return user?.access_token ?? null;
 }
 
-/** pgated stopped accepting the login (expired, locked, role withdrawn). */
+/** pyled stopped accepting the login (expired, locked, role withdrawn). */
 export async function closed(reason: string, refused: boolean): Promise<void> {
   setOpened(null);
   setProblem(reason);

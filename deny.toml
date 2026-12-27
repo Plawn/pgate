@@ -1,0 +1,24 @@
+[advisories]
+# Neither dependency currently has a replacement in the r2e graph.
+# Recheck by 2027-01-31 and remove each exception when its last user migrates.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono via cron and r2e scheduler, awaiting upstream migration" },
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml via serde_yaml in r2e and local policy loading, pending parser migration" },
+]
+
+[licenses]
+allow = [
+    "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "MIT",
+    "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "MPL-2.0", "BSL-1.0",
+    "CDLA-Permissive-2.0", "CC0-1.0", "0BSD", "Unlicense",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = ["https://github.com/Plawn/db-kit.git"]

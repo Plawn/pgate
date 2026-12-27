@@ -1,6 +1,6 @@
 # API de contrôle
 
-`pgated` expose une API HTTP (port 8080 par défaut) à côté du port PostgreSQL.
+`pyled` expose une API HTTP (port 8080 par défaut) à côté du port PostgreSQL.
 La CLI s'en sert pour échanger un token Keycloak contre un certificat client
 de courte durée.
 
@@ -15,7 +15,7 @@ de courte durée.
 | `GET /api/v1/databases` | jeton | Bases et rôles ouverts à l'identité du token ([plus bas](#get-apiv1databases)). |
 | `POST`, `GET /api/v1/requests` | jeton | Demander un rôle pour un temps, suivre ses demandes : [Accès temporaire sur demande](../access/access-requests.md#api). |
 | `GET /api/v1/admin/requests`, `POST …/requests/{id}/approve`, `…/deny` | jeton d'un approbateur (lister : ou d'un administrateur) | Répondre aux demandes : [Accès temporaire sur demande](../access/access-requests.md#api). |
-| `GET`, `POST /api/v1/admin/locks`, `DELETE …/locks/{user}` | jeton d'un administrateur (`pgate-admin`) | Verrous : [Révocation](../access/revocation.md). |
+| `GET`, `POST /api/v1/admin/locks`, `DELETE …/locks/{user}` | jeton d'un administrateur (`pyle-admin`) | Verrous : [Révocation](../access/revocation.md). |
 | `GET /api/v1/admin/sessions`, `DELETE …/sessions/{id}` | administrateur | Sessions ouvertes, en fermer une : [Révocation](../access/revocation.md). |
 | `GET /api/v1/admin/audit` | administrateur | Piste d'audit ([plus bas](#get-apiv1adminaudit)). |
 | `GET /api/v1/admin/sessions/{id}/recording` | administrateur | Une session enregistrée ([plus bas](#get-apiv1adminsessionsidrecording)). |
@@ -35,7 +35,7 @@ Les routes sans authentification ne servent que ce qu'un client doit savoir
 avant d'avoir un jeton (où se connecter, quelles CA accepter) ; aucune ne
 révèle une base, un rôle ou une identité.
 
-**Exposition.** `pgated` sert cette API en HTTP clair (`0.0.0.0:8080` par
+**Exposition.** `pyled` sert cette API en HTTP clair (`0.0.0.0:8080` par
 défaut) : elle ne doit jamais être joignable directement. En production elle
 passe par le reverse proxy qui termine le TLS, et seul celui-ci atteint le
 port ; `/metrics` reste sur le réseau interne.
@@ -46,8 +46,8 @@ Le token d'accès est vérifié à chaque requête, hors ligne, avec les clés
 publiques du realm (JWKS chargé au démarrage puis mis en cache) :
 
 - signature, expiration (tolérance `leeway_secs`) ;
-- `iss` = `pgate.auth.issuer` ;
-- `aud` contient `pgate.auth.audience` (`pgate-api`).
+- `iss` = `pyle.auth.issuer` ;
+- `aud` contient `pyle.auth.audience` (`pyle-api`).
 
 Un token absent, mal formé, expiré, signé par une autre clé ou émis pour un
 autre service reçoit `401`.
@@ -59,7 +59,7 @@ L'identité portée par le certificat vient **uniquement** du token :
 | `sub` | `sub` |
 | `username` | `preferred_username` (à défaut `sub`) |
 | `groups` | claim `groups` |
-| `admin` | rôle `pgate-admin` dans `resource_access.pgate-api.roles` |
+| `admin` | rôle `pyle-admin` dans `resource_access.pyle-api.roles` |
 
 Les rôles de realm ou d'un autre client ne donnent pas le droit admin.
 
@@ -86,7 +86,7 @@ attendent `{"id":"dev_…","reason":"…"}` avec l’empreinte complète et un
 motif de 1 à 500 octets. Une transition impossible ou un identifiant
 inconnu renvoie `409`. Le jeton de la console reste en lecture seule.
 
-Quand `pgate.api.tpm_enrollment` est configuré, inclure le champ
+Quand `pyle.api.tpm_enrollment` est configuré, inclure le champ
 `"attestation":{"attestation":"…","signature":"…"}`. Les deux valeurs sont
 en base64 standard et contiennent respectivement le bloc `TPMS_ATTEST` de
 `CertifyCreation` et sa signature ECDSA SHA-256 en DER. Une preuve absente,
@@ -101,7 +101,7 @@ omettre ce champ. Le corps historique reste valable.
   [Certificats et CA](certificates.md)) ; la clé privée ne quitte jamais le
   poste de l'utilisateur.
 - `ttl_secs` (optionnel) : durée demandée. Elle est plafonnée par
-  `pgate.ca.cert_ttl_secs` ; absente, c'est ce plafond qui s'applique.
+  `pyle.ca.cert_ttl_secs` ; absente, c'est ce plafond qui s'applique.
 
 Réponse `200` :
 
@@ -136,7 +136,7 @@ Réglages, comptage entre instances et cas du répartiteur :
 
 ### Journal d'audit
 
-Une émission produit sur la cible `pgate::audit` un `cert_issued` avec `sub`,
+Une émission produit sur la cible `pyle::audit` un `cert_issued` avec `sub`,
 `username`, `serial`, `not_after`, `client_ip`, et l'`acr` et l'`auth_time` du
 token. Un refus pour identité verrouillée ou verrous inconnus produit un
 `cert_refused` (`reason`, `sub`, `username`, `client_ip`) ; un `429`, un
@@ -145,17 +145,17 @@ identité trop volumineuse ne laissent pas d'événement. Ni le token ni le CSR
 ne sont journalisés.
 
 `client_ip` est l'adresse du pair TCP. Derrière un reverse proxy de confiance,
-`pgate.api.trust_forwarded_for: true` fait lire `X-Forwarded-For` ; ne pas
-l'activer si `pgated` est joignable directement, l'en-tête serait falsifiable.
+`pyle.api.trust_forwarded_for: true` fait lire `X-Forwarded-For` ; ne pas
+l'activer si `pyled` est joignable directement, l'en-tête serait falsifiable.
 
 Les mêmes événements sont conservés dans la base d'état et se lisent par
 `GET /api/v1/admin/audit` ; voir [Audit et observabilité](../observability/audit.md).
 
 ## Configuration
 
-Les sections `pgate.auth` (realm, audience, rôle d'administration), `pgate.api`
-(adresse du client, limites de débit) et `pgate.ca` sont décrites dans
-[Configuration de référence](../deploy/configuration.md#pgateauth--jetons-keycloak).
+Les sections `pyle.auth` (realm, audience, rôle d'administration), `pyle.api`
+(adresse du client, limites de débit) et `pyle.ca` sont décrites dans
+[Configuration de référence](../deploy/configuration.md#pyleauth--jetons-keycloak).
 
 Une identité verrouillée reçoit `403 this identity is locked: <raison>` sur
 toutes les routes à jeton, celles d'administration comprises ; si la
@@ -173,18 +173,18 @@ jq -n --rawfile csr /tmp/alice.csr '{csr: $csr}' \
       --data @- http://localhost:8080/api/v1/certs | jq .
 ```
 
-Le test `cargo test -p pgate-proxy --test keycloak -- --ignored` rejoue ce
+Le test `cargo test -p pyle-proxy --test keycloak -- --ignored` rejoue ce
 parcours contre le Keycloak de `docker compose`.
 
 ## `GET /api/v1/auth`
 
 ```json
-{ "issuer": "https://sso.example.com/realms/pgate", "client_id": "pgate-cli" }
+{ "issuer": "https://sso.example.com/realms/pyle", "client_id": "pyle-cli" }
 ```
 
-`pgate login --server <url>` commence par cette route : l'utilisateur ne
-fournit que l'adresse de `pgated`. `issuer` est `pgate.auth.issuer`,
-`client_id` est `pgate.auth.cli_client_id` (client public, `pgate-cli` par
+`pyle login --server <url>` commence par cette route : l'utilisateur ne
+fournit que l'adresse de `pyled`. `issuer` est `pyle.auth.issuer`,
+`client_id` est `pyle.auth.cli_client_id` (client public, `pyle-cli` par
 défaut). Rien de secret : la route est publique.
 
 ## `GET /api/v1/proxy`
@@ -193,10 +193,10 @@ défaut). Rien de secret : la route est publique.
 { "host": null, "port": 6432, "ca": "-----BEGIN CERTIFICATE-----\n…" }
 ```
 
-Où est le port PostgreSQL et comment le vérifier ; `pgate login` enregistre la
-réponse dans le profil. `host` vaut `pgate.listener.public_host`, ou `null`
+Où est le port PostgreSQL et comment le vérifier ; `pyle login` enregistre la
+réponse dans le profil. `host` vaut `pyle.listener.public_host`, ou `null`
 quand c'est l'hôte de cette API. `port` vaut `public_port`, sinon le port
-réellement écouté. `ca` est le contenu de `pgate.listener.tls_ca` (la CA du
+réellement écouté. `ca` est le contenu de `pyle.listener.tls_ca` (la CA du
 certificat **serveur**, rien à voir avec `/api/v1/ca`), ou `null` si les clients
 doivent s'en remettre au magasin de leur système. Publique : elle ne dit rien
 qu'un scan de ports et une poignée de main TLS ne disent déjà.
@@ -226,7 +226,7 @@ lesquels de ces rôles sont tenus pour un temps et jusqu'à quand,
 ([Accès temporaire sur demande](../access/access-requests.md)). Les deux sont omis quand ils
 sont vides. `step_up` n'est là que si la base demande un niveau
 d'authentification (`acr`, les niveaux acceptés) ou un login récent
-(`max_auth_age_secs`) : c'est ce que lit `pgate login --step-up`
+(`max_auth_age_secs`) : c'est ce que lit `pyle login --step-up`
 ([Authentification renforcée par base](../access/step-up.md)).
 
 Une base sans rôle utilisable ni rôle à demander n'apparaît pas, et rien n'est dit des hôtes ou
@@ -239,27 +239,27 @@ certificat.
 ## `GET /api/v1/console`, `GET /api/v1/admin/console`
 
 Les deux routes par lesquelles la [console web](../observability/console.md) démarre ; 404
-quand elle est éteinte (`pgate.console.enabled: false`).
+quand elle est éteinte (`pyle.console.enabled: false`).
 
 - `GET /api/v1/console`, sans jeton : `{"issuer": "…", "client_id":
-  "pgate-console"}`, où la page se connecte.
+  "pyle-console"}`, où la page se connecte.
 - `GET /api/v1/admin/console`, administrateur : `{"username": "carol",
   "version": "…"}`. Trace `console_opened`, ou `console_refused` avec un 403
   pour qui n'a pas le rôle.
 
 Un jeton émis pour le client de la console (`azp`) reçoit **403** sur toute
 requête autre que `GET`, `HEAD`, `OPTIONS` sous `/api/` : `the web console is
-read-only: use the pgate CLI`.
+read-only: use the pyle CLI`.
 
 ## `GET /api/v1/admin/audit`
 
-Réservé au rôle `pgate-admin`. La piste d'audit, les événements les plus
+Réservé au rôle `pyle-admin`. La piste d'audit, les événements les plus
 récents d'abord ([Audit et observabilité](../observability/audit.md)).
 
 | Paramètre | Sens |
 |---|---|
 | `user`, `sub`, `event`, `database`, `session` | égalité exacte ; tous facultatifs, combinés par « et » |
-| `application` | une partie de l'`application_name` de `pg_session_start`, sans tenir compte de la casse (`pgate-mcp/`, `pgate-cli/run`) ; seuls les événements qui en portent un peuvent répondre ; vide, pas de filtre |
+| `application` | une partie de l'`application_name` de `pg_session_start`, sans tenir compte de la casse (`pyle-mcp/`, `pyle-cli/run`) ; seuls les événements qui en portent un peuvent répondre ; vide, pas de filtre |
 | `since` | à partir de cet instant (secondes Unix) |
 | `limit` | 100 par défaut, 1000 au plus |
 
@@ -269,7 +269,7 @@ récents d'abord ([Audit et observabilité](../observability/audit.md)).
   "events": [
     {
       "at_ms": 1796306531250,
-      "instance": "pgated-1",
+      "instance": "pyled-1",
       "event": "pg_session_end",
       "sub": "8f1c…",
       "username": "alice",
@@ -283,12 +283,12 @@ récents d'abord ([Audit et observabilité](../observability/audit.md)).
 ```
 
 `persisted: false` : cette instance ne conserve pas sa piste (pas de base
-d'état, ou `pgate.audit.store: false`) ; la réponse ne contient que ses
+d'état, ou `pyle.audit.store: false`) ; la réponse ne contient que ses
 derniers événements. `503` si la base d'état ne répond pas.
 
 ## `GET /api/v1/admin/sessions/{id}/recording`
 
-Réservé au rôle `pgate-admin`. Un segment de l'enregistrement d'une session
+Réservé au rôle `pyle-admin`. Un segment de l'enregistrement d'une session
 ([Enregistrement des sessions](../observability/session-recording.md)) ; `?segment=N`, `0` par
 défaut. On lit tout en avançant jusqu'à `segments`, relu à chaque réponse :
 l'enregistrement d'une session ouverte grandit.
@@ -311,17 +311,17 @@ l'enregistrement d'une session ouverte grandit.
 
 `404` : pas d'enregistrement pour cette session, ou pas de tel segment.
 `501` : pas d'archive configurée. `503` : l'archive ne répond pas ou refuse.
-`500` : un segment qui n'est pas ce que `pgated` écrit. Chaque lecture
+`500` : un segment qui n'est pas ce que `pyled` écrit. Chaque lecture
 laisse un événement `recording_read`.
 
 ## Routes Enterprise (MDM, SCIM 2.0, JIT interactif)
 
 | Route | Authentification | Documentation |
 |---|---|---|
-| `POST /api/v1/mdm/events` | HMAC-SHA256 (`X-Pgate-Signature` + `X-Pgate-Timestamp`) ou Bearer (`pgate.devices.mdm.webhook_secret`) | [MDM macOS, certificats machine et `.pkg`](../usage/macos-mdm.md) |
-| `/scim/v2/ServiceProviderConfig`, `/scim/v2/Schemas`, `/scim/v2/ResourceTypes`, `/scim/v2/Users`, `/scim/v2/Groups` | Bearer (`pgate.scim.bearer_token`) | [OIDC générique et SCIM 2.0](../identity/oidc-scim.md) |
+| `POST /api/v1/mdm/events` | HMAC-SHA256 (`X-Pyle-Signature` + `X-Pyle-Timestamp`) ou Bearer (`pyle.devices.mdm.webhook_secret`) | [MDM macOS, certificats machine et `.pkg`](../usage/macos-mdm.md) |
+| `/scim/v2/ServiceProviderConfig`, `/scim/v2/Schemas`, `/scim/v2/ResourceTypes`, `/scim/v2/Users`, `/scim/v2/Groups` | Bearer (`pyle.scim.bearer_token`) | [OIDC générique et SCIM 2.0](../identity/oidc-scim.md) |
 | `POST /api/v1/integrations/slack/actions`, `POST /api/v1/integrations/teams/actions` | HMAC Slack `v0=` / secret Teams | [Accès temporaire sur demande](../access/access-requests.md#approbations-interactives-slack-et-microsoft-teams) |
-| `GET / POST / DELETE /api/v1/admin/external-identities` | Jeton OIDC `pgate-admin` | [Accès temporaire sur demande](../access/access-requests.md#approbations-interactives-slack-et-microsoft-teams) |
+| `GET / POST / DELETE /api/v1/admin/external-identities` | Jeton OIDC `pyle-admin` | [Accès temporaire sur demande](../access/access-requests.md#approbations-interactives-slack-et-microsoft-teams) |
 
 ## `GET /healthz`, `GET /readyz`
 

@@ -24,8 +24,8 @@ def main(results_path, report_path):
             clients.setdefault(client, {})[(mode, scenario)] = (status, detail)
 
     failures, notes = [], []
-    out = ["# pgate end-to-end report", ""]
-    for mode, title in (("direct", "Straight to pgated (mTLS)"), ("tunnel", "Through `pgate db proxy`")):
+    out = ["# pyle end-to-end report", ""]
+    for mode, title in (("direct", "Straight to pyled (mTLS)"), ("tunnel", "Through `pyle db proxy`")):
         columns = SCENARIOS + ["dump_restore"]
         out += [f"## {title}", "", "| client | " + " | ".join(columns) + " |", "|---|" + "---|" * len(columns)]
         for client, seen in clients.items():

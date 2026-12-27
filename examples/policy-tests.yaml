@@ -1,0 +1,12 @@
+- identity: {sub: a, username: alice, groups: [db-app-read]}
+  database: app
+  role: app_ro
+  expect: allow
+- identity: {sub: a, username: alice, groups: [db-app-read]}
+  database: app
+  role: app_rw
+  expect: request
+- identity: {sub: b, username: bob, groups: [finance]}
+  database: app
+  role: app_rw
+  expect: deny

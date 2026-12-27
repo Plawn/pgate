@@ -18,23 +18,23 @@ HINT:  Roles you may use on "demo": demo_ro.
 ```
 
 Le `HINT` ne cite que les rôles que cette identité peut prendre sur cette
-base ; s'il n'y en a aucun, il renvoie à `pgate db ls` et ne dit rien de la
+base ; s'il n'y en a aucun, il renvoie à `pyle db ls` et ne dit rien de la
 base. La base cible n'est pas contactée, et l'audit reçoit `pg_access_denied`.
-Être admin de pgate n'ouvre aucune base.
+Être admin de pyle n'ouvre aucune base.
 
 Quand le refus vient d'un groupe retiré dans Keycloak depuis la signature du
 certificat ([Suivi de Keycloak](../identity/keycloak-sync.md)), le message le dit :
-`You are no longer a member of: …`, et renvoie à `pgate login`.
+`You are no longer a member of: …`, et renvoie à `pyle login`.
 
 Le port PostgreSQL (`Policy::authorize`) et `GET /api/v1/databases`
-(`Policy::accesses`, donc `pgate db ls`) lisent les règles par la même
+(`Policy::accesses`, donc `pyle db ls`) lisent les règles par la même
 fonction : ce que la liste montre est ce que la connexion accepte, et un test
 le vérifie pour toutes les combinaisons de groupes.
 
 ## Rôle par défaut
 
 Un client qui ne nomme pas de rôle envoie un nom d'utilisateur : `psql` celui
-du compte local, `pgate` celui du certificat. Quand le `user` du startup est le
+du compte local, `pyle` celui du certificat. Quand le `user` du startup est le
 nom d'utilisateur de l'identité **et** que la politique ne lui donne qu'un seul
 rôle sur la base, c'est ce rôle qui est pris. Avec plusieurs rôles, la
 connexion est refusée et le `HINT` les liste : rien n'est deviné.
@@ -42,9 +42,9 @@ connexion est refusée et le `HINT` les liste : rien n'est deviné.
 ## Écrire la politique
 
 ```yaml
-pgate:
+pyle:
   policy:
-    file: /etc/pgate/policy.yaml     # optionnel, relu sur SIGHUP
+    file: /etc/pyle/policy.yaml     # optionnel, relu sur SIGHUP
     rules:                           # fixes pour la vie du processus
       - group: db-app-read
         database: demo
@@ -53,9 +53,9 @@ pgate:
 
 Le fichier a la même forme (une liste `rules:`) ; ses règles s'ajoutent à
 celles de la configuration. Au chargement, tout est vérifié et toutes les
-erreurs sont rapportées ensemble : base absente de `pgate.databases`, rôle non
-déclaré dans `pgate.databases.<base>.roles`, groupe vide, liste de rôles vide,
-couple (groupe, base) répété, clé inconnue. `pgated` ne démarre pas sur une politique
+erreurs sont rapportées ensemble : base absente de `pyle.databases`, rôle non
+déclaré dans `pyle.databases.<base>.roles`, groupe vide, liste de rôles vide,
+couple (groupe, base) répété, clé inconnue. `pyled` ne démarre pas sur une politique
 invalide.
 
 Une liste `requestable:`, à côté de `rules:`, dit quels rôles un groupe peut
@@ -66,21 +66,21 @@ fourni dans [`examples/policy.yaml`](https://github.com/Plawn/pgate/blob/master/
 ## Rechargement à chaud
 
 ```sh
-kill -HUP "$(pgrep -x pgated)"
+kill -HUP "$(pgrep -x pyled)"
 ```
 
-relit `pgate.policy.file` et remplace les règles d'un bloc. Un fichier
+relit `pyle.policy.file` et remplace les règles d'un bloc. Un fichier
 illisible ou invalide ne change rien : la politique précédente reste en place
 et l'audit reçoit `policy_reload_failed` avec la raison (`policy_reloaded` et
 le nombre de règles sinon). Les sessions ouvertes ne sont pas touchées : la
 politique n'est consultée qu'à la connexion. Le catalogue
-(`pgate.databases`) et les règles écrites dans la configuration ne sont lus
+(`pyle.databases`) et les règles écrites dans la configuration ne sont lus
 qu'au démarrage.
 
 ## Côté base cible
 
-`pgated` se connecte sous des rôles partagés ; ce qu'ils peuvent faire se règle
-dans PostgreSQL, pas dans pgate. Exemple pour une lecture seule et une
+`pyled` se connecte sous des rôles partagés ; ce qu'ils peuvent faire se règle
+dans PostgreSQL, pas dans pyle. Exemple pour une lecture seule et une
 lecture-écriture (voir aussi `dev/postgres-target/init/01-demo.sql`) :
 
 ```sql
@@ -95,8 +95,8 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO app_read, ap
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT INSERT, UPDATE, DELETE ON TABLES TO app_write;
 ```
 
-Dans `pg_hba.conf`, n'acceptez ces rôles que depuis l'adresse de `pgated`
-(`hostssl app app_read,app_write <ip de pgated>/32 scram-sha-256`) : sans cela
+Dans `pg_hba.conf`, n'acceptez ces rôles que depuis l'adresse de `pyled`
+(`hostssl app app_read,app_write <ip de pyled>/32 scram-sha-256`) : sans cela
 le mot de passe partagé suffit à contourner le proxy.
 
 
@@ -104,29 +104,29 @@ le mot de passe partagé suffit à contourner le proxy.
 
 Il n'y a qu'un port PostgreSQL, quel que soit le nombre de bases : c'est le
 paramètre `database` du message de démarrage qui choisit la cible, parmi les
-clés de `pgate.databases`. Chaque entrée a son hôte, son `dbname`, sa CA et
+clés de `pyle.databases`. Chaque entrée a son hôte, son `dbname`, sa CA et
 ses rôles ; deux entrées peuvent pointer vers le même serveur.
 
 ```yaml
-pgate:
+pyle:
   databases:
-    demo:    { host: pg-app.internal, tls_ca: /etc/pgate/app-ca.crt, roles: { demo_ro: { password: … } } }
-    billing: { host: pg-fin.internal, tls_ca: /etc/pgate/fin-ca.crt, roles: { billing_ro: { password: … } } }
+    demo:    { host: pg-app.internal, tls_ca: /etc/pyle/app-ca.crt, roles: { demo_ro: { password: … } } }
+    billing: { host: pg-fin.internal, tls_ca: /etc/pyle/fin-ca.crt, roles: { billing_ro: { password: … } } }
   policy:
     rules:
       - { group: db-app-read, database: demo,    roles: [demo_ro] }
       - { group: finance,     database: billing, roles: [billing_ro] }
 ```
 
-Le certificat de `pgate login` porte l'identité et les groupes, pas une base :
+Le certificat de `pyle login` porte l'identité et les groupes, pas une base :
 le même sert pour toutes, et l'autorisation est rejouée à chaque connexion,
 base par base. Un utilisateur des deux groupes voit les deux bases dans
-`pgate db ls` et ouvre autant de sessions qu'il veut, en parallèle :
+`pyle db ls` et ouvre autant de sessions qu'il veut, en parallèle :
 
 ```sh
-pgate db connect demo                 # un psql par base
-pgate db proxy demo    --port 5433    # un tunnel par base, ports locaux distincts
-pgate db proxy billing --port 5434
+pyle db connect demo                 # un psql par base
+pyle db proxy demo    --port 5433    # un tunnel par base, ports locaux distincts
+pyle db proxy billing --port 5434
 ```
 
 Un client qui présente lui-même le certificat (voir

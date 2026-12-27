@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Dev helper: obtains tokens for a test user of the `pgate` realm exactly the
+# Dev helper: obtains tokens for a test user of the `pyle` realm exactly the
 # way the CLI will — Authorization Code + PKCE on a loopback redirect — by
 # driving the Keycloak login form with curl. Prints the token response (JSON).
 #
 #   dev/keycloak/token.sh alice            # password defaults to the username
 #   dev/keycloak/token.sh carol | jq -r .access_token
 #
-# PGATE_CLIENT_ID and PGATE_REDIRECT_URI: another public client of the realm,
-# as the web console (pgate-console, http://localhost:8080/console/auth/callback).
+# PYLE_CLIENT_ID and PYLE_REDIRECT_URI: another public client of the realm,
+# as the web console (pyle-console, http://localhost:8080/console/auth/callback).
 set -euo pipefail
 
 user="${1:?usage: token.sh <user> [password]}"
 pass="${2:-$user}"
-base="${KEYCLOAK_URL:-http://localhost:8081}/realms/pgate/protocol/openid-connect"
-client="${PGATE_CLIENT_ID:-pgate-cli}"
-redirect="${PGATE_REDIRECT_URI:-http://127.0.0.1:${PGATE_LOOPBACK_PORT:-53682}/callback}"
+base="${KEYCLOAK_URL:-http://localhost:8081}/realms/pyle/protocol/openid-connect"
+client="${PYLE_CLIENT_ID:-pyle-cli}"
+redirect="${PYLE_REDIRECT_URI:-http://127.0.0.1:${PYLE_LOOPBACK_PORT:-53682}/callback}"
 
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 verifier="$(openssl rand 48 | b64url)"

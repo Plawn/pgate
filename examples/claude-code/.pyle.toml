@@ -1,0 +1,4 @@
+# The pyled of the local stack (docs/deploy/quickstart.md) and its database demo.
+server = "http://localhost:8080"
+database = "demo"
+role = "demo_ro"

@@ -1,7 +1,7 @@
 # The Rust clients of the end-to-end suite. Not a member of the workspace:
-# these drivers are no dependency of pgate.
+# these drivers are no dependency of pyle.
 [package]
-name = "pgate-e2e-rust"
+name = "pyle-e2e-rust"
 version = "0.0.0"
 edition = "2021"
 publish = false

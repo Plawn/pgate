@@ -1,11 +1,14 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/pgate-client",
-    "crates/pgate-common",
-    "crates/pgate-ca",
-    "crates/pgate-proxy",
-    "crates/pgate-cli",
+    "crates/pyle-policy",
+    "crates/pyle-audit",
+    "crates/pyle-testkit",
+    "crates/pyle-client",
+    "crates/pyle-common",
+    "crates/pyle-ca",
+    "crates/pyle-proxy",
+    "crates/pyle-cli",
 ]
 
 [workspace.package]
@@ -19,15 +22,17 @@ publish = false
 db-core = { git = "https://github.com/Plawn/db-kit.git", rev = "544a02f40695d98695dbaf50c29767f038ed0aaf" }
 db-protocol = { git = "https://github.com/Plawn/db-kit.git", rev = "544a02f40695d98695dbaf50c29767f038ed0aaf", features = ["postgres", "mysql", "clickhouse"] }
 db-catalog = { git = "https://github.com/Plawn/db-kit.git", rev = "544a02f40695d98695dbaf50c29767f038ed0aaf" }
-pgate-client = {path="crates/pgate-client"}
+pyle-policy = { path = "crates/pyle-policy" }
+pyle-audit = { path = "crates/pyle-audit" }
+pyle-client = {path="crates/pyle-client"}
 hyper = { version="1", features=["client","server","http1","http2"] }
 hyper-util = {version="0.1",features=["tokio","server-auto"]}
 http-body-util = {version="0.1",features=["channel"]}
 bytes = "1"
-pgate-common = { path = "crates/pgate-common" }
-pgate-ca = { path = "crates/pgate-ca" }
+pyle-common = { path = "crates/pyle-common" }
+pyle-ca = { path = "crates/pyle-ca" }
 
-# pgated only: the CLI must stay free of r2e.
+# pyled only: the CLI must stay free of r2e.
 r2e = { version = "0.15", default-features = false, features = ["security", "executor", "scheduler", "prometheus", "static"] }
 r2e-test = "0.13"
 
@@ -36,7 +41,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 tracing = "0.1"
-russh = "0.67"
+# Match russh 0.67 defaults except key-rsa (RUSTSEC-2023-0071).
+russh = { version = "0.67", default-features = false, features = [
+    "flate2", "aws-lc-rs", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm",
+    "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa",
+    "key-mldsa", "key-encryption", "hash-sha1",
+] }
 ssh-key = { version = "0.7", features = ["ed25519", "p256", "p384", "getrandom", "std"] }
 
 [workspace.lints.rust]
@@ -44,6 +54,8 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
 
 [profile.release]
 lto = "thin"

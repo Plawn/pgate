@@ -1,20 +1,20 @@
 # Certificats utilisateurs et CA interne
 
-`pgated` signe lui-même les certificats clients de courte durée qui portent
-l'identité SSO. Le code est dans la crate `pgate-ca`.
+`pyled` signe lui-même les certificats clients de courte durée qui portent
+l'identité SSO. Le code est dans la crate `pyle-ca`.
 
 Cette CA ne sert **qu'aux certificats utilisateurs**. Le certificat serveur que
-`pgated` présente sur ses ports est indépendant et peut venir de n'importe
+`pyled` présente sur ses ports est indépendant et peut venir de n'importe
 quelle PKI (ACME, CA d'entreprise).
 
 ## Créer la CA
 
 ```sh
-pgated ca init --cert /etc/pgate/user-ca.crt --key /run/secrets/pgate-user-ca.key
+pyled ca init --cert /etc/pyle/user-ca.crt --key /run/secrets/pyle-user-ca.key
 ```
 
 - Clé ECDSA P-256, certificat auto-signé, `pathLen = 0` (elle ne peut pas
-  signer une autre CA), valable 10 ans (`--validity-days`), CN `pgate user CA`
+  signer une autre CA), valable 10 ans (`--validity-days`), CN `pyle user CA`
   (`--common-name`).
 - La clé est créée directement en mode `0600`. La commande refuse d'écraser un
   fichier existant et ne laisse pas de clé orpheline si l'écriture du
@@ -25,10 +25,10 @@ pgated ca init --cert /etc/pgate/user-ca.crt --key /run/secrets/pgate-user-ca.ke
 - La commande n'a besoin ni de configuration, ni de Keycloak, ni de base.
 
 Qui détient la clé peut fabriquer l'identité de n'importe qui : elle se monte
-comme un secret, et seul `pgated` la lit.
+comme un secret, et seul `pyled` la lit.
 
-La CA se déclare dans la section `pgate.ca`
-([Configuration de référence](../deploy/configuration.md#pgateca--ca-des-certificats-utilisateurs)).
+La CA se déclare dans la section `pyle.ca`
+([Configuration de référence](../deploy/configuration.md#pyleca--ca-des-certificats-utilisateurs)).
 L'émission elle-même passe par l'API de contrôle : voir [API de contrôle](api.md).
 
 ## Format d'un certificat utilisateur
@@ -56,7 +56,7 @@ objet JSON :
 | `v`        | Version du schéma : 2. La version 1 (sans `acr` ni `auth_time`) est encore lue ; une version inconnue est refusée. |
 | `username` | `preferred_username` Keycloak, pour l'affichage et les logs.   |
 | `groups`   | Groupes Keycloak (noms courts), entrée de la politique d'accès.|
-| `admin`    | Détient le rôle client `pgate-admin`.                          |
+| `admin`    | Détient le rôle client `pyle-admin`.                          |
 | `acr`      | Niveau d'authentification du login (claim `acr`), omis si le token n'en dit rien. |
 | `device` | Champ optionnel signé portant `id` et `tpm_attested` pour un [poste inscrit](../usage/devices.md). |
 | `auth_time`| Heure du login chez Keycloak (claim `auth_time`, secondes Unix), omise de même. Les deux servent à [`require_acr` et `max_auth_age_secs`](../access/step-up.md). |
@@ -67,13 +67,13 @@ Bornes, vérifiées à l'émission avec une erreur explicite : 128 groupes et
 Faire évoluer le schéma : ajouter un champ optionnel ne change pas `v` (les
 champs inconnus sont ignorés à la lecture) ; tout changement de sens incrémente
 `v`, et la version précédente reste lue pendant une durée de certificat.
-Une CLI ou un `pgated` antérieurs à la version 2 refusent ses certificats :
+Une CLI ou un `pyled` antérieurs à la version 2 refusent ses certificats :
 l'ordre de mise à jour est dans [Authentification renforcée par base](../access/step-up.md#mise-à-jour).
 
 ### À propos de l'OID
 
 `32473` est le numéro d'entreprise réservé à la documentation (RFC 5612) :
-pgate n'a pas encore d'arc OID enregistré. L'extension ne sort pas de la CA
+pyle n'a pas encore d'arc OID enregistré. L'extension ne sort pas de la CA
 interne et les certificats vivent quelques heures, donc l'OID se change en une
 seule mise à jour le jour où un numéro (PEN IANA, gratuit) est attribué. À
 faire avant toute diffusion hors de l'organisation.
@@ -102,9 +102,9 @@ série.
 Avec une seule instance (plusieurs instances mises à jour l'une après
 l'autre : trois phases, voir [Rotation de la CA utilisateurs](../deploy/ca-rotation.md)) :
 
-1. Créer la nouvelle CA avec `pgated ca init` vers de nouveaux fichiers.
+1. Créer la nouvelle CA avec `pyled ca init` vers de nouveaux fichiers.
 2. Pointer `cert` / `key` vers la nouvelle CA et lister l'ancien certificat
-   dans `trusted`, puis redémarrer `pgated`. Les nouveaux certificats sont
+   dans `trusted`, puis redémarrer `pyled`. Les nouveaux certificats sont
    signés par la nouvelle CA ; ceux de l'ancienne restent acceptés.
 3. Après une durée de certificat (8 h par défaut), retirer l'ancienne CA de
    `trusted` et détruire sa clé.

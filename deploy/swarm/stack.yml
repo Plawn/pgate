@@ -1,42 +1,42 @@
-# pgated on Docker Swarm: two instances behind Traefik. An example to adapt,
+# pyled on Docker Swarm: two instances behind Traefik. An example to adapt,
 # explained in docs/deploy/deployment.md.
 #
-#   docker stack deploy -c deploy/swarm/stack.yml pgate
+#   docker stack deploy -c deploy/swarm/stack.yml pyle
 #
 # Expected around it:
 #   - Traefik v3 on the overlay network `traefik-public`, with an entry point
 #     for HTTPS (`websecure`) and one for the PostgreSQL port:
-#       --entryPoints.pgate.address=:6432
+#       --entryPoints.pyle.address=:6432
 #   - the state database (PostgreSQL), reachable from every instance;
 #   - the secrets below (`docker secret create <name> <file>`).
 
 services:
-  pgated:
-    image: ghcr.io/plawn/pgated:0.1
+  pyled:
+    image: ghcr.io/plawn/pyled:0.1
     environment:
-      PGATE_AUTH_ISSUER: https://sso.example.com/realms/pgate
+      PYLE_AUTH_ISSUER: https://sso.example.com/realms/pyle
       # The name clients reach the PostgreSQL port by: Traefik's.
-      PGATE_PG_PUBLIC_HOST: pgate.example.com
+      PYLE_PG_PUBLIC_HOST: pyle.example.com
       # Traefik names the client in a PROXY protocol header (label below).
       # The port is only on the overlay network: nobody else can forge one.
-      PGATE_PG_PROXY_PROTOCOL: "true"
+      PYLE_PG_PROXY_PROTOCOL: "true"
       # The API is only reached through Traefik, which sets X-Forwarded-For.
-      PGATE_API_TRUST_FORWARDED_FOR: "true"
-      PGATE_PG_DRAIN_TIMEOUT_SECS: "30"
+      PYLE_API_TRUST_FORWARDED_FOR: "true"
+      PYLE_PG_DRAIN_TIMEOUT_SECS: "30"
     configs:
-      - source: pgate_site
-        target: /etc/pgate/application-site.yaml
+      - source: pyle_site
+        target: /etc/pyle/application-site.yaml
     secrets:
       # Read by the user of the image (nonroot, 65532) and nobody else.
-      - { source: pgate_pg_tls_cert, uid: "65532", mode: 0400 }
-      - { source: pgate_pg_tls_key, uid: "65532", mode: 0400 }
-      - { source: pgate_user_ca_cert, uid: "65532", mode: 0400 }
-      - { source: pgate_user_ca_key, uid: "65532", mode: 0400 }
-      - { source: pgate_store_url, uid: "65532", mode: 0400 }
-      - { source: pgate_keycloak_sync_secret, uid: "65532", mode: 0400 }
-      - { source: pgate_app_db_ca, uid: "65532", mode: 0400 }
-      - { source: pgate_app_ro_password, uid: "65532", mode: 0400 }
-      - { source: pgate_app_rw_password, uid: "65532", mode: 0400 }
+      - { source: pyle_pg_tls_cert, uid: "65532", mode: 0400 }
+      - { source: pyle_pg_tls_key, uid: "65532", mode: 0400 }
+      - { source: pyle_user_ca_cert, uid: "65532", mode: 0400 }
+      - { source: pyle_user_ca_key, uid: "65532", mode: 0400 }
+      - { source: pyle_store_url, uid: "65532", mode: 0400 }
+      - { source: pyle_keycloak_sync_secret, uid: "65532", mode: 0400 }
+      - { source: pyle_app_db_ca, uid: "65532", mode: 0400 }
+      - { source: pyle_app_ro_password, uid: "65532", mode: 0400 }
+      - { source: pyle_app_rw_password, uid: "65532", mode: 0400 }
     networks:
       - traefik-public
     # Longer than drain_timeout_secs + shutdown_timeout_secs (30 s + 5 s):
@@ -63,33 +63,33 @@ services:
         # Control API: HTTPS ends at Traefik. Only /api and the web console
         # (docs/observability/console.md) are published; /metrics and /health stay inside
         # the network.
-        traefik.http.routers.pgate.rule: Host(`pgate.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/console`))
-        traefik.http.routers.pgate.entrypoints: websecure
-        traefik.http.routers.pgate.tls: "true"
-        traefik.http.services.pgate.loadbalancer.server.port: "8080"
+        traefik.http.routers.pyle.rule: Host(`pyle.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/console`))
+        traefik.http.routers.pyle.entrypoints: websecure
+        traefik.http.routers.pyle.tls: "true"
+        traefik.http.services.pyle.loadbalancer.server.port: "8080"
 
-        # PostgreSQL port: bytes are passed as they are, TLS ends at pgated
+        # PostgreSQL port: bytes are passed as they are, TLS ends at pyled
         # (it is where the client certificate is checked). A PostgreSQL client
         # starts in clear, so there is no SNI to route on: HostSNI(`*`).
-        traefik.tcp.routers.pgate-pg.rule: HostSNI(`*`)
-        traefik.tcp.routers.pgate-pg.entrypoints: pgate
-        traefik.tcp.services.pgate-pg.loadbalancer.server.port: "6432"
-        traefik.tcp.services.pgate-pg.loadbalancer.proxyprotocol.version: "2"
+        traefik.tcp.routers.pyle-pg.rule: HostSNI(`*`)
+        traefik.tcp.routers.pyle-pg.entrypoints: pyle
+        traefik.tcp.services.pyle-pg.loadbalancer.server.port: "6432"
+        traefik.tcp.services.pyle-pg.loadbalancer.proxyprotocol.version: "2"
 
 configs:
-  pgate_site:
+  pyle_site:
     file: ./application-site.yaml
 
 secrets:
-  pgate_pg_tls_cert: { external: true }
-  pgate_pg_tls_key: { external: true }
-  pgate_user_ca_cert: { external: true }
-  pgate_user_ca_key: { external: true }
-  pgate_store_url: { external: true }
-  pgate_keycloak_sync_secret: { external: true }
-  pgate_app_db_ca: { external: true }
-  pgate_app_ro_password: { external: true }
-  pgate_app_rw_password: { external: true }
+  pyle_pg_tls_cert: { external: true }
+  pyle_pg_tls_key: { external: true }
+  pyle_user_ca_cert: { external: true }
+  pyle_user_ca_key: { external: true }
+  pyle_store_url: { external: true }
+  pyle_keycloak_sync_secret: { external: true }
+  pyle_app_db_ca: { external: true }
+  pyle_app_ro_password: { external: true }
+  pyle_app_rw_password: { external: true }
 
 networks:
   traefik-public:

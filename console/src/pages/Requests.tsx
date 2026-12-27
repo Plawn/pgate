@@ -65,7 +65,7 @@ export default function Requests() {
       <PageHeader
         eyebrow="Access on request"
         title="Access requests"
-        description="The requests for a temporary role that wait for an answer. Approving and denying stay in the CLI: `pgate admin approve`, `pgate admin deny`."
+        description="The requests for a temporary role that wait for an answer. Approving and denying stay in the CLI: `pyle admin approve`, `pyle admin deny`."
         actions={
           <div class="flex items-center gap-3">
             <label class="flex items-center gap-2 text-sm opacity-70">
@@ -84,7 +84,7 @@ export default function Requests() {
         of={asked}
         explain={(error) =>
           error instanceof ApiError && error.status === 501
-            ? "Access requests need the store of pgated (pgate.store.url), which this one runs without."
+            ? "Access requests need the store of pyled (pyle.store.url), which this one runs without."
             : undefined
         }
       >

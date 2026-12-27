@@ -2,17 +2,17 @@
 # Creates the bucket of session recordings on the MinIO of docker-compose,
 # with Object Lock: a bucket only has it when it is created with it.
 #
-#   dev/minio-bucket.sh [bucket]     # default: pgate-recordings
+#   dev/minio-bucket.sh [bucket]     # default: pyle-recordings
 #
-# Then, for a pgated started on the host:
+# Then, for a pyled started on the host:
 #
-#   PGATE_RECORDING_BUCKET=pgate-recordings PGATE_RECORDING_ENDPOINT=http://localhost:9002 \
+#   PYLE_RECORDING_BUCKET=pyle-recordings PYLE_RECORDING_ENDPOINT=http://localhost:9002 \
 #   AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin \
-#   PGATE_DEMO_RECORD_SESSIONS=true cargo run
+#   PYLE_DEMO_RECORD_SESSIONS=true cargo run
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-bucket="${1:-pgate-recordings}"
+bucket="${1:-pyle-recordings}"
 
 compose() { docker compose -f "$root/docker-compose.yml" "$@"; }
 

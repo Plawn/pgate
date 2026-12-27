@@ -1,6 +1,6 @@
-# Release — on a tag `v*`: the `pgate` CLI for every system it supports, their
+# Release — on a tag `v*`: the `pyle` CLI for every system it supports, their
 # checksums and the install scripts, attached to a GitHub release. The image
-# of `pgated` is pushed by ci.yml for the same tag.
+# of `pyled` is pushed by ci.yml for the same tag.
 name: release
 
 on:
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   cli:
-    name: pgate (${{ matrix.target }})
+    name: pyle (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
@@ -37,7 +37,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Check the tag against the workspace version
         run: |
@@ -67,53 +67,53 @@ jobs:
           # assembly that NASM builds on Windows: the runner has none, the
           # crate ships the objects.
           AWS_LC_SYS_PREBUILT_NASM: "1"
-        run: cargo build --release --locked -p pgate-cli --target ${{ matrix.target }}
+        run: cargo build --release --locked -p pyle-cli --target ${{ matrix.target }}
 
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         if: runner.os == 'Windows'
       - name: Windows Hello and session monitor
         if: runner.os == 'Windows'
         shell: cmd
-        run: cl /nologo /EHsc /std:c++20 /O2 crates\pgate-cli\native\Session.cpp /Fe:pgate-session.exe
+        run: cl /nologo /EHsc /std:c++20 /O2 crates\pyle-cli\native\Session.cpp /Fe:pyle-session.exe
 
       - name: Package
         run: |
-          name="pgate-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          name="pyle-${GITHUB_REF_NAME}-${{ matrix.target }}"
           out="target/${{ matrix.target }}/release"
           mkdir dist
           if [ "${{ runner.os }}" = "Windows" ]; then
-            cp "$out/pgate.exe" "$out/pgate-agent.exe" pgate-session.exe dist/
-            (cd dist && 7z a -bso0 "$name.zip" pgate.exe pgate-agent.exe pgate-session.exe && rm pgate.exe pgate-agent.exe pgate-session.exe)
+            cp "$out/pyle.exe" "$out/pyle-agent.exe" pyle-session.exe dist/
+            (cd dist && 7z a -bso0 "$name.zip" pyle.exe pyle-agent.exe pyle-session.exe && rm pyle.exe pyle-agent.exe pyle-session.exe)
           elif [ "$RUNNER_OS" = "macOS" ]; then
             arch="$(echo "$out" | cut -d/ -f2 | cut -d- -f1)"
             if [ "$arch" = aarch64 ]; then arch=arm64; fi
-            swiftc -O -target "$arch-apple-macosx12.0" crates/pgate-cli/native/Session.swift -o "$out/pgate-session"
-            tar -C "$out" -czf "dist/$name.tar.gz" pgate pgate-agent pgate-session
+            swiftc -O -target "$arch-apple-macosx12.0" crates/pyle-cli/native/Session.swift -o "$out/pyle-session"
+            tar -C "$out" -czf "dist/$name.tar.gz" pyle pyle-agent pyle-session
           else
-            tar -C "$out" -czf "dist/$name.tar.gz" pgate pgate-agent
+            tar -C "$out" -czf "dist/$name.tar.gz" pyle pyle-agent
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: pgate-${{ matrix.target }}
+          name: pyle-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
 
   macos-pkg:
-    name: pgate macOS installer (.pkg)
+    name: pyle macOS installer (.pkg)
     needs: cli
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: pgate-aarch64-apple-darwin
+          name: pyle-aarch64-apple-darwin
           path: dist-arm64
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: pgate-x86_64-apple-darwin
+          name: pyle-x86_64-apple-darwin
           path: dist-x86_64
 
       - name: Import Apple signing certificates into ephemeral keychain
@@ -128,7 +128,7 @@ jobs:
             echo "Apple Developer ID .p12 secrets not configured; skipping keychain import"
             exit 0
           fi
-          KEYCHAIN_PATH="$RUNNER_TEMP/pgate-signing.keychain-db"
+          KEYCHAIN_PATH="$RUNNER_TEMP/pyle-signing.keychain-db"
           KEYCHAIN_PASS="$(openssl rand -hex 24)"
           security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
@@ -153,31 +153,31 @@ jobs:
           APPLE_DEVELOPER_ID_INSTALLER: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER }}
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
-          PGATE_SIGNING_KEY_URI: ${{ secrets.PGATE_SIGNING_KEY_URI }}
+          PYLE_SIGNING_KEY_URI: ${{ secrets.PGATE_SIGNING_KEY_URI }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           mkdir -p arm64 x86_64 universal dist
           tar -xzf dist-arm64/*.tar.gz -C arm64
           tar -xzf dist-x86_64/*.tar.gz -C x86_64
-          for bin in pgate pgate-agent pgate-session; do
+          for bin in pyle pyle-agent pyle-session; do
             lipo -create "arm64/$bin" "x86_64/$bin" -output "universal/$bin"
             chmod 0755 "universal/$bin"
           done
           if [ -n "${APPLE_DEVELOPER_ID_APP:-}" ] && [ -n "${APPLE_DEVELOPER_ID_INSTALLER:-}" ]; then
-            sh scripts/build-macos-pkg.sh "$version" universal "dist/pgate-${GITHUB_REF_NAME}-universal-apple-darwin.pkg"
+            sh scripts/build-macos-pkg.sh "$version" universal "dist/pyle-${GITHUB_REF_NAME}-universal-apple-darwin.pkg"
           else
-            sh scripts/build-macos-pkg.sh --unsigned "$version" universal "dist/pgate-${GITHUB_REF_NAME}-universal-apple-darwin-unsigned.pkg"
+            sh scripts/build-macos-pkg.sh --unsigned "$version" universal "dist/pyle-${GITHUB_REF_NAME}-universal-apple-darwin-unsigned.pkg"
           fi
 
       - name: Clean up ephemeral keychain and keys
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/app.p12" "$RUNNER_TEMP/installer.p12" "$RUNNER_TEMP/notary.p8"
-          security delete-keychain "$RUNNER_TEMP/pgate-signing.keychain-db" 2>/dev/null || true
+          security delete-keychain "$RUNNER_TEMP/pyle-signing.keychain-db" 2>/dev/null || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: pgate-macos-pkg
+          name: pyle-macos-pkg
           path: dist/*.pkg
           if-no-files-found: error
 
@@ -190,9 +190,9 @@ jobs:
       attestations: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true
@@ -201,10 +201,10 @@ jobs:
         run: |
           cp install.sh install.ps1 dist/
           cd dist
-          sha256sum pgate-* > SHA256SUMS
+          sha256sum pyle-* > SHA256SUMS
           cat SHA256SUMS
 
-      - uses: actions/attest-build-provenance@v3
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-path: dist/*
 

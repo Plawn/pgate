@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end suite: the real `pgated` and `pgate` binaries, the Keycloak and
+# End-to-end suite: the real `pyled` and `pyle` binaries, the Keycloak and
 # the PostgreSQL of docker-compose, and the clients people use.
 #
 #   dev/gen-certs.sh        # once
@@ -7,18 +7,18 @@
 #
 # What it does:
 #   1. starts the docker-compose stack, creates a database `e2e` on the target
-#      and a store of its own, starts `pgated` (and a second one that signs
+#      and a store of its own, starts `pyled` (and a second one that signs
 #      15-second certificates);
-#   2. logs alice, bob and carol in with `pgate login`, curl playing the browser;
-#   3. runs every client of tests/e2e/clients twice: straight to pgated with
-#      the certificate (mTLS), and through `pgate db proxy`;
+#   2. logs alice, bob and carol in with `pyle login`, curl playing the browser;
+#   3. runs every client of tests/e2e/clients twice: straight to pyled with
+#      the certificate (mTLS), and through `pyle db proxy`;
 #   4. plays the refusals: no certificate, unknown CA, database or role not
 #      granted, lock and expiry during a session, expired certificate, a
 #      role asked for, approved by somebody else, and the end of that access,
 #      a recorded session replayed by an administrator, a database that
 #      asks for a stronger login than the realm gives, the web console and
-#      what its token may read; pgate db query, db schema, run and mcp (cli.sh);
-#   5. compares pgbench through pgated with pgbench straight to PostgreSQL,
+#      what its token may read; pyle db query, db schema, run and mcp (cli.sh);
+#   5. compares pgbench through pyled with pgbench straight to PostgreSQL,
 #      then holds several hundred sessions at once.
 #
 # The report is written to target/e2e/report.md; the exit status is 1 when a
@@ -28,7 +28,7 @@
 #   E2E_SKIP="security cli-agent cli-run mcp load" leave these parts out
 #   E2E_SESSIONS=300         sessions held at once by the load test
 #   E2E_CARGO_PROFILE=dev    build profile of the binaries (default: release)
-#   E2E_KEEP=1               leave pgated and the tunnel running at the end
+#   E2E_KEEP=1               leave pyled and the tunnel running at the end
 #
 # Needs: docker (compose v2), cargo, curl, openssl, python3. Clients other
 # than the Rust ones run in containers and download their driver there.
@@ -42,12 +42,12 @@ skip=" ${E2E_SKIP:-} "
 sessions="${E2E_SESSIONS:-300}"
 cargo_profile="${E2E_CARGO_PROFILE:-release}"
 
-api_port=18080 pg_port=16432      # pgated
+api_port=18080 pg_port=16432      # pyled
 short_api_port=18081 short_pg_port=16433 short_ttl=15
 tunnel_port=16440
 access_ttl=20                     # seconds a requested role is held
 keycloak="http://localhost:8081"
-minio="http://localhost:9002" recording_bucket=pgate-e2e-recordings
+minio="http://localhost:9002" recording_bucket=pyle-e2e-recordings
 gateway=host.docker.internal      # the host, seen from a client container
 pg_image=postgres:17-alpine
 
@@ -57,14 +57,14 @@ skipped() { [[ "$skip" == *" $1 "* ]]; }
 
 compose() { docker compose -f "$root/docker-compose.yml" "$@"; }
 
-# config, start_pgated, login, the client runners, refused, psql_as, bench,
+# config, start_pyled, login, the client runners, refused, psql_as, bench,
 # recorded, stepped_up.
 # shellcheck source=tests/e2e/lib.sh
 . "$root/tests/e2e/lib.sh"
 # console: the web console.
 # shellcheck source=tests/e2e/console.sh
 . "$root/tests/e2e/console.sh"
-# cli: pgate db query, db schema, run and mcp.
+# cli: pyle db query, db schema, run and mcp.
 # shellcheck source=tests/e2e/cli.sh
 . "$root/tests/e2e/cli.sh"
 
@@ -78,10 +78,10 @@ cleanup() {
 trap cleanup EXIT
 
 rm -rf "$work"
-mkdir -p "$work"/{logs,out,creds,home,pgated,pgated-short}
+mkdir -p "$work"/{logs,out,creds,home,pyled,pyled-short}
 results="$work/results.tsv"
 : >"$results"
-export PGATE_HOME="$work/home" PGATE_TOKEN_STORE=file PGATE_KEY_STORE=file
+export PYLE_HOME="$work/home" PYLE_TOKEN_STORE=file PYLE_KEY_STORE=file
 
 # ---------------------------------------------------------------- the stack
 
@@ -90,10 +90,10 @@ export PGATE_HOME="$work/home" PGATE_TOKEN_STORE=file PGATE_KEY_STORE=file
 say "docker-compose stack"
 compose up -d --wait
 for _ in $(seq 1 180); do
-  curl -sf -o /dev/null "$keycloak/realms/pgate/.well-known/openid-configuration" && break
+  curl -sf -o /dev/null "$keycloak/realms/pyle/.well-known/openid-configuration" && break
   sleep 1
 done
-curl -sf -o /dev/null "$keycloak/realms/pgate/.well-known/openid-configuration" \
+curl -sf -o /dev/null "$keycloak/realms/pyle/.well-known/openid-configuration" \
   || die "Keycloak does not answer on $keycloak"
 
 "$root/dev/minio-bucket.sh" "$recording_bucket" >/dev/null || die "no bucket for the recordings"
@@ -114,8 +114,8 @@ DROP ROLE IF EXISTS e2e_rw;
 CREATE ROLE e2e_rw LOGIN PASSWORD 'e2e_rw';
 CREATE DATABASE e2e OWNER e2e_rw;
 SQL
-compose exec -T postgres-state psql -X -q -v ON_ERROR_STOP=1 -U pgate -d pgate \
-  -c 'DROP DATABASE IF EXISTS pgate_e2e WITH (FORCE)' -c 'CREATE DATABASE pgate_e2e'
+compose exec -T postgres-state psql -X -q -v ON_ERROR_STOP=1 -U pyle -d pyle \
+  -c 'DROP DATABASE IF EXISTS pyle_e2e WITH (FORCE)' -c 'CREATE DATABASE pyle_e2e'
 
 # ------------------------------------------------------------------ binaries
 
@@ -123,45 +123,45 @@ say "build ($cargo_profile)"
 target_dir="$(cd "$root" && cargo metadata --format-version 1 --no-deps \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
 bin_dir="$target_dir/$([[ "$cargo_profile" == dev ]] && echo debug || echo "$cargo_profile")"
-(cd "$root" && cargo build --locked --profile "$cargo_profile" -p pgate-proxy -p pgate-cli)
-pgated="$bin_dir/pgated" pgate="$bin_dir/pgate"
+(cd "$root" && cargo build --locked --profile "$cargo_profile" -p pyle-proxy -p pyle-cli)
+pyled="$bin_dir/pyled" pyle="$bin_dir/pyle"
 
 rust_client=""
 if [[ " $clients " == *" tokio-postgres "* || " $clients " == *" sqlx "* ]]; then
   cargo build --locked --release --manifest-path "$here/clients/rust/Cargo.toml" \
     --target-dir "$target_dir/e2e-clients"
-  rust_client="$target_dir/e2e-clients/release/pgate-e2e-rust"
+  rust_client="$target_dir/e2e-clients/release/pyle-e2e-rust"
 fi
 
-# -------------------------------------------------------------------- pgated
+# -------------------------------------------------------------------- pyled
 
 # The certificate of the PostgreSQL port: clients on the host say `localhost`,
 # clients in a container say `host.docker.internal`.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 \
-  -subj "/CN=pgated e2e" \
+  -subj "/CN=pyled e2e" \
   -addext "subjectAltName=DNS:localhost,DNS:$gateway,IP:127.0.0.1" \
   -addext "basicConstraints=critical,CA:FALSE" \
   -addext "keyUsage=critical,digitalSignature" \
   -addext "extendedKeyUsage=serverAuth" \
-  -keyout "$work/pgated.key" -out "$work/pgated.crt" 2>/dev/null
-"$pgated" ca init --cert "$work/user-ca.crt" --key "$work/user-ca.key" >/dev/null
+  -keyout "$work/pyled.key" -out "$work/pyled.crt" 2>/dev/null
+"$pyled" ca init --cert "$work/user-ca.crt" --key "$work/user-ca.key" >/dev/null
 
-say "pgated"
-start_pgated pgated "$api_port" "$pg_port" 28800
-start_pgated pgated-short "$short_api_port" "$short_pg_port" "$short_ttl"
+say "pyled"
+start_pyled pyled "$api_port" "$pg_port" 28800
+start_pyled pyled-short "$short_api_port" "$short_pg_port" "$short_ttl"
 
 # --------------------------------------------------------------------- login
 
 say "login"
 for user in alice bob carol; do login "$user" "$user"; done
-"$pgate" --profile bob status
+"$pyle" --profile bob status
 
 # ------------------------------------------------------------------- helpers
 
 # ------------------------------------------------------------------- clients
 
 say "tunnel"
-"$pgate" --profile bob db proxy e2e --port "$tunnel_port" --bind 0.0.0.0 --allow-remote --password-stdout \
+"$pyle" --profile bob db proxy e2e --port "$tunnel_port" --bind 0.0.0.0 --allow-remote --password-stdout \
   >"$work/home/tunnel.private" 2>"$work/logs/tunnel.log" &
 pids+=($!)
 for _ in $(seq 1 50); do
@@ -184,7 +184,7 @@ if ! skipped security; then
 
   mkdir -p "$work/creds/nobody" "$work/creds/stranger"
   cp "$work/creds/alice/server-ca.pem" "$work/creds/nobody/"
-  refused no_certificate 'pgate login|certificate' -- \
+  refused no_certificate 'pyle login|certificate' -- \
     psql_as "$work/creds/nobody" demo demo_ro -c 'select 1'
 
   cp "$work/creds/alice/server-ca.pem" "$work/creds/stranger/"
@@ -231,10 +231,10 @@ if ! skipped security; then
   hold "$work/creds/alice" 40 &
   held=$!
   sleep 5
-  "$pgate" --profile carol admin lock alice --reason "e2e: lock during a session" >/dev/null
+  "$pyle" --profile carol admin lock alice --reason "e2e: lock during a session" >/dev/null
   ended lock_during_session "$held" "$started" 25 'lock|terminat|closed'
   refused locked_user 'lock' -- psql_as "$work/creds/alice" demo demo_ro -c 'select 1'
-  "$pgate" --profile carol admin unlock alice >/dev/null
+  "$pyle" --profile carol admin unlock alice >/dev/null
   if out="$(psql_as "$work/creds/alice" demo demo_ro -c 'select 1' 2>&1)" && [[ "$out" == 1 ]]; then
     record security direct unlocked_user ok
   else
@@ -243,14 +243,14 @@ if ! skipped security; then
 
   # A role asked for (docs/access/access-requests.md): alice may ask for demo_rw,
   # bob answers, and the access ends $access_ttl seconds later.
-  request="$("$pgate" --profile alice request create --database demo --role demo_rw \
+  request="$("$pyle" --profile alice request create --database demo --role demo_rw \
     --ttl "${access_ttl}s" --reason "e2e: write for a moment" \
     | sed -n 's/^Request \([^ ]*\) sent.*/\1/p')" || true
   refused access_not_approved_yet 'not allowed' -- \
     psql_as "$work/creds/alice" demo demo_rw -c 'select 1'
   refused access_own_request 'own request' -- \
-    "$pgate" --profile alice admin approve "${request:-none}"
-  if out="$("$pgate" --profile bob admin approve "${request:-none}" 2>&1)"; then
+    "$pyle" --profile alice admin approve "${request:-none}"
+  if out="$("$pyle" --profile bob admin approve "${request:-none}" 2>&1)"; then
     record security direct access_approved ok "$out"
   else
     record security direct access_approved fail "$out"
@@ -262,7 +262,7 @@ if ! skipped security; then
   refused access_expired 'not allowed' -- \
     psql_as "$work/creds/alice" demo demo_rw -c 'select 1'
 
-  # A certificate of $short_ttl seconds, from the second pgated; the first one
+  # A certificate of $short_ttl seconds, from the second pyled; the first one
   # trusts the same CA.
   login alice-short alice "$short_api_port"
   started=$(date +%s)
@@ -280,16 +280,16 @@ cli
 if ! skipped load; then
   say "load"
   postgres_env="PGHOST=$gateway PGPORT=5441 PGSSLMODE=require PGPASSWORD=e2e_rw"
-  pgated_env="PGHOST=$gateway PGPORT=$pg_port PGSSLMODE=verify-full"
+  pyled_env="PGHOST=$gateway PGPORT=$pg_port PGSSLMODE=verify-full"
   # shellcheck disable=SC2086
   in_container "$pg_image" - $postgres_env PGDATABASE=e2e PGUSER=e2e_rw -- \
     pgbench -i -q -s 5 >"$work/out/pgbench-init.log" 2>&1 || die "pgbench -i failed"
   # shellcheck disable=SC2086
   {
     bench postgres_8 8 15 $postgres_env
-    bench pgated_8 8 15 creds $pgated_env
+    bench pyled_8 8 15 creds $pyled_env
     bench postgres_many "$sessions" 20 $postgres_env
-    bench pgated_many "$sessions" 20 creds $pgated_env
+    bench pyled_many "$sessions" 20 creds $pyled_env
   }
 fi
 

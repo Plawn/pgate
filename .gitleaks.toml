@@ -1,0 +1,18 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "private-key"
+
+# Fixed negative CSR fixture. The quality job also checks its exact digest.
+# Recheck by 2027-01-31. Remove when the test can synthesize its CSR.
+[[rules.allowlists]]
+description = "Throwaway RSA fixture for the rejected-CSR test"
+paths = ['''^crates/pyle-ca/tests/rsa-test-key\.pem$''']
+
+[[rules.allowlists]]
+description = "Literal redaction markers in the PEM configuration test"
+condition = "AND"
+paths = ['''^crates/pyle-proxy/tests/config_schema\.rs$''']
+regexTarget = "match"
+regexes = ['''^-----BEGIN PRIVATE KEY-----[\s\\n",]*TOPSECRETKEY[123][\s\\n",]*-----END PRIVATE KEY-----$''']

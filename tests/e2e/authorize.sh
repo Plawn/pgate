@@ -6,10 +6,10 @@ url=""
 for _ in $(seq 1 100); do
   url="$(grep -Eo 'https?://[^ ]+/protocol/openid-connect/auth[^ ]*' "$log" | head -1 || true)"
   [[ -n "$url" ]] && break
-  kill -0 "$cli" 2>/dev/null || { echo "pgate login exited early" >&2; exit 1; }
+  kill -0 "$cli" 2>/dev/null || { echo "pyle login exited early" >&2; exit 1; }
   sleep 0.1
 done
-[[ -n "$url" ]] || { echo "pgate login printed no URL" >&2; exit 1; }
+[[ -n "$url" ]] || { echo "pyle login printed no URL" >&2; exit 1; }
 
 page="$(curl -sS -c "$jar" "$url")"
 action="$(printf '%s' "$page" | sed -n 's/.*<form[^>]*action="\([^"]*\)".*/\1/p' | head -1 | sed 's/&amp;/\&/g')"

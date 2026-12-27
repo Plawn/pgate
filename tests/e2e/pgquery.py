@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """`pgquery.py <url> <sql>`: the first row of a query, its columns separated
 by spaces, over a connection with a local password and no TLS, which is what a URL of
-`pgate run` leads to. For cli-run.sh, which has no PostgreSQL client on the
+`pyle run` leads to. For cli-run.sh, which has no PostgreSQL client on the
 host to count on."""
 import socket
 import struct

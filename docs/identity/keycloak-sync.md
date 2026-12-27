@@ -1,18 +1,18 @@
 # Suivre Keycloak entre deux connexions
 
-Un certificat pgate est une photographie : qui était l'utilisateur, et dans
-quels groupes, au moment du `pgate login`. Sans rien d'autre, un compte
+Un certificat pyle est une photographie : qui était l'utilisateur, et dans
+quels groupes, au moment du `pyle login`. Sans rien d'autre, un compte
 désactivé dans Keycloak ou sorti d'un groupe garde ce que dit la photographie
 jusqu'à son expiration (8 h par défaut).
 
-`pgated` interroge donc Keycloak à intervalle régulier et applique ce qu'il
+`pyled` interroge donc Keycloak à intervalle régulier et applique ce qu'il
 répond. Keycloak est une implémentation de l'interface `Directory`
-(`crates/pgate-proxy/src/directory_sync`) : ce qui est fait d'une réponse ne
-dépend pas de sa source, et un annuaire peut aussi prévenir `pgated` au lieu
+(`crates/pyle-proxy/src/directory_sync`) : ce qui est fait d'une réponse ne
+dépend pas de sa source, et un annuaire peut aussi prévenir `pyled` au lieu
 d'être interrogé ([Webhook de l'annuaire](sync-webhook.md)).
 
 
-| Dans Keycloak | Effet dans pgate | Délai |
+| Dans Keycloak | Effet dans pyle | Délai |
 |---|---|---|
 | Compte désactivé ou supprimé | identité **verrouillée** : plus de certificat, plus de connexion, sessions fermées ([Révocation](../access/revocation.md)) | ≤ `interval_secs` + quelques secondes |
 | Compte réactivé | le verrou posé par la synchronisation est levé (jamais celui d'un administrateur) | idem |
@@ -31,7 +31,7 @@ Seulement les identités qui ont quelque chose à perdre :
 - celles que la synchronisation a verrouillées, pour voir leur retour.
 
 Le realm n'est jamais parcouru : le coût suit le nombre de personnes actives
-sur pgate, pas la taille de l'annuaire. Chaque identité coûte deux requêtes
+sur pyle, pas la taille de l'annuaire. Chaque identité coûte deux requêtes
 par cycle (`GET users/{id}`, `GET users/{id}/groups`), faites l'une après
 l'autre. Un `404` sur la première en coûte une troisième, `GET users/count` :
 « compte supprimé » n'est cru que d'un realm qui répond.
@@ -46,7 +46,7 @@ ferment leurs sessions dans la seconde, au pire au bout de `resync_secs`.
 ## Sortie d'un groupe
 
 Une session est ouverte parce qu'une règle de la politique l'a permise ;
-`pgated` retient les groupes de l'utilisateur qui la permettaient. Quand
+`pyled` retient les groupes de l'utilisateur qui la permettaient. Quand
 Keycloak ne confirme plus l'un d'eux :
 
 - une session qu'un **autre** de ses groupes permet encore continue ;
@@ -56,11 +56,11 @@ Keycloak ne confirme plus l'un d'eux :
 - le certificat, lui, nomme toujours le groupe : il n'est plus cru sur ce
   point. Une nouvelle connexion est autorisée comme si le groupe n'y figurait
   pas, et le refus éventuel rappelle pourquoi ;
-- `pgate db ls` n'a pas besoin du retrait : il lit les groupes de l'access
+- `pyle db ls` n'a pas besoin du retrait : il lit les groupes de l'access
   token, qui a au plus 5 min.
 
 Le retrait vaut pour les certificats émis **avant** lui. Si l'utilisateur
-retrouve le groupe, un `pgate login` suffit : le nouveau certificat est
+retrouve le groupe, un `pyle login` suffit : le nouveau certificat est
 postérieur au retrait, et Keycloak s'en est porté garant à nouveau.
 
 Un retrait n'est pas un verrou : l'identité reste libre, ses autres accès ne
@@ -74,10 +74,10 @@ valides aussi. « Pas de réponse » n'est jamais lu comme « compte supprimé �
 un `404` n'est cru que si le realm répond par ailleurs (une URL d'admin fausse
 répond `404` à tout).
 
-C'est l'inverse de la base d'état, où `pgated` échoue fermé : couper toutes
+C'est l'inverse de la base d'état, où `pyled` échoue fermé : couper toutes
 les sessions de l'entreprise parce que le SSO redémarre serait pire que le mal.
 La contrepartie est qu'**une panne de Keycloak suspend la révocation
-automatique** — le verrou manuel (`pgate admin lock`) reste disponible, et les
+automatique** — le verrou manuel (`pyle admin lock`) reste disponible, et les
 certificats bornent toujours l'exposition. D'où l'alerte.
 
 ### Métriques et alerte
@@ -86,14 +86,14 @@ Exposées sur `/metrics` quand la synchronisation est configurée :
 
 | Métrique | Sens |
 |---|---|
-| `pgate_directory_sync_up` | `0` si le dernier cycle de cette instance a échoué, `1` sinon (y compris quand une autre instance tient le bail). Un bail qui n'a pas pu être pris (base d'état injoignable) saute le cycle avec un avertissement, sans toucher à cette métrique ni à la suivante |
-| `pgate_directory_sync_failures_total` | cycles interrompus |
-| `pgate_directory_sync_last_success_timestamp_seconds` | fin du dernier cycle complet de cette instance ; `0` : aucun |
+| `pyle_directory_sync_up` | `0` si le dernier cycle de cette instance a échoué, `1` sinon (y compris quand une autre instance tient le bail). Un bail qui n'a pas pu être pris (base d'état injoignable) saute le cycle avec un avertissement, sans toucher à cette métrique ni à la suivante |
+| `pyle_directory_sync_failures_total` | cycles interrompus |
+| `pyle_directory_sync_last_success_timestamp_seconds` | fin du dernier cycle complet de cette instance ; `0` : aucun |
 
 Alerte conseillée, sur l'ensemble des instances (une seule tient le bail) :
 
 ```promql
-time() - max(pgate_directory_sync_last_success_timestamp_seconds) > 120
+time() - max(pyle_directory_sync_last_success_timestamp_seconds) > 120
 ```
 
 Dans les logs : une erreur `cannot follow Keycloak: …` au premier échec (pas à
@@ -106,26 +106,26 @@ chaque cycle), `Keycloak is followed again` au retour.
 Un client confidentiel dont le compte de service lit les utilisateurs et leurs
 groupes, rien d'autre. Dans le realm :
 
-1. *Clients → Create* : ID `pgate-sync`, *Client authentication* activé, tous
+1. *Clients → Create* : ID `pyle-sync`, *Client authentication* activé, tous
    les flows décochés sauf **Service accounts roles**.
 2. Onglet *Credentials* : copier le *Client secret*.
 3. Onglet *Service accounts roles → Assign role* → filtrer par client →
    `realm-management` **`view-users`**. C'est le seul rôle nécessaire ; ne pas
    donner `manage-users` ni `realm-admin`.
-4. *Client scopes → pgate-sync-dedicated → Scope* : désactiver *Full scope
+4. *Client scopes → pyle-sync-dedicated → Scope* : désactiver *Full scope
    allowed*, puis *Assign role* → `realm-management view-users`.
 
-Le realm de développement contient ce client (secret `pgate-sync-dev-secret`).
+Le realm de développement contient ce client (secret `pyle-sync-dev-secret`).
 
-### `pgated` (`pgate.keycloak_sync`)
+### `pyled` (`pyle.keycloak_sync`)
 
-`client_id`, `client_secret` (`PGATE_KEYCLOAK_SYNC_SECRET` ; vide = Keycloak
+`client_id`, `client_secret` (`PYLE_KEYCLOAK_SYNC_SECRET` ; vide = Keycloak
 n'est pas suivi), `interval_secs`, `timeout_secs` et `admin_url` : voir
-[Configuration de référence](../deploy/configuration.md#pgatekeycloak_sync--suivi-de-keycloak).
+[Configuration de référence](../deploy/configuration.md#pylekeycloak_sync--suivi-de-keycloak).
 
 ## Audit
 
-Sur `pgate::audit` :
+Sur `pyle::audit` :
 
 - `identity_locked` avec `author = directory-sync` et `reason` =
   `disabled in Keycloak` ou `deleted from Keycloak` ; `identity_unlocked`
@@ -135,7 +135,7 @@ Sur `pgate::audit` :
   `reason = membership_changed` ;
 - `pg_access_denied` porte `withdrawn` quand le refus vient d'un groupe retiré.
 
-Ces verrous apparaissent dans `pgate admin locks` (colonne `BY` :
+Ces verrous apparaissent dans `pyle admin locks` (colonne `BY` :
 `directory-sync`) et expirent seuls au bout de la durée d'un certificat : passé
 ce délai plus aucun certificat antérieur n'existe, et Keycloak refuse lui-même
 la connexion d'un compte désactivé.
@@ -147,20 +147,20 @@ la connexion d'un compte désactivé.
   utilisateurs paraîtraient supprimés : ne pas activer la synchronisation dans
   ce cas.
 - **Access token encore valide.** Après un retrait, un access token émis avant
-  (5 min de vie) nomme encore le groupe : un `pgate login` silencieux dans cet
+  (5 min de vie) nomme encore le groupe : un `pyle login` silencieux dans cet
   intervalle obtient un certificat qui le porte. Le cycle suivant le retire à
   nouveau ; la fenêtre est d'un intervalle, pendant au plus la durée de vie de
   l'access token. Un compte désactivé n'a pas cette fenêtre : il est verrouillé.
 - **Un retrait par identité.** Deux retraits successifs s'additionnent et
   prennent la date du second : un certificat émis entre les deux perd aussi les
-  groupes du premier jusqu'au prochain `pgate login`. Trop strict un moment,
+  groupes du premier jusqu'au prochain `pyle login`. Trop strict un moment,
   jamais trop laxiste.
 - **Appartenances directes.** `users/{id}/groups` liste les groupes dont
   l'utilisateur est membre direct, comme le mapper du token ; les noms courts
   et les chemins complets sont tous deux reconnus.
-- **Annuaire fédéré (LDAP).** `pgated` lit ce que Keycloak sait : un compte
+- **Annuaire fédéré (LDAP).** `pyled` lit ce que Keycloak sait : un compte
   désactivé dans l'annuaire n'est vu qu'une fois répercuté dans Keycloak.
-- **Le rôle `pgate-admin`** n'est pas concerné : il est lu dans l'access token à
+- **Le rôle `pyle-admin`** n'est pas concerné : il est lu dans l'access token à
   chaque appel de l'API, donc suivi à 5 min près sans synchronisation.
 - Les requêtes sont séquentielles : un cycle dure environ
   2 × (identités actives) × (latence de Keycloak). Au-delà de quelques milliers
@@ -179,7 +179,7 @@ nouveau token porte les groupes du moment.
 |---|---|---|
 | Délai de révocation | ≈ 30 s, réglable | la durée du certificat : 5 à 15 min, au-dessus de l'objectif de 2 min |
 | Sessions ouvertes | fermées dès le changement, les autres ne sont pas touchées | le protocole PostgreSQL n'a aucun moyen de présenter un nouveau certificat en cours de session : soit **toutes** les sessions sont coupées à chaque expiration (requêtes longues, pools et `pg_dump` impossibles), soit elles survivent à leur certificat — et il n'y a plus de révocation pour elles, ce qui est précisément le besoin |
-| Clients | rien à changer | un processus doit tourner en permanence sur le poste pour renouveler ; les outils qui lisent les fichiers de certificat (`pgate db env`, DBeaver) voient ces fichiers changer sous eux |
+| Clients | rien à changer | un processus doit tourner en permanence sur le poste pour renouveler ; les outils qui lisent les fichiers de certificat (`pyle db env`, DBeaver) voient ces fichiers changer sous eux |
 | Keycloak en panne | la révocation automatique est suspendue, le travail continue (jusqu'à 8 h) | plus personne ne se connecte au bout de 5–15 min |
 | Privilèges | un compte de service en lecture sur les utilisateurs | aucun accès à l'API d'admin |
 | Charge sur Keycloak | 2 requêtes par identité active et par cycle | 1 refresh par utilisateur et par durée de certificat |
@@ -190,7 +190,7 @@ déjà ouverte — sans fermer aussi celles de tout le monde, et ils font de
 Keycloak une dépendance de disponibilité à 5 minutes. La synchronisation est
 donc retenue.
 
-Les deux se combinent : réduire `pgate.ca.cert_ttl_secs` (1 à 2 h ;
-`pgate login` renouvelle déjà sans navigateur tant que la session SSO vit)
+Les deux se combinent : réduire `pyle.ca.cert_ttl_secs` (1 à 2 h ;
+`pyle login` renouvelle déjà sans navigateur tant que la session SSO vit)
 réduit ce qu'une panne de Keycloak laisse passer. Les sessions restent bornées
 par leur certificat : c'est aussi la durée maximale d'une session.

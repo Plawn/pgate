@@ -1,22 +1,22 @@
 # What this site adds to the configuration of the image: its databases and
-# who may reach them. Mounted as /etc/pgate/application-site.yaml and laid
-# over /etc/pgate/application.yaml key by key.
+# who may reach them. Mounted as /etc/pyle/application-site.yaml and laid
+# over /etc/pyle/application.yaml key by key.
 #
 # ${file:…} reads a Docker secret; ${VAR} an environment variable.
 
-pgate:
+pyle:
   databases:
     app:
       host: app-db.internal
       port: 5432
       dbname: app
       tls: verify-full
-      tls_ca: /run/secrets/pgate_app_db_ca
+      tls_ca: /run/secrets/pyle_app_db_ca
       roles:
         app_ro:
-          password: ${file:/run/secrets/pgate_app_ro_password}
+          password: ${file:/run/secrets/pyle_app_ro_password}
         app_rw:
-          password: ${file:/run/secrets/pgate_app_rw_password}
+          password: ${file:/run/secrets/pyle_app_rw_password}
 
   # Deny by default: a Keycloak group opens roles of one database.
   policy:
@@ -29,8 +29,8 @@ pgate:
         roles: [app_ro, app_rw]
 
   keycloak_sync:
-    client_secret: ${file:/run/secrets/pgate_keycloak_sync_secret}
+    client_secret: ${file:/run/secrets/pyle_keycloak_sync_secret}
 
   store:
-    # One line: postgres://pgate:<password>@state-db.internal/pgate?sslmode=verify-full
-    url: ${file:/run/secrets/pgate_store_url}
+    # One line: postgres://pyle:<password>@state-db.internal/pyle?sslmode=verify-full
+    url: ${file:/run/secrets/pyle_store_url}

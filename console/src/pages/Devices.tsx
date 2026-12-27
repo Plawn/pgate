@@ -54,7 +54,7 @@ export default function Devices() {
       <PageHeader
         eyebrow="Now"
         title="Devices"
-        description="Verify the full fingerprint with the owner before approval. Use pgate admin devices approve or revoke in the CLI."
+        description="Verify the full fingerprint with the owner before approval. Use pyle admin devices approve or revoke in the CLI."
         actions={<RefreshButton onClick={() => void refetch()} busy={inventory.loading} />}
       />
       <Listing of={inventory}>

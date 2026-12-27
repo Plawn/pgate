@@ -1,12 +1,12 @@
-# Sorties JSON de `pgate`
+# Sorties JSON de `pyle`
 
 Pour un script ou un agent : `--json`, option globale, fait écrire à une
 commande **un seul document JSON** sur stdout, et ses erreurs en JSON sur
-stderr. Le code de sortie dit le genre d'échec ([CLI `pgate`](cli.md#codes-de-sortie)).
+stderr. Le code de sortie dit le genre d'échec ([CLI `pyle`](cli.md#codes-de-sortie)).
 
 ```sh
-pgate --json db query demo 'select id, name from widgets' | jq '.rows[]'
-pgate db ls --json
+pyle --json db query demo 'select id, name from widgets' | jq '.rows[]'
+pyle db ls --json
 ```
 
 ## Diagnostic
@@ -55,27 +55,27 @@ Sur stderr, stdout restant vide :
 | `denied` | 4 | refus de la politique (base, rôle, action) |
 | `locked` | 5 | identité verrouillée par un administrateur |
 | `step_up_required` | 6 | la base demande un login plus fort ou plus récent |
-| `unreachable` | 7 | `pgated`, Keycloak ou la base hors d'atteinte |
+| `unreachable` | 7 | `pyled`, Keycloak ou la base hors d'atteinte |
 
 `hint` vaut `null` quand il n'y a pas d'indice. Une erreur venue de
 PostgreSQL ajoute `"sqlstate"` (`"42P01"`, `"25006"`…) et, s'il y en a un,
 `"detail"`.
 
-`pgate status --json` sur un certificat expiré écrit **les deux** : le
+`pyle status --json` sur un certificat expiré écrit **les deux** : le
 document sur stdout, puis l'erreur `certificate_expired` sur stderr, sortie 3.
 
-## `pgate status`
+## `pyle status`
 
 ```json
 {"version":1,
- "profile":{"name":"pgate.example.com","source":{"type":"profile"}},
- "server":"https://pgate.example.com","user":"alice","sub":"…",
+ "profile":{"name":"pyle.example.com","source":{"type":"profile"}},
+ "server":"https://pyle.example.com","user":"alice","sub":"…",
  "groups":["db-app-read"],"admin":false,
  "certificate":{"serial":"…","not_after":1767225600,"expires_in_secs":28700,"expired":false},
  "other_profiles":["staging"],
- "database":{"name":"demo","source":{"type":"file","path":"/src/app/.pgate.toml"}},
+ "database":{"name":"demo","source":{"type":"file","path":"/src/app/.pyle.toml"}},
  "role":null,
- "project":{"file":"/src/app/.pgate.toml","used":true,"server":"https://pgate.example.com",
+ "project":{"file":"/src/app/.pyle.toml","used":true,"server":"https://pyle.example.com",
             "databases":[{"alias":"app","database":"demo","role":null,"variable":"DATABASE_URL","default":true}]}}
 ```
 
@@ -85,7 +85,7 @@ Un `role` choisi a la forme de `database` : `{"name":"demo_ro","source":{…}}`.
 `file` (avec `path`) ou `profile`. `database`, `role` et `project` sont
 `null` quand rien ne les fixe.
 
-## `pgate db ls`
+## `pyle db ls`
 
 ```json
 {"version":1,"databases":[
@@ -97,7 +97,7 @@ Un `role` choisi a la forme de `database` : `{"name":"demo_ro","source":{…}}`.
 
 `step_up` est `null` pour une base sans exigence ([Authentification renforcée par base](../access/step-up.md)).
 
-## `pgate db query`
+## `pyle db query`
 
 ```json
 {"version":1,"database":"demo","role":"demo_ro","read_only":true,
@@ -135,13 +135,13 @@ Les valeurs, par type :
 | tableau | tableau JSON, imbriqué pour plusieurs dimensions |
 | domaine | la valeur de son type de base |
 
-Les types que `pgate` ne décode pas — **intervalles (`int4range`,
+Les types que `pyle` ne décode pas — **intervalles (`int4range`,
 `tstzrange`…), types composites (lignes, `record`)**, géométrie, types
 d'extensions — arrivent en chaîne si leur forme binaire est du texte lisible,
 sinon en `bytea` (`"\\x…"`). Les convertir en texte dans la requête :
 `select during::text from bookings`.
 
-## `pgate db schema`
+## `pyle db schema`
 
 ```json
 {"version":1,"database":"demo","role":"demo_ro","schemas":[
@@ -163,7 +163,7 @@ l'expression SQL de la valeur par défaut, ou `null`. Les schémas système
 omis. Le catalogue montre toutes les tables, y compris celles que le rôle ne
 peut pas lire.
 
-## `pgate request ls` et `pgate request create`
+## `pyle request ls` et `pyle request create`
 
 `request ls` (comme `admin requests`) : `{"version":1,"requests":[…]}` ;
 `request create` : `{"version":1,"request":{…}}`. Une demande :
@@ -179,30 +179,30 @@ peut pas lire.
 `decided_at`, `expires_at` et `note` (raison d'un refus) sont `null` tant
 qu'ils n'ont pas de sens.
 
-## `pgate admin locks` et `pgate admin sessions`
+## `pyle admin locks` et `pyle admin sessions`
 
 ```json
 {"version":1,"locks":[{"sub":"…","username":"alice","reason":"…","author":"carol",
                        "created_at":1767225600,"expires_at":null}]}
 {"version":1,"sessions":[{"id":"…","sub":"…","username":"alice","database":"demo",
-  "role":"demo_ro","client_addr":"10.0.0.5:51234","application_name":"pgate-cli/query",
-  "started_at":1767225600,"expires_at":1767254400,"instance":"pgated-0"}]}
+  "role":"demo_ro","client_addr":"10.0.0.5:51234","application_name":"pyle-cli/query",
+  "started_at":1767225600,"expires_at":1767254400,"instance":"pyled-0"}]}
 ```
 
 `application_name` est ce que le client a déclaré, `null` s'il n'a rien dit :
 une déclaration, pas une preuve ([Audit et observabilité](../observability/audit.md)).
 
-## `pgate admin audit`
+## `pyle admin audit`
 
 ```json
 {"version":1,"persisted":true,"events":[
-  {"at_ms":1767225600123,"instance":"pgated-0","event":"pg_session_start","sub":"…",
+  {"at_ms":1767225600123,"instance":"pyled-0","event":"pg_session_start","sub":"…",
    "username":"alice","session":"…","database":"demo",
-   "detail":{"role":"demo_ro","application_name":"pgate-cli/query"}}]}
+   "detail":{"role":"demo_ro","application_name":"pyle-cli/query"}}]}
 ```
 
 Les événements vont **du plus ancien au plus récent** (l'inverse de la
-table). `persisted` est `false` quand `pgated` ne garde pas la piste en base :
+table). `persisted` est `false` quand `pyled` ne garde pas la piste en base :
 ce sont alors les derniers événements de l'instance qui a répondu. `detail`
 dépend de l'événement ([Audit et observabilité](../observability/audit.md#la-piste-daudit)).
 

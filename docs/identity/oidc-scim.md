@@ -1,43 +1,43 @@
 # OIDC générique et SCIM 2.0
 
-Au-delà de Keycloak, `pgated` prend en charge tout fournisseur d'identité **OIDC standard** (Okta, Microsoft Entra ID, Google Workspace, Ping, OneLogin…) ainsi qu'un serveur **SCIM 2.0** (`/scim/v2`, RFC 7643 / 7644) pour le provisionnement et la révocation en temps réel.
+Au-delà de Keycloak, `pyled` prend en charge tout fournisseur d'identité **OIDC standard** (Okta, Microsoft Entra ID, Google Workspace, Ping, OneLogin…) ainsi qu'un serveur **SCIM 2.0** (`/scim/v2`, RFC 7643 / 7644) pour le provisionnement et la révocation en temps réel.
 
-## Mapping des claims OIDC (`pgate.auth`)
+## Mapping des claims OIDC (`pyle.auth`)
 
 ```yaml
-pgate:
+pyle:
   auth:
     issuer: "https://corp.okta.com/oauth2/default"
     jwks_url: "https://corp.okta.com/oauth2/default/v1/keys"
-    audience: "pgate-api"
-    cli_client_id: "pgate-cli"
+    audience: "pyle-api"
+    cli_client_id: "pyle-cli"
     # Chemin de claim simple ou imbriqué ("groups", "roles", "realm_access.roles")
     groups_claim: "groups"
     # Claim du nom d'utilisateur ("preferred_username", "email", "upn")
     username_claim: "email"
-    # Groupes IdP accordant le rôle d'administration pgate (sans dépendre des rôles client Keycloak)
+    # Groupes IdP accordant le rôle d'administration pyle (sans dépendre des rôles client Keycloak)
     admin_groups:
-      - "pgate-admins"
+      - "pyle-admins"
 ```
 
-- **Révocation immédiate des droits admin** : si un administrateur reçoit ses droits via `admin_groups` et est retiré de ce groupe, `pgated` recalcule ses droits effectifs après retrait de groupe à chaque appel `/api/v1/admin/*`, même si son JWT n'est pas encore expiré.
-- **Compatibilité Keycloak** : sans ces clés, `pgated` conserve les valeurs par défaut (`groups`, `preferred_username`, `admin_role: pgate-admin`).
+- **Révocation immédiate des droits admin** : si un administrateur reçoit ses droits via `admin_groups` et est retiré de ce groupe, `pyled` recalcule ses droits effectifs après retrait de groupe à chaque appel `/api/v1/admin/*`, même si son JWT n'est pas encore expiré.
+- **Compatibilité Keycloak** : sans ces clés, `pyled` conserve les valeurs par défaut (`groups`, `preferred_username`, `admin_role: pyle-admin`).
 
 ## Serveur SCIM 2.0 (`/scim/v2`)
 
-Activer SCIM 2.0 nécessite une base d'état PostgreSQL (`pgate.store.url`) et un jeton dédié :
+Activer SCIM 2.0 nécessite une base d'état PostgreSQL (`pyle.store.url`) et un jeton dédié :
 
 ```yaml
-pgate:
+pyle:
   scim:
-    bearer_token: "${PGATE_SCIM_BEARER_TOKEN}"
+    bearer_token: "${PYLE_SCIM_BEARER_TOKEN}"
     # Par défaut false : exige que externalId corresponde au `sub` OIDC canonique.
     allow_username_as_sub: false
 ```
 
 ### Routes exposées
 
-Toutes les routes exigent `Authorization: Bearer <pgate.scim.bearer_token>` (comparaison en temps constant) :
+Toutes les routes exigent `Authorization: Bearer <pyle.scim.bearer_token>` (comparaison en temps constant) :
 
 | Route | Rôle |
 |---|---|

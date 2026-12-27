@@ -1,0 +1,47 @@
+[package]
+name = "pyle-cli"
+default-run = "pyle"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pyle"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+pyle-policy.workspace = true
+pyle-audit.workspace = true
+serde_yaml = "0.9"
+reqwest = {version="0.13",default-features=false,features=["query"]}
+sqlx = {version="0.9",default-features=false,features=["mysql","runtime-tokio"]}
+futures-util = "0.3"
+pyle-client.workspace = true
+pyle-ca.workspace = true
+db-catalog.workspace = true
+pyle-common = { workspace = true }
+clap = { workspace = true, features = ["env"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+open = "5"
+time = "0.3"
+url = "2"
+tokio = { version = "1", default-features = false, features = ["rt", "net", "io-util", "time", "signal"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
+tokio-postgres = { version = "0.7.19", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+# `pyle run` passes SIGTERM on to its command.
+rustix = { version = "1", features = ["process"] }
+
+[dev-dependencies]
+base64 = "0.23"
+sha2 = "0.11"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rcgen = "0.14"
+x509-parser = "0.18"

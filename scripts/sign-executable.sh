@@ -12,7 +12,7 @@ esac
 test -f "$2"
 work=$(mktemp -d)
 trap 'rm -f "$work/message" "$work/signature" "$work/public.der"; rmdir "$work"' EXIT
-printf 'pgate-v1:%s\n' "$1" >"$work/message"
+printf 'pyle-v1:%s\n' "$1" >"$work/message"
 openssl dgst -sha256 -binary <"$2" >>"$work/message"
 openssl pkeyutl -sign -rawin -inkey "$3" -in "$work/message" -out "$work/signature"
 openssl pkey -in "$3" -pubout -outform DER -out "$work/public.der"

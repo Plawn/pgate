@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # The web console (docs/observability/console.md), for run.sh which sources this file: the
-# page pgated serves, the login of its Keycloak client, what its token reads
+# page pyled serves, the login of its Keycloak client, what its token reads
 # and what it is refused.
 # shellcheck shell=bash disable=SC2154
 
 # A token of the realm for the console, as its page gets one: Authorization
-# Code + PKCE on the client pgated names. Nothing listens on the redirect
+# Code + PKCE on the client pyled names. Nothing listens on the redirect
 # address: the code is read from the redirection.
 console_token() { # user
   local client="$1"
-  PGATE_CLIENT_ID="$console_client" KEYCLOAK_URL="$keycloak" \
-    PGATE_REDIRECT_URI="http://localhost:8080/console/auth/callback" \
+  PYLE_CLIENT_ID="$console_client" KEYCLOAK_URL="$keycloak" \
+    PYLE_REDIRECT_URI="http://localhost:8080/console/auth/callback" \
     "$root/dev/keycloak/token.sh" "$client" \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])'
 }
@@ -28,7 +28,7 @@ console() {
   # The page, at the address a browser and Keycloak use, and one of its routes.
   headers="$(curl -sS -D - -o "$work/out/console.html" "$api/console/" | tr -d '\r')"
   page="$(cat "$work/out/console.html")"
-  if [[ "$page" == *"<title>pgate console</title>"* ]] \
+  if [[ "$page" == *"<title>pyle console</title>"* ]] \
     && grep -qi "^content-security-policy: .*connect-src 'self' $keycloak;" <<<"$headers" \
     && grep -qi '^x-frame-options: DENY' <<<"$headers" \
     && [[ "$(curl -sS "$api/console/audit")" == "$page" ]]; then
@@ -68,13 +68,13 @@ console() {
   status="$(console_status "$carol" POST /api/v1/admin/locks -H 'Content-Type: application/json' \
     -d '{"user":"bob","reason":"e2e: from the console"}')"
   if [[ "$status" == 403 ]] && grep -q 'read-only' "$work/out/console.json" \
-    && ! "$pgate" --profile carol admin locks | grep -q 'e2e: from the console'; then
+    && ! "$pyle" --profile carol admin locks | grep -q 'e2e: from the console'; then
     record security direct console_write_refused ok "$(cut -c1-120 "$work/out/console.json")"
   else
     record security direct console_write_refused fail "$status $(cut -c1-200 "$work/out/console.json")"
   fi
   for _ in $(seq 1 25); do
-    out="$("$pgate" --profile carol admin audit --event console_write_refused --limit 1 --json 2>&1)" || true
+    out="$("$pyle" --profile carol admin audit --event console_write_refused --limit 1 --json 2>&1)" || true
     [[ "$out" == *"/api/v1/admin/locks"* ]] && break
     sleep 0.2
   done

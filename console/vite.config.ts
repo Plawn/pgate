@@ -2,8 +2,8 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import solid from "vite-plugin-solid";
 
-// Served by pgated under /console (crates/pgate-proxy/src/console). `bun run
-// dev` serves the page alone and sends the API calls to a local pgated.
+// Served by pyled under /console (crates/pyle-proxy/src/console). `bun run
+// dev` serves the page alone and sends the API calls to a local pyled.
 export default defineConfig({
   plugins: [solid(), tailwindcss()],
   base: "/console/",

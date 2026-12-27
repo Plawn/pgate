@@ -22,11 +22,11 @@ export default function Gate(props: { children: JSX.Element }) {
       </Match>
       <Match when={status() === "anonymous"}>
         <div class="gate">
-          <h1 class="page-title">pgate console</h1>
+          <h1 class="page-title">pyle console</h1>
           <p class="text-sm leading-6 opacity-60">
-            Open sessions, locks, access requests and the audit trail, for the pgate
+            Open sessions, locks, access requests and the audit trail, for the pyle
             administrators. Read-only: locking, closing a session and answering a request
-            stay in the <code>pgate</code> CLI.
+            stay in the <code>pyle</code> CLI.
           </p>
           <Show when={problem() || failure()}>
             <Alert type="warning">{failure() || problem()}</Alert>
@@ -39,7 +39,7 @@ export default function Gate(props: { children: JSX.Element }) {
       <Match when={status() === "refused"}>
         <div class="gate">
           <h1 class="page-title">Not for this account</h1>
-          <Alert type="error" title="The console is for the pgate administrators">
+          <Alert type="error" title="The console is for the pyle administrators">
             {problem()}
           </Alert>
           <Show when={failure()}>
@@ -52,7 +52,7 @@ export default function Gate(props: { children: JSX.Element }) {
       </Match>
       <Match when={status() === "error"}>
         <div class="gate">
-          <h1 class="page-title">pgate console</h1>
+          <h1 class="page-title">pyle console</h1>
           <Alert type="error" title="The console cannot start">
             {problem()}
           </Alert>

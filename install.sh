@@ -1,15 +1,15 @@
 #!/bin/sh
-# Installs the `pgate` CLI from a GitHub release (Linux, macOS).
+# Installs the `pyle` CLI from a GitHub release (Linux, macOS).
 #
 #   curl -fsSL https://github.com/Plawn/pgate/releases/latest/download/install.sh | sh
 #
-#   PGATE_VERSION      a release tag (v0.1.0); default: the latest release
-#   PGATE_INSTALL_DIR  where the binary goes; default: ~/.local/bin
-#   PGATE_REPO         owner/name of the repository; default: Plawn/pgate
+#   PYLE_VERSION      a release tag (v0.1.0); default: the latest release
+#   PYLE_INSTALL_DIR  where the binary goes; default: ~/.local/bin
+#   PYLE_REPO         owner/name of the repository; default: Plawn/pgate
 set -eu
 
-repo="${PGATE_REPO:-Plawn/pgate}"
-dir="${PGATE_INSTALL_DIR:-$HOME/.local/bin}"
+repo="${PYLE_REPO:-Plawn/pgate}"
+dir="${PYLE_INSTALL_DIR:-$HOME/.local/bin}"
 base="https://github.com/$repo/releases"
 
 fail() {
@@ -28,17 +28,17 @@ case "$(uname -m)" in
     *) fail "unsupported architecture $(uname -m)" ;;
 esac
 
-version="${PGATE_VERSION:-}"
+version="${PYLE_VERSION:-}"
 if [ -z "$version" ]; then
     # /releases/latest redirects to /releases/tag/<tag>.
     version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$base/latest" | sed 's|.*/tag/||')
     case "$version" in
         v*) ;;
-        *) fail "cannot find the latest release of $repo; set PGATE_VERSION" ;;
+        *) fail "cannot find the latest release of $repo; set PYLE_VERSION" ;;
     esac
 fi
 
-archive="pgate-$version-$arch-$os.tar.gz"
+archive="pyle-$version-$arch-$os.tar.gz"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -59,20 +59,20 @@ fi
 
 tar -xzf "$tmp/$archive" -C "$tmp"
 mkdir -p "$dir"
-# Replaced in one step: a running pgate keeps the file it started from.
-mv -f "$tmp/pgate" "$dir/pgate.new"
-chmod 755 "$dir/pgate.new"
-mv -f "$dir/pgate.new" "$dir/pgate"
-if [ -f "$tmp/pgate-session" ]; then
-    chmod 755 "$tmp/pgate-session"
-    mv -f "$tmp/pgate-session" "$dir/pgate-session"
+# Replaced in one step: a running pyle keeps the file it started from.
+mv -f "$tmp/pyle" "$dir/pyle.new"
+chmod 755 "$dir/pyle.new"
+mv -f "$dir/pyle.new" "$dir/pyle"
+if [ -f "$tmp/pyle-session" ]; then
+    chmod 755 "$tmp/pyle-session"
+    mv -f "$tmp/pyle-session" "$dir/pyle-session"
 fi
-if [ -f "$tmp/pgate-agent" ]; then
-    chmod 755 "$tmp/pgate-agent"
-    mv -f "$tmp/pgate-agent" "$dir/pgate-agent"
+if [ -f "$tmp/pyle-agent" ]; then
+    chmod 755 "$tmp/pyle-agent"
+    mv -f "$tmp/pyle-agent" "$dir/pyle-agent"
 fi
 
-echo "Installed $("$dir/pgate" --version) in $dir"
+echo "Installed $("$dir/pyle" --version) in $dir"
 case ":$PATH:" in
     *":$dir:"*) ;;
     *) echo "Add it to your PATH:  export PATH=\"$dir:\$PATH\"" ;;

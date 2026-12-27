@@ -1,0 +1,191 @@
+{
+  "realm": "pyle",
+  "enabled": true,
+  "displayName": "pyle (dev)",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": false,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 36000,
+  "ssoSessionMaxLifespan": 36000,
+  "oauth2DeviceCodeLifespan": 600,
+  "oauth2DevicePollingInterval": 5,
+  "groups": [
+    { "name": "db-app-read" },
+    { "name": "db-app-write" }
+  ],
+  "clients": [
+    {
+      "clientId": "pyle-api",
+      "name": "pyle control API",
+      "description": "Resource server: the audience of pyle tokens. Never logs anyone in.",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    },
+    {
+      "clientId": "pyle-cli",
+      "name": "pyle CLI",
+      "description": "Public native client: Authorization Code + PKCE on a loopback redirect, device flow as a fallback.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://127.0.0.1/*"],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "oauth2.device.authorization.grant.enabled": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "pyle-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "pyle-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "pyle-console",
+      "name": "pyle web console",
+      "description": "Public client of the read-only console pyled serves under /console: Authorization Code + PKCE from the browser. pyled refuses its tokens on every route that writes.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://localhost:8080/console/*", "http://localhost:18080/console/*"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8080/console/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "pyle-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "pyle-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "pyle-sync",
+      "name": "pyle Keycloak synchronization",
+      "description": "Confidential client pyled follows the realm with: its service account reads users and their groups, nothing else. Never logs anyone in.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "pyle-sync-dev-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false
+    }
+  ],
+  "roles": {
+    "client": {
+      "pyle-api": [
+        {
+          "name": "pyle-admin",
+          "description": "Administration commands of pyle (locks, sessions, audit)."
+        }
+      ]
+    }
+  },
+  "clientScopeMappings": {
+    "pyle-api": [
+      { "client": "pyle-cli", "roles": ["pyle-admin"] },
+      { "client": "pyle-console", "roles": ["pyle-admin"] }
+    ],
+    "realm-management": [
+      { "client": "pyle-sync", "roles": ["view-users"] }
+    ]
+  },
+  "users": [
+    {
+      "username": "service-account-pyle-sync",
+      "enabled": true,
+      "serviceAccountClientId": "pyle-sync",
+      "clientRoles": { "realm-management": ["view-users"] }
+    },
+    {
+      "username": "alice",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "alice@pyle.test",
+      "firstName": "Alice",
+      "lastName": "Reader",
+      "credentials": [{ "type": "password", "value": "alice", "temporary": false }],
+      "groups": ["/db-app-read"]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "bob@pyle.test",
+      "firstName": "Bob",
+      "lastName": "Writer",
+      "credentials": [{ "type": "password", "value": "bob", "temporary": false }],
+      "groups": ["/db-app-read", "/db-app-write"]
+    },
+    {
+      "username": "carol",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "carol@pyle.test",
+      "firstName": "Carol",
+      "lastName": "Admin",
+      "credentials": [{ "type": "password", "value": "carol", "temporary": false }],
+      "groups": ["/db-app-write"],
+      "clientRoles": { "pyle-api": ["pyle-admin"] }
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+# Audit préalable PostgreSQL
+
+Sur une cible sensible, `strict_audit` exige une trace locale signée
+avant que le proxy ne relaie une trame client après authentification.
+L’option est absente par défaut. L’[audit asynchrone](audit.md), les
+exports SIEM et l’[enregistrement S3](session-recording.md) restent indépendants.
+
+## Préparer une instance
+
+Réserver un répertoire privé persistant par instance, accessible au compte
+de `pyled`. Utiliser une clé Ed25519 dédiée au journal, distincte des CA et
+de la clé TLS. Exemple de préparation avec OpenSSL dans un répertoire privé
+vide, hors du dépôt et du répertoire des journaux.
+
+```sh
+umask 077
+openssl genpkey -algorithm ED25519 -out audit.pem
+openssl pkcs8 -topk8 -nocrypt -in audit.pem -outform DER -out audit.der
+openssl pkey -in audit.pem -pubout -outform DER | tail -c 32 | openssl base64 -A > audit.pub
+```
+
+Distribuer séparément `audit.pub` aux vérificateurs. Protéger les deux
+fichiers privés. Monter uniquement `audit.der` en lecture seule sur le serveur.
+Ajouter le bloc suivant à la définition existante de la base.
+
+```yaml
+pyle:
+  databases:
+    billing:
+      strict_audit:
+        directory: /var/lib/pyle/audit
+        signing_key_file: /run/secrets/audit.der
+        max_session_bytes: 16777216
+```
+
+La limite inclut les signatures et le reçu final. Minimum de 4 096 octets,
+16 Mio dans cet exemple. Elle s’applique à **une session**. Allouer un volume
+avec quota, surveiller son espace libre et définir une rétention externe.
+Une clé illisible, un répertoire absent ou un moteur différent de PostgreSQL
+empêchent le chargement de la cible.
+
+## Vérifier une session
+
+```sh
+pyle --json audit verify "$SESSION.audit" --public-key "$(cat audit.pub)"
+```
+
+Comparer le champ `session` à l’identifiant attendu dans le journal central.
+Le format `pyle.audit.pg.v1` contient une ligne par reçu, avec une signature
+en base64, une espace et le JSON signé. Le vérificateur contrôle la signature,
+la session, la séquence à partir de zéro, le lien vers la signature précédente
+et les reçus d’ouverture et de fin. Pour tourner la clé, drainer l’instance,
+archiver les reçus avec la référence de la clé publique, changer la clé privée
+et redémarrer. Garder les anciennes clés publiques pendant la rétention.
+
+| Situation | Comportement |
+|---|---|
+| Création ou synchronisation initiale impossible | Refus avant le message de succès au client. |
+| Trame après authentification | Synchronisation du reçu sur disque avant transfert. Un corps de plus de 1 Mio est refusé. |
+| Écriture impossible ou budget épuisé | Interruption de la session. La trame en attente reste locale. Examiner les événements `strict_audit_failed`, `strict_audit_unavailable` et `strict_audit_incomplete`. |
+| Arrêt brutal ou fin non enregistrée | Le fichier sans reçu final échoue à la vérification. Le conserver pour investigation. |
+| S3 indisponible | La validation des reçus locaux reste indépendante du stockage distant. |
+
+Le journal lie sujet, base, rôle et, si disponibles, appareil et demande.
+Il conserve le type et la taille des trames, avec une empreinte SHA-256 du
+corps de Query et Parse. Il ne contient ni SQL en clair, ni valeurs Bind,
+ni contenu COPY, ni lignes de résultats. Les empreintes peuvent révéler
+des requêtes prévisibles. Les autres options de journalisation peuvent
+conserver du SQL en clair.
+
+Un reçu prouve l’enregistrement d’une tentative. Une panne peut survenir
+avant l’exécution ou le commit. La suppression d’un fichier entier ne se voit
+qu’en rapprochant l’inventaire des sessions d’une source indépendante.
+Aucun transfert automatique de ces fichiers ni reprise vers S3 n’est inclus.
+Mesurer la latence des synchronisations avec la charge réelle avant activation.

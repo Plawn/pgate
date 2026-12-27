@@ -42,7 +42,7 @@ export default function Locks() {
       <PageHeader
         eyebrow="Now"
         title="Locks"
-        description="The identities that get no certificate and open no session. The same as `pgate admin locks`; locking and unlocking stay in the CLI."
+        description="The identities that get no certificate and open no session. The same as `pyle admin locks`; locking and unlocking stay in the CLI."
         actions={<RefreshButton onClick={() => void refetch()} busy={held.loading} />}
       />
       <Listing of={held}>

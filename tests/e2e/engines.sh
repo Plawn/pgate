@@ -2,13 +2,13 @@
 # Isolated live adapters. No shared compose project or local profile is used.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-cargo build --locked -p pgate-cli
+cargo build --locked -p pyle-cli
 if [[ ${GATEWAY_TEST:-0} == 1 ]]; then
-  cargo build --locked -p pgate-proxy
+  cargo build --locked -p pyle-proxy
 fi
-cargo test --locked -p pgate-proxy --test engines --no-run
+cargo test --locked -p pyle-proxy --test engines --no-run
 target=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
-export PGATE_TEST_CLI="$target/debug/pgate"
+export PYLE_TEST_CLI="$target/debug/pyle"
 ch=""
 doris=""
 cleanup() {
@@ -32,11 +32,11 @@ docker exec "$doris" mysql -uroot -h127.0.0.1 -P9030 -e "
     CREATE USER 'demo_ro' IDENTIFIED BY 'test-only';
     GRANT SELECT_PRIV ON demo.* TO 'demo_ro';"
 port() { docker port "$1" "$2" | cut -d: -f2; }
-export PGATE_CLICKHOUSE_PORT PGATE_NATIVE_PORT PGATE_DORIS_PORT
-PGATE_CLICKHOUSE_PORT=$(port "$ch" 8123)
-PGATE_NATIVE_PORT=$(port "$ch" 9000)
-PGATE_DORIS_PORT=$(port "$doris" 9030)
-cargo test --locked -p pgate-proxy --test engines -- --include-ignored
+export PYLE_CLICKHOUSE_PORT PYLE_NATIVE_PORT PYLE_DORIS_PORT
+PYLE_CLICKHOUSE_PORT=$(port "$ch" 8123)
+PYLE_NATIVE_PORT=$(port "$ch" 9000)
+PYLE_DORIS_PORT=$(port "$doris" 9030)
+python3 scripts/integration-tests.py engines
 if [[ ${GATEWAY_TEST:-0} == 1 ]]; then
   bash tests/e2e/gateway.sh
 fi

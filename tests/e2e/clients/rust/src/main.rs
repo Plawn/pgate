@@ -1,4 +1,4 @@
-//! tokio-postgres and sqlx against pgated: `pgate-e2e-rust tokio-postgres|sqlx`.
+//! tokio-postgres and sqlx against pyled: `pyle-e2e-rust tokio-postgres|sqlx`.
 //! Connection: the PG* environment. One `RESULT <scenario> <status> <detail>`
 //! line per scenario, like the other clients of tests/e2e/clients.
 
@@ -378,7 +378,7 @@ async fn main() {
         Some("tokio-postgres") => with_tokio_postgres::run().await,
         Some("sqlx") => with_sqlx::run().await,
         _ => {
-            eprintln!("usage: pgate-e2e-rust tokio-postgres|sqlx");
+            eprintln!("usage: pyle-e2e-rust tokio-postgres|sqlx");
             std::process::exit(2);
         }
     }

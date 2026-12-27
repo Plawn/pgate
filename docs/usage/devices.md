@@ -13,19 +13,19 @@ de la personne connectés.
    Utiliser une URL HTTPS stable pour l’API et une base d’état PostgreSQL
    commune. Une instance unique suffit.
 2. Sur le poste administrateur, obtenir le sujet Keycloak exact avec
-   `pgate status` avant la migration, ou dans l’annuaire. Exécuter sous
-   le compte système qui utilisera pgate, avec son trousseau déverrouillé.
+   `pyle status` avant la migration, ou dans l’annuaire. Exécuter sous
+   le compte système qui utilisera pyle, avec son trousseau déverrouillé.
 
    ```sh
-   pgate device id --server https://pgate.example.com --sub "$SUB_ADMIN"
+   pyle device id --server https://pyle.example.com --sub "$SUB_ADMIN"
    ```
 
 3. Reporter le sujet et l’empreinte publique complète dans la configuration
-   de chaque serveur. Conserver la valeur existante de `pgate.store.url`.
+   de chaque serveur. Conserver la valeur existante de `pyle.store.url`.
    Remplacer les deux exemples avant de redémarrer.
 
    ```yaml
-   pgate:
+   pyle:
      devices:
        mode: manual
        max_per_user: 3
@@ -34,37 +34,37 @@ de la personne connectés.
            - "dev_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
    ```
 
-4. Se reconnecter avec `pgate login --force` et vérifier `pgate status` et
-   `pgate admin devices`. L’administrateur doit déjà avoir le rôle
-   `pgate-admin`. La préapprobation ne donne aucun rôle. En mode manuel on
+4. Se reconnecter avec `pyle login --force` et vérifier `pyle status` et
+   `pyle admin devices`. L’administrateur doit déjà avoir le rôle
+   `pyle-admin`. La préapprobation ne donne aucun rôle. En mode manuel on
    peut retirer cette entrée après inscription. Prévoir un second poste de
    secours ou garder la possibilité de modifier la configuration.
 
 ## Inscrire un collègue
 
 Le collègue lance sa connexion habituelle. Il peut définir
-`PGATE_DEVICE_NAME` pour choisir un libellé court. La première demande
+`PYLE_DEVICE_NAME` pour choisir un libellé court. La première demande
 renvoie un refus avec l’empreinte en attente. L’administrateur retrouve
 le poste dans **Devices** sur la [console](../observability/console.md) ou en CLI.
 
 ```sh
-pgate admin devices
-pgate admin devices approve "$ID" --reason "Empreinte vérifiée avec Alice"
+pyle admin devices
+pyle admin devices approve "$ID" --reason "Empreinte vérifiée avec Alice"
 ```
 
 Comparer le sujet et **toute l’empreinte** avec la personne sur un canal
 indépendant. Le libellé, le système, la version du SDK et le mode de stockage
 de la clé mTLS sont déclaratifs. Ne jamais approuver sur le seul nom du poste.
-Le collègue relance la connexion après approbation. `pgate device ls` affiche
-ses postes. `pgate status --json` expose `device` et
-`pgate admin sessions --json` expose `device_id` quand ils sont présents.
+Le collègue relance la connexion après approbation. `pyle device ls` affiche
+ses postes. `pyle status --json` expose `device` et
+`pyle admin sessions --json` expose `device_id` quand ils sont présents.
 Le dernier contact correspond à une demande de certificat avec preuve valide.
 
 ## Perte ou remplacement
 
 ```sh
-pgate admin devices revoke "$ID" --reason "Portable perdu"
-pgate admin sessions --json
+pyle admin devices revoke "$ID" --reason "Portable perdu"
+pyle admin sessions --json
 ```
 
 La décision est définitive pour cette empreinte, même si sa préapprobation
@@ -72,7 +72,7 @@ reste dans le fichier. Elle refuse les renouvellements et toute nouvelle
 session utilisant ce certificat, y compris via un tunnel. Les sessions
 ciblées sont fermées sur l’instance qui répond. Les autres instances sont
 averties par PostgreSQL et relisent périodiquement l’état
-(`pgate.store.resync_secs`, 3 secondes par défaut). Une panne d’état
+(`pyle.store.resync_secs`, 3 secondes par défaut). Une panne d’état
 peut retarder la fermeture des sessions en cours. Une ouverture avec
 un certificat lié échoue si le registre ne répond pas.
 
@@ -87,7 +87,7 @@ Keycloak et le rôle administrateur. Les événements `device_enrolled`,
 ## Identité et niveaux de confiance
 
 Le SDK crée une clé Ed25519 par trousseau système, URL normalisée du serveur
-et sujet Keycloak. `pgate logout` conserve cette identité. Les profils qui
+et sujet Keycloak. `pyle logout` conserve cette identité. Les profils qui
 partagent ce trousseau et ce couple URL et sujet peuvent retrouver la même
 clé. Une nouvelle URL ou la perte de la clé peut créer une nouvelle inscription.
 Le SDK refuse de rabattre cette clé sur un fichier si le trousseau est indisponible.
@@ -115,11 +115,11 @@ un poste déjà inscrit, utiliser la révocation explicite.
 ### Restreindre un rôle sensible
 
 ```yaml
-pgate:
+pyle:
   devices:
     mode: manual
     default: approved
-    tpm_enrollment: /etc/pgated/tpm-enrollment.json
+    tpm_enrollment: /etc/pyled/tpm-enrollment.json
     databases:
       demo:
         require: approved
@@ -131,8 +131,8 @@ pgate:
 [preuve TPM Linux](enterprise.md#exiger-une-preuve-tpm-côté-serveur)
 sur la **clé mTLS du certificat présenté**. La clé Ed25519 du poste reste
 dans le trousseau. Un mode de stockage déclaré `tpm` ne vaut aucune preuve.
-Utiliser `pgate.devices.tpm_enrollment` pour un parc mixte ou
-`pgate.api.tpm_enrollment` pour imposer la preuve globalement. Les deux
+Utiliser `pyle.devices.tpm_enrollment` pour un parc mixte ou
+`pyle.api.tpm_enrollment` pour imposer la preuve globalement. Les deux
 réglages s’excluent. Le rôle effectivement accordé ne peut qu’augmenter
 l’exigence de sa base. Les règles de groupes, d’authentification renforcée
 et d’accès temporaire continuent de s’appliquer.

@@ -4,9 +4,9 @@ Objectif : préparer le workspace à accueillir plusieurs moteurs sans modifier 
 comportement existant sur PostgreSQL. À l'issue de cette phase, tous les tests
 unitaires, d'intégration et E2E existants doivent passer à l'identique.
 
-## 1. Types partagés (`crates/pgate-common`)
+## 1. Types partagés (`crates/pyle-common`)
 
-- Ajouter `Engine` dans `crates/pgate-common` :
+- Ajouter `Engine` dans `crates/pyle-common` :
 
   ```rust
   #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,7 +19,7 @@ unitaires, d'intégration et E2E existants doivent passer à l'identique.
   }
   ```
 
-- Compléter les contrats de `crates/pgate-common/src/api.rs` avec rétrocompatibilité
+- Compléter les contrats de `crates/pyle-common/src/api.rs` avec rétrocompatibilité
   (`#[serde(default)]`) :
   - `DatabaseAccess` : ajouter `engine: Engine` et, si pertinent pour ClickHouse,
     les protocoles disponibles (`protocols: Vec<Protocol>`).
@@ -28,14 +28,14 @@ unitaires, d'intégration et E2E existants doivent passer à l'identique.
     table optionnelle `endpoints: BTreeMap<Protocol, EndpointInfo>` (avec
     `Protocol = Postgres | Mysql | ClickhouseHttp | ClickhouseNative`) pour que
     la CLI découvre automatiquement les ports actifs.
-- Compléter `crates/pgate-common/src/recording.rs` :
+- Compléter `crates/pyle-common/src/recording.rs` :
   - `RecordingStart` : ajouter `#[serde(default)] pub engine: Engine`.
   - Vérifier que `StatementKind` et `StatementOutcome` couvrent MySQL et
     ClickHouse sans ajout inutile (`Query`, `Parse`, `Execute` ; `Error { code,
     message }` couvre SQLSTATE, codes numériques MySQL et codes d'exception
     ClickHouse).
 
-## 2. Configuration (`crates/pgate-proxy/src/config/`)
+## 2. Configuration (`crates/pyle-proxy/src/config/`)
 
 ### `DatabaseSettings` (`config/databases.rs`)
 
@@ -64,7 +64,7 @@ unitaires, d'intégration et E2E existants doivent passer à l'identique.
 ### Listeners (`config/listener.rs`)
 
 - Introduire une structure `ListenersSettings` :
-  - `postgres: Option<ListenerSettings>` (alimenté par l'ancien `pgate.listener`
+  - `postgres: Option<ListenerSettings>` (alimenté par l'ancien `pyle.listener`
     s'il est présent, pour ne casser aucun `application.yaml` existant).
   - `mysql: Option<ListenerSettings>` (Doris / MySQL, port par défaut `6306`).
   - `clickhouse_http: Option<ListenerSettings>` (port par défaut `8443`).
@@ -76,7 +76,7 @@ unitaires, d'intégration et E2E existants doivent passer à l'identique.
   - Partager la configuration TLS serveur par défaut (`tls_cert`, `tls_key`,
     `tls_ca`, `tls_key_exchange`) si un listener secondaire ne la surcharge pas.
 
-## 3. Refactoring dans `crates/pgate-proxy`
+## 3. Refactoring dans `crates/pyle-proxy`
 
 ### Découpage des modules
 
@@ -84,7 +84,7 @@ Remplacer le bloc monolithique `src/pg/` par une séparation nette entre le socl
 de proxy et chaque protocole :
 
 ```text
-crates/pgate-proxy/src/
+crates/pyle-proxy/src/
   proxy/
     mod.rs
     context.rs        # SessionContext commun (UserCa, Locks, Policy, Sessions, Recordings, SessionCounter)
@@ -103,7 +103,7 @@ crates/pgate-proxy/src/
 
 ### Découplage du `Recorder` (`src/recording/`)
 
-Aujourd'hui `crates/pgate-proxy/src/recording/recorder.rs` instancie directement
+Aujourd'hui `crates/pyle-proxy/src/recording/recorder.rs` instancie directement
 `crate::pg::exchange::Exchange`. Deux usages doivent coexister :
 
 1. **Protocoles flux TCP** (PostgreSQL, Doris/MySQL, ClickHouse Native) :
@@ -129,7 +129,7 @@ Aujourd'hui `crates/pgate-proxy/src/recording/recorder.rs` instancie directement
 ### Base d'état (`store/` et migrations)
 
 - Ajouter une colonne `engine TEXT NOT NULL DEFAULT 'postgres'` sur la table des
-  sessions ouvertes (nouvelle migration SQL) pour que `pgate admin sessions` et
+  sessions ouvertes (nouvelle migration SQL) pour que `pyle admin sessions` et
   la console web affichent le moteur à travers toute la flotte.
 - Vérifier les métriques Prometheus (`src/metrics.rs`) : ajouter le label
   `engine` là où c'est utile sans casser les séries existantes (ou sur de
@@ -144,18 +144,18 @@ Deux options à décider avant la phase 2 :
   moteur (`ch_query`, `mysql_query`).
 - **Option 2 (unification propre)** : introduire `db_session_start`,
   `db_session_end`, `db_query` avec `engine` en attribut, en mettant à jour
-  `docs/observability/audit.md` et `deploy/grafana/pgate.json`.
+  `docs/observability/audit.md` et `deploy/grafana/pyle.json`.
 
-## 4. Préparation de `pgate-cli` et `console/`
+## 4. Préparation de `pyle-cli` et `console/`
 
-- **`crates/pgate-cli/src/store/profile.rs`** : remplacer le champ unique
+- **`crates/pyle-cli/src/store/profile.rs`** : remplacer le champ unique
   `pg: Option<PgEndpoint>` par une map d'endpoints par protocole (avec
-  désérialisation rétrocompatible des anciens profils `~/.pgate`).
-- **`crates/pgate-cli/src/db/`** : `pgate db ls` affiche une colonne `ENGINE`
+  désérialisation rétrocompatible des anciens profils `~/.pyle`).
+- **`crates/pyle-cli/src/db/`** : `pyle db ls` affiche une colonne `ENGINE`
   (et le champ `engine` en `--json`).
-- **`crates/pgate-cli/src/query/`** : introduire un trait `QueryBackend` derrière
+- **`crates/pyle-cli/src/query/`** : introduire un trait `QueryBackend` derrière
   l'implémentation `tokio-postgres` actuelle (`open`, `query`, `schema`,
-  `close`), pour que `pgate db query`, `pgate db schema` et `pgate mcp` restent
+  `close`), pour que `pyle db query`, `pyle db schema` et `pyle mcp` restent
   identiques quel que soit le moteur.
 - **`console/`** : afficher le moteur en badge discret dans les vues Bases et
   Sessions.
@@ -168,4 +168,4 @@ Deux options à décider avant la phase 2 :
 - [ ] `tests/e2e/run.sh` vert sur la stack Docker PostgreSQL + Keycloak.
 - [ ] Aucun fichier source ne dépasse 300–400 lignes (`CLAUDE.md`).
 - [ ] Un ancien `application.yaml` (sans `engine` ni `listeners`) démarre
-      `pgated` sans avertissement ni changement de comportement.
+      `pyled` sans avertissement ni changement de comportement.

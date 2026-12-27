@@ -1,0 +1,173 @@
+# pyled — defaults for local development (`docker compose up` at the repo root).
+# Environment-driven values use ${VAR:default} placeholders: kebab/underscore
+# keys are not addressable through R2E_* variables.
+
+server:
+  host: 0.0.0.0
+  port: 8080
+  drain-timeout: 10s
+
+tracing:
+  format: ${PYLE_LOG_FORMAT:pretty}
+
+pyle:
+  listener:
+    listen: ${PYLE_PG_LISTEN:0.0.0.0:6432}
+    # Server certificate of the PostgreSQL port (any PKI; not the user CA).
+    # Development: dev/gen-certs.sh.
+    tls_cert: ${PYLE_PG_TLS_CERT:../../dev/certs/pyled.crt}
+    tls_key: ${PYLE_PG_TLS_KEY:../../dev/certs/pyled.key}
+    # What `pyle db connect` verifies the port against (GET /api/v1/proxy).
+    # Set it empty when tls_cert comes from a CA the client machines trust.
+    tls_ca: ${PYLE_PG_TLS_CA:../../dev/certs/pyled.crt}
+    # Key exchange of the port: prefer-pq (hybrid X25519MLKEM768 first,
+    # classical otherwise), require-pq or classical (docs/connections/post-quantum.md).
+    # tls_key_exchange: prefer-pq
+    # Where clients reach the port, when it is not the host of the API.
+    public_host: ${PYLE_PG_PUBLIC_HOST:}
+    # true behind a TCP load balancer that sends the PROXY protocol (v1/v2):
+    # the audit then names the client, not the balancer. See docs/deploy/deployment.md.
+    proxy_protocol: ${PYLE_PG_PROXY_PROTOCOL:false}
+    max_sessions: 512
+    handshake_timeout_secs: 10
+    # On SIGTERM: no new connection, open sessions get this long to finish,
+    # then are told to reconnect (57P01) and get shutdown_timeout_secs to close.
+    drain_timeout_secs: ${PYLE_PG_DRAIN_TIMEOUT_SECS:30}
+    shutdown_timeout_secs: 5
+
+  auth:
+    # The Keycloak realm; see docs/identity/keycloak.md.
+    issuer: ${PYLE_AUTH_ISSUER:http://localhost:8081/realms/pyle}
+    # Empty: <issuer>/protocol/openid-connect/certs.
+    jwks_url: ${PYLE_AUTH_JWKS_URL:}
+    audience: pyle-api
+    admin_role: pyle-admin
+    # Public client the CLI logs in with.
+    cli_client_id: pyle-cli
+    leeway_secs: 30
+    # Development only (Keycloak on plain HTTP). Production: false.
+    allow_insecure_jwks_url: true
+
+
+  # The read-only web console for administrators, under /console; see
+  # docs/observability/console.md. false: nothing is served there.
+  console:
+    enabled: ${PYLE_CONSOLE_ENABLED:true}
+    # Public Keycloak client the page logs in with. Its tokens only read.
+    client_id: pyle-console
+
+  api:
+    # true only behind a reverse proxy that overwrites X-Forwarded-For.
+    trust_forwarded_for: false
+    # Certificates one identity may request: `max` per window (0 = no limit).
+    cert_rate_limit:
+      max: 10
+      window_secs: 60
+
+  ca:
+    # Created with `pyled ca init --cert … --key …`; see docs/reference/certificates.md.
+    cert: ${PYLE_CA_CERT:../../dev/certs/user-ca.crt}
+    key: ${PYLE_CA_KEY:../../dev/certs/user-ca.key}
+    # trusted: [/etc/pyle/user-ca-previous.crt]   # during a CA rotation
+    cert_ttl_secs: 28800 # 8 h
+
+  # The CA of the certificates pyled presents to the databases whose `auth`
+  # is `cert` (docs/connections/upstream-cert-auth.md). Never the user CA above.
+  database_ca:
+    cert: ${PYLE_DATABASE_CA_CERT:}
+    key: ${PYLE_DATABASE_CA_KEY:}
+
+  databases:
+    demo:
+      host: ${PYLE_DEMO_HOST:localhost}
+      port: 5441
+      dbname: demo
+      tls: verify-full
+      tls_ca: ${PYLE_DEMO_TLS_CA:../../dev/certs/target-ca.crt}
+      # Key exchange towards the target, as on the port.
+      # tls_key_exchange: prefer-pq
+      # true: every statement goes to the audit trail (docs/observability/audit.md).
+      log_queries: ${PYLE_DEMO_LOG_QUERIES:false}
+      # true: what each session runs and how the target answers is kept in
+      # the archive of `recording` below (docs/observability/session-recording.md).
+      record_sessions: ${PYLE_DEMO_RECORD_SESSIONS:false}
+      roles:
+        demo_ro:
+          password: ${PYLE_DEMO_RO_PASSWORD:demo_ro}
+        demo_rw:
+          password: ${PYLE_DEMO_RW_PASSWORD:demo_rw}
+
+  # Deny by default: a Keycloak group opens roles of one database, and nothing
+  # else is reachable. Rules written here are fixed for the life of the
+  # process; the ones of `file` (same `rules:` list) are read again on SIGHUP,
+  # without touching open sessions.
+  policy:
+    file: ${PYLE_POLICY_FILE:}
+    rules:
+      - group: db-app-read
+        database: demo
+        roles: [demo_ro]
+      - group: db-app-write
+        database: demo
+        roles: [demo_ro, demo_rw]
+    # Roles a group may ask for, for a time, with a reason: a member of an
+    # `approvers` group answers, never the requester (docs/access/access-requests.md).
+    # Needs the state store below.
+    requestable:
+      - group: db-app-read
+        database: demo
+        roles: [demo_rw]
+        approvers: [db-app-write]
+        max_ttl_secs: 3600
+
+  access_requests:
+    # Empty: nobody is told. Otherwise each new request is posted there as
+    # {"text": "..."}, what a Slack incoming webhook expects.
+    webhook_url: ${PYLE_ACCESS_WEBHOOK_URL:}
+    webhook_timeout_secs: 5
+
+  # Where the sessions of the databases with `record_sessions: true` are
+  # kept: an S3 bucket created with Object Lock (docs/observability/session-recording.md).
+  recording:
+    # Empty: no archive, and a database that asks for recordings refuses
+    # pyled its start.
+    bucket: ${PYLE_RECORDING_BUCKET:}
+    prefix: ${PYLE_RECORDING_PREFIX:}
+    # Empty: the region of the environment pyled runs in (AWS_REGION).
+    region: ${PYLE_RECORDING_REGION:}
+    # Empty: Amazon S3. Otherwise an S3-compatible service (MinIO).
+    endpoint: ${PYLE_RECORDING_ENDPOINT:}
+    # compliance, governance, or bucket-default to ask nothing per segment.
+    object_lock: compliance
+    retention_days: 365
+
+  # Following Keycloak between two logins: users disabled or deleted there
+  # are locked, groups taken away are withdrawn; see docs/access/revocation.md.
+  keycloak_sync:
+    # Confidential client whose service account may read users and their
+    # groups (view-users of realm-management), nothing else.
+    client_id: pyle-sync
+    # Empty: Keycloak is not followed. The default is the secret of the
+    # development realm.
+    client_secret: ${PYLE_KEYCLOAK_SYNC_SECRET:pyle-sync-dev-secret}
+    # Bounds how long a change in Keycloak takes to show.
+    interval_secs: 30
+    timeout_secs: 5
+    # Empty: derived from the issuer (…/admin/realms/<realm>).
+    admin_url: ${PYLE_KEYCLOAK_ADMIN_URL:}
+
+  # The directory telling of a change instead of being asked:
+  # POST /api/v1/sync/users, see docs/identity/sync-webhook.md.
+  sync_webhook:
+    # Bearer token of the caller. Empty: the route does not exist. The
+    # default is a development secret.
+    secret: ${PYLE_SYNC_WEBHOOK_SECRET:pyle-webhook-dev-secret}
+
+  audit:
+    # Also write the audit events to the state store (`pyle admin audit`).
+    store: true
+    # Dropped after this many days; 0 keeps everything.
+    retention_days: 90
+
+  store:
+    url: ${PYLE_STORE_URL:postgres://pyle:pyle@localhost:5442/pyle}

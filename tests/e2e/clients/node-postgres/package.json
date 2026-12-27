@@ -1,5 +1,5 @@
 {
-  "name": "pgate-e2e-node-postgres",
+  "name": "pyle-e2e-node-postgres",
   "private": true,
   "type": "module",
   "dependencies": {

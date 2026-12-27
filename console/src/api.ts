@@ -1,5 +1,5 @@
-// The control API of pgated, as the console uses it: reads only. There is no
-// function here that writes, and pgated refuses the token of the console on
+// The control API of pyled, as the console uses it: reads only. There is no
+// function here that writes, and pyled refuses the token of the console on
 // every route that does.
 
 import { accessToken, closed } from "./auth";
@@ -36,7 +36,7 @@ export interface SessionInfo {
   started_at: number;
   expires_at: number;
   instance: string;
-  /** What the client said it is (`psql`, `pgate-mcp/claude-code`): a declaration, not a proof. */
+  /** What the client said it is (`psql`, `pyle-mcp/claude-code`): a declaration, not a proof. */
   engine?: string;
   protocol?: string;
   application_name?: string;
@@ -105,7 +105,7 @@ async function read<T>(path: string): Promise<T> {
   });
   if (response.ok) return (await response.json()) as T;
   const body = (await response.json().catch(() => null)) as { error?: string } | null;
-  const reason = body?.error ?? `pgated answered ${response.status}.`;
+  const reason = body?.error ?? `pyled answered ${response.status}.`;
   if (response.status === 401) await closed("Your login has ended: sign in again.", false);
   if (response.status === 403) await closed(reason, true);
   throw new ApiError(response.status, reason);

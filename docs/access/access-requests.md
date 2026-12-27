@@ -8,34 +8,34 @@ qu'une heure par mois, et chaque usage laisse qui a demandé, pourquoi, et qui
 a dit oui.
 
 ```console
-$ pgate db ls
+$ pyle db ls
 DATABASE  ROLES    ON REQUEST
 demo      demo_ro  demo_rw (1h 00m at most)
 
-$ pgate request create --database demo --role demo_rw --ttl 30m --reason "INC-482: corriger les commandes en double"
+$ pyle request create --database demo --role demo_rw --ttl 30m --reason "INC-482: corriger les commandes en double"
 Request 3f9a1c20 sent: role demo_rw on database demo for 30m.
-It waits for an approver; `pgate request ls` shows where it stands.
+It waits for an approver; `pyle request ls` shows where it stands.
 ```
 
 Un approbateur répond :
 
 ```console
-$ pgate admin requests
+$ pyle admin requests
 ID        USER   DATABASE  ROLE     FOR  STATUS   ASKED   ANSWER  REASON
 3f9a1c20  alice  demo      demo_rw  30m  pending  2m ago  -       INC-482: corriger les commandes en double
 
-$ pgate admin approve 3f9a1c20
+$ pyle admin approve 3f9a1c20
 Request 3f9a1c20 approved: alice holds role demo_rw on database demo for 30m.
 ```
 
-Et le demandeur se connecte, sans nouveau `pgate login` :
+Et le demandeur se connecte, sans nouveau `pyle login` :
 
 ```console
-$ pgate db ls
+$ pyle db ls
 DATABASE  ROLES
 demo      demo_ro, demo_rw (29m left)
 
-$ pgate db connect demo --role demo_rw
+$ pyle db connect demo --role demo_rw
 ```
 
 La durée court à partir de l'approbation, pas de la demande.
@@ -46,7 +46,7 @@ La durée court à partir de l'approbation, pas de la demande.
 répond, et pour combien de temps au plus :
 
 ```yaml
-pgate:
+pyle:
   policy:
     rules:
       - { group: db-app-read, database: demo, roles: [demo_ro] }
@@ -59,7 +59,7 @@ pgate:
 ```
 
 `requestable` s'écrit dans la configuration ou dans le fichier de politique
-(`pgate.policy.file`, relu sur `SIGHUP`), comme `rules`
+(`pyle.policy.file`, relu sur `SIGHUP`), comme `rules`
 ([Politique d'accès](policy.md#écrire-la-politique)). Les mêmes vérifications
 s'appliquent au chargement, plus deux : une règle sans approbateur est
 refusée, et `max_ttl_secs` ne peut pas être nul. Un couple (groupe, base) n'a
@@ -74,28 +74,28 @@ couvrent la durée demandée peuvent répondre.
 - Un membre d'un groupe `approvers` de la règle, **jamais le demandeur** :
   être soi-même approbateur ne permet pas de s'approuver (`403`,
   `nobody answers their own request`).
-- Le rôle `pgate-admin` **ne suffit pas** à approuver : un administrateur de
-  pgate voit toutes les demandes (`pgate admin requests`), il n'y répond que
-  s'il est aussi dans un groupe `approvers`. Administrer pgate et décider
+- Le rôle `pyle-admin` **ne suffit pas** à approuver : un administrateur de
+  pyle voit toutes les demandes (`pyle admin requests`), il n'y répond que
+  s'il est aussi dans un groupe `approvers`. Administrer pyle et décider
   qui écrit dans une base sont deux responsabilités.
 - Les groupes sont ceux du jeton de l'appelant, donc de Keycloak à
   l'instant, comme pour `GET /api/v1/databases`.
 
-`pgate admin requests` montre à un approbateur les demandes en attente
+`pyle admin requests` montre à un approbateur les demandes en attente
 auxquelles il peut répondre ; `--all` y ajoute celles qui ont déjà reçu une
 réponse, et, pour un administrateur, celles de tout le monde.
 
 ```sh
-pgate admin deny 3f9a1c20 --reason "passer par la migration prévue jeudi"
+pyle admin deny 3f9a1c20 --reason "passer par la migration prévue jeudi"
 ```
 
 La raison d'un refus est facultative ; le demandeur la lit dans
-`pgate request ls`.
+`pyle request ls`.
 
 ## Ce que vaut un accès approuvé
 
 Il est vérifié à la connexion comme une règle de la politique : même
-décision, même message de refus, même `pgate db ls`. Trois choses le
+décision, même message de refus, même `pyle db ls`. Trois choses le
 distinguent d'une règle :
 
 - **Il a une fin.** À l'échéance, les sessions ouvertes grâce à lui sont
@@ -103,7 +103,7 @@ distinguent d'une règle :
 
   ```text
   FATAL 57P01: your temporary access to this database has expired
-  HINT:  `pgate request create` asks for a new one.
+  HINT:  `pyle request create` asks for a new one.
   ```
 
   Chaque session porte sa propre échéance : rien ne dépend d'un cycle ni de
@@ -117,7 +117,7 @@ distinguent d'une règle :
   d'échéance propre.
 
 Un rôle déjà tenu par une règle ne se demande pas (`409`). Un rôle tenu
-pour un temps n'est plus listé « sur demande » par `pgate db ls`, mais peut
+pour un temps n'est plus listé « sur demande » par `pyle db ls`, mais peut
 être redemandé avant sa fin : c'est la prolongation. La
 nouvelle approbation vaut pour les connexions suivantes ; une session déjà
 ouverte se ferme à l'échéance de l'accès qui l'a ouverte, et se rouvre.
@@ -128,9 +128,9 @@ verrouillée ne demande rien et ne se connecte pas, accès approuvé ou non.
 ## Être prévenu d'une demande
 
 ```yaml
-pgate:
+pyle:
   access_requests:
-    webhook_url: ${PGATE_ACCESS_WEBHOOK_URL:}
+    webhook_url: ${PYLE_ACCESS_WEBHOOK_URL:}
     webhook_timeout_secs: 5
 ```
 
@@ -138,7 +138,7 @@ Avec une adresse, chaque nouvelle demande y est postée en JSON, sous la
 forme qu'attend un webhook entrant de Slack (et de Mattermost) :
 
 ```json
-{"text": "pgate: alice asks for role \"demo_rw\" on database \"demo\" for 30m: INC-482: …\nAnswer with `pgate admin approve 3f9a1c20` or `pgate admin deny 3f9a1c20`."}
+{"text": "pyle: alice asks for role \"demo_rw\" on database \"demo\" for 30m: INC-482: …\nAnswer with `pyle admin approve 3f9a1c20` or `pyle admin deny 3f9a1c20`."}
 ```
 
 L'envoi ne retient pas la demande : elle existe que le message soit parti ou
@@ -151,20 +151,20 @@ Pour répondre directement depuis un message Slack (Block Kit) ou une carte
 Microsoft Teams (Adaptive Card via bot / Power Automate) :
 
 ```yaml
-pgate:
+pyle:
   access_requests:
-    webhook_url: "${PGATE_ACCESS_WEBHOOK_URL}"
+    webhook_url: "${PYLE_ACCESS_WEBHOOK_URL}"
     webhook_format: slack_blocks # generic | slack_blocks | teams_adaptive_card
-    slack_signing_secret: "${PGATE_SLACK_SIGNING_SECRET}"
-    teams_webhook_secret: "${PGATE_TEAMS_WEBHOOK_SECRET}"
+    slack_signing_secret: "${PYLE_SLACK_SIGNING_SECRET}"
+    teams_webhook_secret: "${PYLE_TEAMS_WEBHOOK_SECRET}"
 ```
 
 - **Callback Slack** (`POST /api/v1/integrations/slack/actions`) : vérifie
   `X-Slack-Signature` (`v0=<HMAC-SHA256>`) et `X-Slack-Request-Timestamp`
   (fenêtre anti-rejeu de 5 minutes).
 - **Callback Teams** (`POST /api/v1/integrations/teams/actions`) : vérifie
-  `X-Pgate-Signature: sha256=<hex>` ou `Authorization: Bearer <secret>`.
-- **Identité immuable de l'approbateur** : `pgated` ne fait jamais confiance
+  `X-Pyle-Signature: sha256=<hex>` ou `Authorization: Bearer <secret>`.
+- **Identité immuable de l'approbateur** : `pyled` ne fait jamais confiance
   au nom ou à l'adresse email portés par le webhook. L'approbateur est résolu
   strictement via la table `pgate_external_identities` (couple `(team.id,
   user.id)` pour Slack, `(tenant_id, aad_object_id)` pour Teams), gérée par
@@ -192,12 +192,12 @@ pgate:
 
 `sub` et `username` sont ceux du demandeur, `author` celui qui a répondu.
 `access_expired` est émis une fois pour tout le déploiement, par l'instance
-qui constate l'échéance (au plus `pgate.store.resync_secs` après). La
+qui constate l'échéance (au plus `pyle.store.resync_secs` après). La
 session ouverte par un accès temporaire se termine par `pg_session_end` avec
 `reason: access_expired`.
 
 ```sh
-pgate admin audit --event access_approved --since 7d
+pyle admin audit --event access_approved --since 7d
 ```
 
 ## API
@@ -229,7 +229,7 @@ approbation, `note` avec un refus motivé.
 | Code | Cas |
 |---|---|
 | `400` | corps invalide : raison vide ou de plus de 500 caractères, `ttl_secs` nul, nom vide ; durée au-delà de `max_ttl_secs` |
-| `403` | rôle qui ne peut pas être demandé (une seule réponse, que la base ou le rôle existe ou non) ; répondre à sa propre demande ; identité verrouillée ; lire les demandes des autres sans être administrateur ni approbateur (`this needs the pgate administrator role, or to be an approver`, vérifié avant le `501`) |
+| `403` | rôle qui ne peut pas être demandé (une seule réponse, que la base ou le rôle existe ou non) ; répondre à sa propre demande ; identité verrouillée ; lire les demandes des autres sans être administrateur ni approbateur (`this needs the pyle administrator role, or to be an approver`, vérifié avant le `501`) |
 | `404` | demande inconnue |
 | `409` | rôle déjà tenu par une règle ; demande déjà en attente pour ce rôle ; demande qui a déjà reçu sa réponse |
 | `501` | pas de base d'état : la fonction est désactivée |
@@ -242,12 +242,12 @@ avec `max_ttl_secs`) : voir [API de contrôle](../reference/api.md#get-apiv1data
 ## Sans base d'état
 
 Une demande attend une réponse qui vient d'une autre personne, souvent sur
-une autre instance : il lui faut la base d'état (`pgate.store.url`). Sans
+une autre instance : il lui faut la base d'état (`pyle.store.url`). Sans
 elle la fonction est désactivée, et le dit :
 
-- les routes répondent `501` : `access requests are disabled: pgated runs
-  without a state store (pgate.store.url)`, que la CLI affiche tel quel ;
-- `pgate db ls` montre toujours ce que la politique permettrait de
+- les routes répondent `501` : `access requests are disabled: pyled runs
+  without a state store (pyle.store.url)`, que la CLI affiche tel quel ;
+- `pyle db ls` montre toujours ce que la politique permettrait de
   demander : c'est la demande qui est refusée, avec la raison ;
 - au démarrage, une politique qui contient `requestable` produit un
   avertissement, pas un refus de démarrer.
@@ -270,5 +270,5 @@ suit [Révocation](revocation.md#si-la-base-détat-tombe).
 - Les demandes sont conservées 90 jours après leur dernier état, les listes limitées aux 200 plus
   récentes ; la piste d'audit garde le reste selon sa propre rétention.
 - Une approbation atteint les autres instances par notification, et au plus
-  tard au cycle suivant (`pgate.store.resync_secs`, 3 s).
+  tard au cycle suivant (`pyle.store.resync_secs`, 3 s).
 - Le webhook annonce en anglais, d'un seul format.

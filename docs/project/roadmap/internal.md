@@ -1,7 +1,7 @@
 # Après la gestion des postes
 
 La priorité actuelle est [l’enrôlement et la révocation des postes](../../usage/devices.md).
-L’équipe peut utiliser une instance de pgated avec sa base d’état PostgreSQL.
+L’équipe peut utiliser une instance de pyled avec sa base d’état PostgreSQL.
 
 Les chantiers suivants restent au carnet de route, sans échéance.
 

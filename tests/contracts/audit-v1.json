@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "persisted": true,
+  "events": [
+    {
+      "at_ms": 1730000000100, "instance": "local", "event": "pg_session_start",
+      "sub": "a", "username": "alice", "session": "s1", "database": "app",
+      "detail": {"role": "app_ro", "group": "db-app-read"}
+    },
+    {
+      "at_ms": 1730000000200, "instance": "local", "event": "pg_session_start",
+      "sub": "b", "username": "bob", "session": "s2", "database": "app",
+      "detail": {"role": "app_rw", "group": "db-app-read"}
+    },
+    {
+      "at_ms": 1730000000300, "instance": "local", "event": "pg_session_start",
+      "sub": "c", "username": "carol", "session": "s3", "database": "app",
+      "detail": {"role": "app_rw", "group": "former-team"}
+    },
+    {
+      "at_ms": 1730000000400, "instance": "local", "event": "pg_session_start",
+      "sub": "d", "username": "dan", "session": "s4", "database": "app",
+      "detail": {"role": "app_rw", "group": "db-app-read", "request": "r1"}
+    }
+  ]
+}

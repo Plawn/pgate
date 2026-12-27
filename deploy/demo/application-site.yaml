@@ -4,7 +4,7 @@
 # docker-compose.yml, with its development secrets: nothing to copy to a
 # real site, see deploy/swarm/application-site.yaml for that.
 
-pgate:
+pyle:
   auth:
     # The Keycloak of the demo speaks plain HTTP.
     allow_insecure_jwks_url: true
@@ -35,8 +35,8 @@ pgate:
         roles: [demo_ro, demo_rw]
 
   keycloak_sync:
-    # The secret of the development realm (dev/keycloak/pgate-realm.json).
-    client_secret: pgate-sync-dev-secret
+    # The secret of the development realm (dev/keycloak/pyle-realm.json).
+    client_secret: pyle-sync-dev-secret
 
   sync_webhook:
-    secret: pgate-webhook-dev-secret
+    secret: pyle-webhook-dev-secret

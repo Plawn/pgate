@@ -5,8 +5,8 @@
 | Question | Test | Ce que mesure le résultat |
 |---|---|---|
 | Le relais préserve-t-il les connexions existantes quand il est plein ? | `relay_capacity` | Sessions mTLS simultanées, refus à la limite, intégrité des données et réouverture |
-| Quel est le coût d’une requête SQL réelle ? | [Comparaison pgbench](../usage/compatibility.md) | PostgreSQL en direct et via pgated |
-| Que se passe-t-il si un service tombe ? | `PGATE_RESILIENCE_TEST=1` | Comportement des deux instances, du client et de l’agent sur la pile Docker isolée |
+| Quel est le coût d’une requête SQL réelle ? | [Comparaison pgbench](../usage/compatibility.md) | PostgreSQL en direct et via pyled |
+| Que se passe-t-il si un service tombe ? | `PYLE_RESILIENCE_TEST=1` | Comportement des deux instances, du client et de l’agent sur la pile Docker isolée |
 
 Les trois exercices répondent à des questions différentes. Pour dimensionner
 un déploiement, mesurer aussi les requêtes habituelles, le réseau et les
@@ -21,18 +21,18 @@ sessions du proxy. La capacité configurée pour ce test est exactement celle
 demandée. Le réglage de production reste inchangé.
 
 ```sh
-PGATE_LOAD_SESSIONS=1000 PGATE_LOAD_WAVES=3 \
-  cargo test --locked -p pgate-proxy --test relay_capacity \
+PYLE_LOAD_SESSIONS=1000 PYLE_LOAD_WAVES=3 \
+  cargo test --locked -p pyle-proxy --test relay_capacity \
   measure_local_relay -- --ignored --nocapture
 ```
 
 | Variable | Défaut | Signification |
 |---|---:|---|
-| `PGATE_LOAD_SESSIONS` | 1000 | Nombre de sessions à maintenir en même temps, de 1 à 10 000 |
-| `PGATE_LOAD_BATCH` | 32 | Ouvertures parallèles par lot, de 1 à 256 |
-| `PGATE_LOAD_HOLD` | 2 | Durée du plateau en secondes, de 1 à 1 800 |
-| `PGATE_LOAD_BLOCKS` | 1 | Blocs de 8 Kio envoyés par session, de 1 à 1 048 576 |
-| `PGATE_LOAD_WAVES` | 1 | Nombre de cycles dans le même processus, de 1 à 10 000 |
+| `PYLE_LOAD_SESSIONS` | 1000 | Nombre de sessions à maintenir en même temps, de 1 à 10 000 |
+| `PYLE_LOAD_BATCH` | 32 | Ouvertures parallèles par lot, de 1 à 256 |
+| `PYLE_LOAD_HOLD` | 2 | Durée du plateau en secondes, de 1 à 1 800 |
+| `PYLE_LOAD_BLOCKS` | 1 | Blocs de 8 Kio envoyés par session, de 1 à 1 048 576 |
+| `PYLE_LOAD_WAVES` | 1 | Nombre de cycles dans le même processus, de 1 à 10 000 |
 
 Chaque cycle monte au plafond, exige le refus SQLSTATE `53300` de la connexion
 suivante, puis contrôle chaque bloc à l’aller-retour. Il attend que les
@@ -60,17 +60,17 @@ version de Rust et profil de compilation identiques.
 ## Simuler des pannes
 
 ```sh
-GATEWAY_TEST=1 PGATE_RESILIENCE_TEST=1 bash tests/e2e/engines.sh
+GATEWAY_TEST=1 PYLE_RESILIENCE_TEST=1 bash tests/e2e/engines.sh
 ```
 
-Le script démarre ses propres conteneurs Docker, deux processus pgated et
+Le script démarre ses propres conteneurs Docker, deux processus pyled et
 un répertoire client temporaire. Préparer la console comme pour le
 [développement local](quickstart.md) et utiliser un moteur Docker qui
 autorise la suspension de conteneurs. Les contrôles portent sur les
 services créés par ce test uniquement.
 
 1. Suspendre Keycloak. Vérifier `/healthz` en 200, `/readyz` en 503 et
-   l’identification de la panne par `pgate doctor`. Exécuter une requête
+   l’identification de la panne par `pyle doctor`. Exécuter une requête
    avec le certificat de l’agent, puis attendre la reprise de Keycloak.
 2. Suspendre le PostgreSQL d’état, séparé du PostgreSQL cible. Après les
    cinq secondes de fraîcheur configurées pour le test, exiger un refus

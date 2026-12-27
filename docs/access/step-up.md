@@ -3,12 +3,12 @@
 Une base peut demander plus qu'un login valide : un **niveau
 d'authentification** (le claim `acr` de Keycloak, par exemple « avec second
 facteur »), un **login récent**, ou les deux. Le certificat porte le niveau et
-l'heure du login ; `pgated` les compare à ce que la base demande à chaque
+l'heure du login ; `pyled` les compare à ce que la base demande à chaque
 connexion, après la politique d'accès.
 
 ```console
-$ pgate db connect prod
-database `prod` asks for the authentication level (acr) 2; yours is 1: logging you in again (the same as `pgate login --step-up prod`).
+$ pyle db connect prod
+database `prod` asks for the authentication level (acr) 2; yours is 1: logging you in again (the same as `pyle login --step-up prod`).
 …le navigateur s'ouvre, Keycloak demande le second facteur…
 prod=>
 ```
@@ -16,7 +16,7 @@ prod=>
 ## Configurer
 
 ```yaml
-pgate:
+pyle:
   databases:
     prod:
       require_acr: 2             # ou gold, ou [gold, platinum]
@@ -41,7 +41,7 @@ Comparaison des niveaux :
 
 `max_auth_age_secs` se mesure depuis le login chez Keycloak, pas depuis
 l'émission du certificat : renouveler le certificat avec la session SSO en
-cours (`pgate login`) ne rajeunit rien. Une valeur plus grande que la durée
+cours (`pyle login`) ne rajeunit rien. Une valeur plus grande que la durée
 des certificats (`ca.cert_ttl_secs`) ou de la session SSO a quand même un
 effet, puisque la session peut précéder le certificat de plusieurs heures.
 
@@ -52,11 +52,11 @@ ou la fin d'un accès temporaire, comme les autres.
 ## Côté utilisateur
 
 ```sh
-pgate login --step-up prod     # s'authentifier comme la base prod le demande
-pgate db connect prod          # le fait de lui-même, dans un terminal
+pyle login --step-up prod     # s'authentifier comme la base prod le demande
+pyle db connect prod          # le fait de lui-même, dans un terminal
 ```
 
-`pgate login --step-up <base>` demande à `pgated` ce que la base exige
+`pyle login --step-up <base>` demande à `pyled` ce que la base exige
 (`GET /api/v1/databases`, champ `step_up`), puis :
 
 - rien d'exigé, ou niveau déjà tenu : le dit et ne touche à rien ;
@@ -68,15 +68,15 @@ pgate db connect prod          # le fait de lui-même, dans un terminal
   (`the identity provider did not authenticate you as asked`) : le login est
   fait, les autres bases restent utilisables.
 
-`pgate db connect` fait la même chose avant de lancer `psql`, seulement quand
+`pyle db connect` fait la même chose avant de lancer `psql`, seulement quand
 quelqu'un est au terminal (entrée et sortie d'erreur interactives) et que
-`pgated` répond. Dans un script, avec `db env`, `db proxy` ou un client
-direct, c'est le refus de `pgated` qui renseigne :
+`pyled` répond. Dans un script, avec `db env`, `db proxy` ou un client
+direct, c'est le refus de `pyled` qui renseigne :
 
 ```
 FATAL:  database "prod" asks for a stronger authentication than yours
 DETAIL:  Level (acr) asked: 2. Yours: 1.
-HINT:  Run `pgate login --step-up prod`, then connect again.
+HINT:  Run `pyle login --step-up prod`, then connect again.
 ```
 
 SQLSTATE `28000`. Pour un login trop ancien : `asks for a more recent
@@ -94,15 +94,15 @@ préférer le navigateur.
 |---|---|
 | Audit `pg_step_up_required` | chaque refus : `reason` (`acr` ou `auth_age`), `username`, `sub`, `database`, `role`, `serial`, `peer`, `required_acr`, `acr`, `max_auth_age_secs`, `auth_age_secs` |
 | Audit `cert_issued` | `acr` et `auth_time` du login derrière chaque certificat |
-| Métrique | `pgate_pg_connections_refused_total{reason="step_up_required"}` |
+| Métrique | `pyle_pg_connections_refused_total{reason="step_up_required"}` |
 
 ```sh
-pgate admin audit --event pg_step_up_required --since 24h
+pyle admin audit --event pg_step_up_required --since 24h
 ```
 
 ## Ce que Keycloak doit faire
 
-`pgated` ne fait que lire `acr` et `auth_time` dans le token ; c'est le realm
+`pyled` ne fait que lire `acr` et `auth_time` dans le token ; c'est le realm
 qui décide de ce qu'un niveau veut dire. La configuration attendue est dans
 [Keycloak](../identity/keycloak.md#authentification-renforcée-step-up).
 
@@ -111,11 +111,11 @@ qui décide de ce qu'un niveau veut dire. La configuration attendue est dans
 Le niveau et l'heure du login voyagent dans l'extension d'identité du
 certificat, passée en version 2 ([Certificats et CA](../reference/certificates.md#format-dun-certificat-utilisateur)) :
 
-- un `pgated` de cette version lit les certificats des deux versions ; ceux
+- un `pyled` de cette version lit les certificats des deux versions ; ceux
   d'avant la mise à jour n'ouvrent pas les bases qui demandent un niveau ou un
-  âge, jusqu'au prochain `pgate login` ;
-- une CLI ou un `pgated` **plus anciens refusent** un certificat de version 2.
-  Mettre à jour toutes les instances de `pgated` avant d'en laisser une
+  âge, jusqu'au prochain `pyle login` ;
+- une CLI ou un `pyled` **plus anciens refusent** un certificat de version 2.
+  Mettre à jour toutes les instances de `pyled` avant d'en laisser une
   signer, et les CLI avec elles ; ne poser `require_acr` qu'ensuite.
 
 ## Limites
@@ -124,7 +124,7 @@ certificat, passée en version 2 ([Certificats et CA](../reference/certificates.
   avec le second facteur ouvre la base pendant toute sa validité (ou
   `max_auth_age_secs`), sans nouveau geste.
 - **Pas de contrôle en cours de session**, voir plus haut.
-- **`pgated` croit le token** : un realm qui annonce `acr: 2` sans second
+- **`pyled` croit le token** : un realm qui annonce `acr: 2` sans second
   facteur ouvre la base. Le flux d'authentification se vérifie côté Keycloak.
 - **Les noms de niveau ne s'ordonnent pas** : seul le numérique connaît
   « au moins ».

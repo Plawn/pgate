@@ -1,7 +1,7 @@
-# pgate
+# pyle
 
-Rust workspace: `crates/pgate-common`, `pgate-ca`, `pgate-proxy` (binary
-`pgated`), `pgate-cli` (binary `pgate`). The Bun rules of the parent
+Rust workspace: `crates/pyle-common`, `pyle-ca`, `pyle-proxy` (binary
+`pyled`), `pyle-cli` (binary `pyle`). The Bun rules of the parent
 directory do not apply here.
 
 ## File size
@@ -21,7 +21,7 @@ Keep files small enough to be read in one go.
 
 ## Names and invalid states
 
-Names are newtypes from `pgate-common` (`names.rs`): `Sub`, `Username`,
+Names are newtypes from `pyle-common` (`names.rs`): `Sub`, `Username`,
 `GroupName`, `DatabaseName`, `RoleName`, `SessionId`. Never a bare `String`
 for one of these in a struct or a signature.
 
@@ -29,7 +29,7 @@ for one of these in a struct or a signature.
   store row) with `X::new(..)` / `.parse()` / serde; `Identity::parse` for an
   identity. `X::of("..")` and `Identity::of` panic: tests and fixtures only.
 - No `From<&str>`, no `Default` on these types or on structs that hold them.
-- `pgate-common` stays free of framework dependencies: no sqlx impls. The
+- `pyle-common` stays free of framework dependencies: no sqlx impls. The
   store binds `.as_str()` / `.as_deref()` / `texts(..)` and reads back with
   `name(..)` / `names(..)` (`store.rs`), a bad row being a decoding error.
 - Left as text on purpose: the audit trail (`AuditEvent`, `AuditQuery`) and
@@ -54,7 +54,7 @@ for one of these in a struct or a signature.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-tests/e2e/run.sh        # real pgated + Keycloak + PostgreSQL, see docs/usage/compatibility.md
+tests/e2e/run.sh        # real pyled + Keycloak + PostgreSQL, see docs/usage/compatibility.md
 ```
 
 ## Commits

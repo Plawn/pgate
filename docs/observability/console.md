@@ -1,40 +1,40 @@
 # Console web
 
 Une vue en **lecture seule**, pour les administrateurs, de ce que montre
-`pgate admin` : les sessions ouvertes, les appareils, les verrous, la piste d'audit et les
-demandes d'accès. Elle est servie par `pgated` sous `/console`, sur le port de
+`pyle admin` : les sessions ouvertes, les appareils, les verrous, la piste d'audit et les
+demandes d'accès. Elle est servie par `pyled` sous `/console`, sur le port de
 l'API de contrôle, et se connecte par le SSO Keycloak.
 
 ```
-https://pgate.example.com/console/
+https://pyle.example.com/console/
 ```
 
 Elle ne pose pas de verrou, ne ferme pas de session et ne répond pas à une
-demande : ces gestes restent dans la CLI ([CLI `pgate`](../usage/cli.md)), et `pgated` les
+demande : ces gestes restent dans la CLI ([CLI `pyle`](../usage/cli.md)), et `pyled` les
 refuse à un jeton de la console quoi que fasse la page.
 
 ## Les pages
 
 | Page | Ce qu'elle lit | Équivalent |
 |---|---|---|
-| Sessions | `GET /api/v1/admin/sessions` | `pgate admin sessions` |
-| [Devices](../usage/devices.md) | `GET /api/v1/admin/devices` | `pgate admin devices` |
-| Locks | `GET /api/v1/admin/locks` | `pgate admin locks` |
-| Access requests | `GET /api/v1/admin/requests` (`?all=true` pour celles déjà traitées) | `pgate admin requests` |
-| Audit trail | `GET /api/v1/admin/audit` | `pgate admin audit` |
+| Sessions | `GET /api/v1/admin/sessions` | `pyle admin sessions` |
+| [Devices](../usage/devices.md) | `GET /api/v1/admin/devices` | `pyle admin devices` |
+| Locks | `GET /api/v1/admin/locks` | `pyle admin locks` |
+| Access requests | `GET /api/v1/admin/requests` (`?all=true` pour celles déjà traitées) | `pyle admin requests` |
+| Audit trail | `GET /api/v1/admin/audit` | `pyle admin audit` |
 
 La page des sessions a une colonne *Application*, l'`application_name` que
-le client a déclaré (`psql`, `pgate-mcp/claude-code`…), et un filtre sur
+le client a déclaré (`psql`, `pyle-mcp/claude-code`…), et un filtre sur
 cette colonne, appliqué dans la page aux sessions déjà lues. C'est ce que le
 client dit être, pas une preuve ([Audit et observabilité](audit.md#la-piste-daudit)).
 
-La piste d'audit a les filtres de `pgate admin audit` : utilisateur (nom ou
+La piste d'audit a les filtres de `pyle admin audit` : utilisateur (nom ou
 identifiant Keycloak), événement, base, session, `since` (une durée comme
 `30m`, `24h`, `7d`) et le nombre de lignes. Elle a en plus *Application*,
-appliqué par `pgated` (`application` de l'API) : comme sur la page des
+appliqué par `pyled` (`application` de l'API) : comme sur la page des
 sessions, une partie de l'`application_name` sans tenir compte de la casse,
-`pgate-mcp/` ou `pgate-cli/run` ; il ne retient que les `pg_session_start`,
-dont la session se lit ensuite par son filtre. Sans base d'état (`pgate.store.url`), la page des demandes
+`pyle-mcp/` ou `pyle-cli/run` ; il ne retient que les `pg_session_start`,
+dont la session se lit ensuite par son filtre. Sans base d'état (`pyle.store.url`), la page des demandes
 dit qu'elles sont désactivées, et celle de l'audit que seule la mémoire de
 l'instance est lue.
 
@@ -43,22 +43,22 @@ anglais, comme la CLI.
 
 ## Mettre en service
 
-1. **Keycloak** : créer le client public `pgate-console`
-   ([Keycloak](../identity/keycloak.md#client-pgate-console)), avec pour *redirect
-   URI* `https://<pgated>/console/*`.
-2. **Configuration** : rien à faire si le client s'appelle `pgate-console`.
+1. **Keycloak** : créer le client public `pyle-console`
+   ([Keycloak](../identity/keycloak.md#client-pyle-console)), avec pour *redirect
+   URI* `https://<pyled>/console/*`.
+2. **Configuration** : rien à faire si le client s'appelle `pyle-console`.
 
 ```yaml
-pgate:
+pyle:
   console:
     enabled: true              # false : rien n'est servi sous /console
-    client_id: pgate-console
+    client_id: pyle-console
 ```
 
 | Clé | Défaut | Rôle |
 |---|---|---|
-| `enabled` | `true` (`PGATE_CONSOLE_ENABLED`) | `false` : `/console` et les deux routes de la console répondent 404. |
-| `client_id` | `pgate-console` | Client public Keycloak de la page. Ses jetons ne font que lire. |
+| `enabled` | `true` (`PYLE_CONSOLE_ENABLED`) | `false` : `/console` et les deux routes de la console répondent 404. |
+| `client_id` | `pyle-console` | Client public Keycloak de la page. Ses jetons ne font que lire. |
 
 3. **Exposition** : la console est sur le port de l'API (8080). Elle doit être
    jointe en HTTPS, par le même nom que l'API : le navigateur n'accepte le
@@ -72,7 +72,7 @@ realm de dev.
 Le login est celui de Keycloak (Authorization Code + PKCE, dans le
 navigateur). La page demande ensuite `GET /api/v1/admin/console` :
 
-- un administrateur (rôle `pgate-admin`, non verrouillé) entre, et l'ouverture
+- un administrateur (rôle `pyle-admin`, non verrouillé) entre, et l'ouverture
   est tracée (`console_opened`) ;
 - un autre utilisateur voit qu'il n'a pas le rôle, et rien d'autre : les
   quatre lectures sont de toute façon refusées par l'API (`console_refused`).
@@ -83,12 +83,12 @@ Les contrôles sont ceux de l'API ([API de contrôle](../reference/api.md)) : la
 ## Lecture seule, côté serveur
 
 La page n'a pas de bouton qui écrit, mais ce n'est pas là qu'est la garantie.
-`pgated` refuse toute requête autre que `GET`, `HEAD` ou `OPTIONS` sous
+`pyled` refuse toute requête autre que `GET`, `HEAD` ou `OPTIONS` sous
 `/api/` quand le jeton a été émis pour le client de la console (claim `azp`) :
 
 ```
 HTTP/1.1 403 Forbidden
-{"error":"the web console is read-only: use the pgate CLI"}
+{"error":"the web console is read-only: use the pyle CLI"}
 ```
 
 Un jeton volé dans un navigateur ne permet donc ni verrou, ni fermeture de
@@ -99,9 +99,9 @@ tracé (`console_write_refused`).
 ## Ce que le navigateur reçoit
 
 - Les fichiers sont dans le binaire : pas de CDN, pas de requête vers un tiers.
-  La page n'appelle que `pgated` et Keycloak.
+  La page n'appelle que `pyled` et Keycloak.
 - En-têtes de toutes les réponses sous `/console` : `Content-Security-Policy`
-  (`default-src 'self'`, `connect-src` limité à `pgated` et à l'origine du
+  (`default-src 'self'`, `connect-src` limité à `pyled` et à l'origine du
   realm, pas de script en ligne, `frame-ancestors 'none'`),
   `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`.
@@ -117,11 +117,11 @@ tracé (`console_write_refused`).
 | `console_write_refused` | un jeton de la console demande autre chose qu'une lecture | `method`, `path`, `peer` |
 
 ```sh
-pgate admin audit --event console_opened --since 7d
+pyle admin audit --event console_opened --since 7d
 ```
 
 Les lectures elles-mêmes ne sont pas tracées, pas plus que celles de
-`pgate admin`.
+`pyle admin`.
 
 ## Construire
 
@@ -129,25 +129,25 @@ L'image officielle contient la console. Pour un binaire compilé à la main :
 
 ```sh
 cd console && bun install --frozen-lockfile && bun run build   # console/dist
-cargo build --release -p pgate-proxy                            # l'embarque
+cargo build --release -p pyle-proxy                            # l'embarque
 ```
 
 Sans `console/dist`, `cargo build` réussit quand même : `/console` sert alors
-une page qui dit que la console n'a pas été construite, et `pgated` le signale
+une page qui dit que la console n'a pas été construite, et `pyled` le signale
 au démarrage. Le front (SolidJS, `console/`) se développe avec `bun run dev`,
-qui renvoie `/api` vers un `pgated` local sur le port 8080 ; ajouter alors
+qui renvoie `/api` vers un `pyled` local sur le port 8080 ; ajouter alors
 l'adresse de vite (`http://localhost:5173/console/*`) aux *redirect URIs* du
 client de dev.
 
 ## Limites
 
 - **Pas d'action.** Verrouiller, fermer une session, approuver ou refuser une
-  demande : `pgate admin`.
+  demande : `pyle admin`.
 - **Pas de rejeu des sessions enregistrées** dans la console :
-  `pgate admin replay` ([Enregistrement des sessions](session-recording.md)).
+  `pyle admin replay` ([Enregistrement des sessions](session-recording.md)).
 - **`azp` désigne le client, pas la personne** : un administrateur qui se
   connecte avec la CLI garde tous ses droits. La lecture seule protège contre
   ce qu'un navigateur peut laisser fuir, pas contre un administrateur.
-- **Un `pgated` par console** : la page parle à l'instance qui la sert ; les
+- **Un `pyled` par console** : la page parle à l'instance qui la sert ; les
   sessions et l'audit sont ceux de toutes les instances quand elles partagent
   la base d'état.

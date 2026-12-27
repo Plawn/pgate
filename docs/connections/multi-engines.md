@@ -1,12 +1,12 @@
 # ClickHouse, Apache Doris et SDK Rust
 
-`pgated` associe une cible logique à un moteur, un compte amont et une base
+`pyled` associe une cible logique à un moteur, un compte amont et une base
 initiale. Une règle de groupe autorise un couple cible/rôle. Le moteur amont
 doit restreindre ce que ce rôle peut lire et modifier, y compris via `USE`
 et les noms qualifiés. Utiliser des comptes distincts si deux bases doivent
 être isolées.
 
-| Moteur | Clé de `listeners` | Port pgated par défaut | Port amont habituel | Port local de `db proxy` |
+| Moteur | Clé de `listeners` | Port pyled par défaut | Port amont habituel | Port local de `db proxy` |
 |---|---|---:|---|---:|
 | PostgreSQL | `postgres` | 6432 | 5432 | 5433 |
 | Apache Doris FE | `mysql` | 6306 | 9030 | 3306 |
@@ -22,7 +22,7 @@ adresse. La configuration historique `listener` reste celle de PostgreSQL.
 Une cible sans `engine` est PostgreSQL.
 
 ```yaml
-pgate:
+pyle:
   listener:
     listen: "0.0.0.0:6432"
     tls_cert: /run/secrets/gateway.crt
@@ -61,8 +61,8 @@ pgate:
       - {group: analysts, database: warehouse, roles: [reporting]}
 ```
 
-Le client présente toujours son certificat mTLS à pgated. Le réglage `tls`
-d'une base concerne le trajet pgated → moteur. `verify-full` est la valeur
+Le client présente toujours son certificat mTLS à pyled. Le réglage `tls`
+d'une base concerne le trajet pyled → moteur. `verify-full` est la valeur
 par défaut. `disable` est destiné aux environnements de test isolés.
 ClickHouse HTTP accepte aussi `auth: cert` avec la CA de base configurée.
 Doris utilise `mysql_native_password`. Ne pas configurer un compte qui
@@ -77,21 +77,21 @@ est activé sur cette cible, car le relais Native ne décode pas les requêtes.
 ## Utilisation
 
 ```sh
-pgate login
-pgate db ls
-pgate db query events --role analyst 'SELECT currentDatabase()'
-pgate db schema warehouse --role reporting
-pgate db connect warehouse --role reporting
-pgate db proxy events --role analyst --port 0
-pgate db proxy events --role analyst --native
+pyle login
+pyle db ls
+pyle db query events --role analyst 'SELECT currentDatabase()'
+pyle db schema warehouse --role reporting
+pyle db connect warehouse --role reporting
+pyle db proxy events --role analyst --port 0
+pyle db proxy events --role analyst --native
 ```
 
 Après une évolution des ports ou des CA, renouveler la connexion avec
-`pgate login`. `db connect` ouvre psql, mysql ou un tunnel HTTP ClickHouse.
+`pyle login`. `db connect` ouvre psql, mysql ou un tunnel HTTP ClickHouse.
 `db proxy` exige le mot de passe aléatoire affiché à l'ouverture du tunnel.
 Avec un [profil protégé](../usage/cli.md#ce-qui-est-stocké), les pilotes
-passent par un tunnel et pgate signe les échanges mTLS. `db env` est réservé
-aux profils explicitement créés et utilisés avec `PGATE_KEY_STORE=file`.
+passent par un tunnel et pyle signe les échanges mTLS. `db env` est réservé
+aux profils explicitement créés et utilisés avec `PYLE_KEY_STORE=file`.
 
 Pour `db query` et MCP, ClickHouse utilise `readonly=1` et JSONCompact.
 Omettre toute clause FORMAT dans la requête. Sur Doris, les requêtes libres
@@ -120,21 +120,21 @@ opaques ou interrompus peuvent rester marqués comme inachevés.
 
 Les nouveaux événements sont `db_session_start`, `db_session_end` et
 `db_query`. PostgreSQL conserve ses événements `pg_*`. Les séries
-`pgate_db_sessions_active` et `pgate_db_sessions_opened_total` portent les
+`pyle_db_sessions_active` et `pyle_db_sessions_opened_total` portent les
 labels `database`, `engine` et `protocol`.
 
 ## SDK et développement
 
-`pgate-client` s'intègre sans lancer la CLI. `PgateClient::saved` réutilise
+`pyle-client` s'intègre sans lancer la CLI. `PyleClient::saved` réutilise
 un profil. `begin_login` et `Login::complete` pilotent la connexion navigateur.
 `session` actualise les accès et renouvelle un certificat proche de son
 expiration. `Session::request` demande un accès temporaire et
-`Session::requests` liste les demandes de l’utilisateur. `PgateClient::logout`
+`Session::requests` liste les demandes de l’utilisateur. `PyleClient::logout`
 tente de révoquer le jeton de renouvellement puis supprime le profil local
 partagé avec la CLI. Les sessions de base de données déjà ouvertes restent
 actives jusqu’à leur fermeture ou à la révocation de leur accès. Utiliser
 `connect` ou `connect_via` pour un port privé avec mot de passe aléatoire.
-`Session::direct` exige un profil fichier et `PGATE_KEY_STORE=file`.
+`Session::direct` exige un profil fichier et `PYLE_KEY_STORE=file`.
 Conserver le garde `Connection` aussi longtemps que le pool du pilote.
 La suppression du garde ferme le relais.
 
@@ -143,11 +143,11 @@ et `db-protocol` par Git. Cargo récupère la révision indiquée dans le
 `Cargo.toml` du workspace. Aucune copie locale de db-kit n'est nécessaire.
 
 Pour mettre à jour les crates, modifier ensemble les trois références `rev`
-de pgate et celle de `db-core` dans `hodl-core`, puis actualiser les deux
+de pyle et celle de `db-core` dans `hodl-core`, puis actualiser les deux
 `Cargo.lock`. Hodl et le SDK doivent partager la même révision pour que
 leurs types Rust restent identiques. Si db-kit est cloné localement,
 `sh scripts/check-db-kit.sh ../db-kit` compare son commit aux dépendances
-verrouillées de pgate.
+verrouillées de pyle.
 
 `bash tests/e2e/engines.sh` prépare deux conteneurs temporaires sur des ports
 locaux, exécute la CLI et les tests de transport puis arrête les conteneurs.
@@ -155,7 +155,7 @@ Les tests utilisent une CA éphémère et un profil isolé. Ils n'exigent pas
 Keycloak et ne remplacent pas le scénario SSO complet de `tests/e2e/run.sh`.
 
 Avec `GATEWAY_TEST=1 bash tests/e2e/engines.sh`, le test ajoute Keycloak,
-PostgreSQL, MinIO et deux instances de pgated. Sur les trois moteurs, il
+PostgreSQL, MinIO et deux instances de pyled. Sur les trois moteurs, il
 vérifie la lecture d’un enregistrement S3 et la fermeture d’une session
 depuis la seconde instance. Pour tester aussi les pools de pilotes du
 bureau, définir `HODL_APP` sur le chemin absolu de `hodl/app`. Le test
@@ -171,5 +171,5 @@ en Native avec et sans compression LZ4 sur une cible dédiée sans audit SQL.
 venv=$(mktemp -d)
 python3.12 -m venv "$venv"
 "$venv/bin/python" -m pip install -r tests/e2e/clients/direct-requirements.txt
-PGATE_DRIVER_PYTHON="$venv/bin/python" GATEWAY_TEST=1 bash tests/e2e/engines.sh
+PYLE_DRIVER_PYTHON="$venv/bin/python" GATEWAY_TEST=1 bash tests/e2e/engines.sh
 ```

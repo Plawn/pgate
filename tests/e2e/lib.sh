@@ -11,12 +11,12 @@ server:
   drain-timeout: 2s
 tracing:
   format: json
-pgate:
+pyle:
   listener:
     listen: 0.0.0.0:$2
-    tls_cert: $work/pgated.crt
-    tls_key: $work/pgated.key
-    tls_ca: $work/pgated.crt
+    tls_cert: $work/pyled.crt
+    tls_key: $work/pyled.key
+    tls_ca: $work/pyled.crt
     public_host: ""
     proxy_protocol: false
     max_sessions: 1024
@@ -24,11 +24,11 @@ pgate:
     drain_timeout_secs: 1
     shutdown_timeout_secs: 2
   auth:
-    issuer: $keycloak/realms/pgate
+    issuer: $keycloak/realms/pyle
     jwks_url: ""
-    audience: pgate-api
-    admin_role: pgate-admin
-    cli_client_id: pgate-cli
+    audience: pyle-api
+    admin_role: pyle-admin
+    cli_client_id: pyle-cli
     leeway_secs: 30
     allow_insecure_jwks_url: true
   api:
@@ -83,8 +83,8 @@ pgate:
     requestable:
       - { group: db-app-read, database: demo, roles: [demo_rw], approvers: [db-app-write], max_ttl_secs: 3600 }
   keycloak_sync:
-    client_id: pgate-sync
-    client_secret: pgate-sync-dev-secret
+    client_id: pyle-sync
+    client_secret: pyle-sync-dev-secret
     interval_secs: 30
     timeout_secs: 5
     admin_url: ""
@@ -98,17 +98,17 @@ pgate:
     retention_days: 1
     flush_secs: 2
   store:
-    url: postgres://pgate:pgate@localhost:5442/pgate_e2e
+    url: postgres://pyle:pyle@localhost:5442/pyle_e2e
 YAML
 }
 
-start_pgated() { # directory, api port, pg port, certificate lifetime
+start_pyled() { # directory, api port, pg port, certificate lifetime
   config "$2" "$3" "$4" >"$work/$1/application.yaml"
   (
     cd "$work/$1"
     ulimit -n 8192 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
     export AWS_ACCESS_KEY_ID=minioadmin AWS_SECRET_ACCESS_KEY=minioadmin
-    exec "$pgated" >"$work/logs/$1.log" 2>&1
+    exec "$pyled" >"$work/logs/$1.log" 2>&1
   ) &
   pids+=($!)
   for _ in $(seq 1 150); do
@@ -121,7 +121,7 @@ start_pgated() { # directory, api port, pg port, certificate lifetime
 }
 
 login() { # profile, user, [api port]
-  "$here/login.sh" "$pgate" "http://localhost:${3:-$api_port}" "$1" "$2"
+  "$here/login.sh" "$pyle" "http://localhost:${3:-$api_port}" "$1" "$2"
   local profile="$work/home/profiles/$1" creds="$work/creds/$1"
   local generation
   generation="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("generation") or "")' "$profile/profile.json")"
@@ -269,31 +269,31 @@ recorded() {
     -c "select '$marker' from widgets" -c 'select * from no_such_table' >/dev/null 2>&1 || true
   # The last segment is written once the session is over.
   for _ in $(seq 1 50); do
-    session="$("$pgate" --profile carol admin audit --event recording_stored --user alice \
+    session="$("$pyle" --profile carol admin audit --event recording_stored --user alice \
       --limit 1 --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["events"][-1]["session"])' \
       2>/dev/null)" || session=""
-    out="$("$pgate" --profile carol admin replay --session "${session:-none}" --json 2>&1)" || true
+    out="$("$pyle" --profile carol admin replay --session "${session:-none}" --json 2>&1)" || true
     [[ "$out" == *"$marker"* ]] && break
     sleep 0.2
   done
   if [[ "$out" == *"$marker"* && "$out" == *'"code":"42P01"'* && "$out" == *'"type":"end"'* ]] \
-    && "$pgate" --profile carol admin replay --session "$session" | grep -q "$marker"; then
+    && "$pyle" --profile carol admin replay --session "$session" | grep -q "$marker"; then
     record security direct session_recorded ok "session $session replayed: $(echo "$out" | wc -l | tr -d ' ') lines"
   else
     record security direct session_recorded fail "$(echo "$out" | tr '\n' ' ' | cut -c1-300)"
   fi
   refused recording_not_for_users 'admin|forbidden|not allowed|role' -- \
-    "$pgate" --profile alice admin replay --session "${session:-none}"
+    "$pyle" --profile alice admin replay --session "${session:-none}"
 }
 
 # A database that asks for a stronger login (docs/access/step-up.md): refused with
 # the command to run, traced, and said to who asks before connecting.
 stepped_up() {
   local out=""
-  refused step_up_required 'pgate login --step-up vault' -- \
+  refused step_up_required 'pyle login --step-up vault' -- \
     psql_as "$work/creds/alice" vault demo_ro -c 'select 1'
   for _ in $(seq 1 25); do
-    out="$("$pgate" --profile carol admin audit --event pg_step_up_required --user alice \
+    out="$("$pyle" --profile carol admin audit --event pg_step_up_required --user alice \
       --limit 1 --json 2>&1)" || true
     [[ "$out" == *vault* ]] && break
     sleep 0.2
@@ -301,5 +301,5 @@ stepped_up() {
   record security direct step_up_audited "$([[ "$out" == *vault* ]] && echo ok || echo fail)" \
     "$(echo "$out" | cut -c1-200)"
   refused step_up_not_given 'did not authenticate you as asked' -- \
-    "$here/login.sh" "$pgate" "http://localhost:$api_port" alice alice alice --step-up vault
+    "$here/login.sh" "$pyle" "http://localhost:$api_port" alice alice alice --step-up vault
 }

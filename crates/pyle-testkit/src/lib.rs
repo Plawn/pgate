@@ -1,0 +1,64 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::print_stdout, clippy::print_stderr)
+)]
+//! Loopback-only test fixtures. No production code depends on this crate.
+use std::{io, net::SocketAddr};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    sync::{mpsc, oneshot},
+    task::JoinSet,
+};
+
+/// A command is acknowledged after all existing connections have been dropped.
+#[derive(Debug)]
+pub struct Switch {
+    pub address: SocketAddr,
+    command: mpsc::Sender<(bool, oneshot::Sender<()>)>,
+}
+
+impl Switch {
+    pub async fn start(target: SocketAddr) -> io::Result<Self> {
+        if !target.ip().is_loopback() {
+            return Err(io::Error::other("expected a local test fixture"));
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let (command, mut rx) = mpsc::channel::<(bool, oneshot::Sender<()>)>(1);
+        tokio::spawn(async move {
+            let mut up = true;
+            let mut connections = JoinSet::new();
+            loop {
+                tokio::select! {
+                    message=rx.recv()=>{
+                        let Some((state,done))=message else {return};
+                        up=state;
+                        if !up {connections.shutdown().await;}
+                        let _=done.send(());
+                    }
+                    result=listener.accept()=>{
+                        let Ok((mut client,_))=result else{return};
+                        if up {
+                            connections.spawn(async move{
+                                if let Ok(mut server)=TcpStream::connect(target).await {
+                                    let _=tokio::io::copy_bidirectional(&mut client,&mut server).await;
+                                }
+                            });
+                        }
+                    }
+                    _=connections.join_next(),if !connections.is_empty()=>{}
+                }
+            }
+        });
+        Ok(Self { address, command })
+    }
+
+    pub async fn set_up(&self, state: bool) -> io::Result<()> {
+        let (done, ack) = oneshot::channel();
+        self.command
+            .send((state, done))
+            .await
+            .map_err(|_| io::Error::other("fixture stopped"))?;
+        ack.await.map_err(io::Error::other)
+    }
+}

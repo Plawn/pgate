@@ -2,24 +2,26 @@
 
 [Introduction](introduction.md)
 
-# Utiliser pgate
+# Utiliser Pyle
 
 - [Guide utilisateur](usage/user-guide.md)
-- [CLI `pgate`](usage/cli.md)
-  - [Fichier projet `.pgate.toml`](usage/project-file.md)
+- [CLI `pyle`](usage/cli.md)
+  - [Fichier projet `.pyle.toml`](usage/project-file.md)
   - [Appareils et révocation par poste](usage/devices.md)
   - [Postes administrés et attestation TPM](usage/enterprise.md)
   - [MDM macOS, certificats machine et `.pkg`](usage/macos-mdm.md)
-  - [Démon local `pgate-agent`](usage/agent.md)
-  - [`pgate run`](usage/cli-run.md)
+  - [Démon local `pyle-agent`](usage/agent.md)
+  - [`pyle run`](usage/cli-run.md)
   - [Sorties JSON](usage/cli-json.md)
   - [Administration](usage/cli-admin.md)
+- [Bastion SSH](usage/ssh.md)
 - [Agents de code](usage/mcp.md)
-  - [Claude Code avec pgate](usage/claude-code.md)
+  - [Claude Code avec pyle](usage/claude-code.md)
 - [Compatibilité des clients](usage/compatibility.md)
 
 # Déployer
 
+- [Migrer de pgate à Pyle](deploy/migration-pyle.md)
 - [Démarrage rapide en local](deploy/quickstart.md)
 - [Déploiement](deploy/deployment.md)
   - [Rotation de la CA utilisateurs](deploy/ca-rotation.md)
@@ -38,6 +40,7 @@
 # Contrôler les accès
 
 - [Politique d'accès](access/policy.md)
+  - [Vérifier et rejouer les politiques](access/policy-review.md)
   - [Accès temporaire sur demande](access/access-requests.md)
   - [Authentification renforcée par base](access/step-up.md)
 - [Révocation](access/revocation.md)
@@ -52,12 +55,14 @@
 # Observer
 
 - [Audit et observabilité](observability/audit.md)
+- [Audit préalable PostgreSQL](observability/strict.md)
 - [Export SIEM](observability/siem.md)
 - [Enregistrement des sessions](observability/session-recording.md)
 - [Console web](observability/console.md)
 
 # Référence
 
+- [Commandes générées depuis Clap](reference/cli.md)
 - [API de contrôle](reference/api.md)
 - [ClickHouse, Apache Doris et SDK Rust](connections/multi-engines.md)
 - [Port PostgreSQL](reference/proxy.md)
@@ -68,6 +73,7 @@
 - [Architecture](project/architecture.md)
 - [Modèle de sécurité](project/security.md)
 - [ADR 0001 — Socle r2e](project/adr/0001-socle-r2e.md)
+- [Feuille de route Pyle — qualité et accès](project/roadmap/pyle.md)
 - [Chantiers internes différés](project/roadmap/internal.md)
 - [Feuille de route — Doris et ClickHouse](project/roadmap/multi-engines.md)
   - [Phase 1 — Socle multi-moteur](project/roadmap/multi-engines-socle.md)

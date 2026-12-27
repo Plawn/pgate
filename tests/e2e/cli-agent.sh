@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `pgate db query` and `pgate db schema` against the real pgated and the demo
+# `pyle db query` and `pyle db schema` against the real pyled and the demo
 # database (docs/usage/cli.md, docs/usage/cli-json.md), for run.sh which sources this
 # file: what a script or an agent reads, its exit codes, the limits of a
 # query, and the application_name the audit trail keeps.
@@ -32,7 +32,7 @@ agent_json() {
 }
 
 cli_agent() {
-  local alice=("$pgate" --profile alice) out=""
+  local alice=("$pyle" --profile alice) out=""
 
   # A table for a person; alice holds demo_ro only, the role taken for her.
   agent_case agent_query_table 0 'sprocket' -- \
@@ -61,7 +61,7 @@ cli_agent() {
   # --write commits, for a role that may write.
   agent_json agent_query_write \
     'not d["read_only"] and d["rows_affected"] == 0 and d["columns"] == [] and d["role"] == "demo_rw"' -- \
-    "$pgate" --profile bob --json db query demo 'update widgets set name = name where false' \
+    "$pyle" --profile bob --json db query demo 'update widgets set name = name where false' \
     --role demo_rw --write
 
   # The description of a table.
@@ -78,19 +78,19 @@ cli_agent() {
   # The exit codes of docs/usage/cli.md.
   agent_case agent_exit_denied 4 'not allowed|denied' -- \
     "${alice[@]}" db query e2e 'select 1'
-  agent_case agent_exit_step_up 6 'pgate login --step-up vault' -- \
+  agent_case agent_exit_step_up 6 'pyle login --step-up vault' -- \
     "${alice[@]}" db query vault 'select 1'
   agent_case agent_exit_usage 2 'SQL|usage' -- "${alice[@]}" db query
-  agent_case agent_exit_not_logged_in 3 'pgate login' -- \
-    "$pgate" --profile nobody-here db query demo 'select 1'
+  agent_case agent_exit_not_logged_in 3 'pyle login' -- \
+    "$pyle" --profile nobody-here db query demo 'select 1'
 
   # What the session said it is, as the audit trail keeps it.
   for _ in $(seq 1 25); do
-    out="$("$pgate" --profile carol admin audit --event pg_session_start --user alice \
+    out="$("$pyle" --profile carol admin audit --event pg_session_start --user alice \
       --database demo --limit 50 --json 2>&1)" || true
     python3 -c 'import json,sys
 d = json.load(sys.stdin)
-sys.exit(0 if any(e["detail"].get("application_name") == "pgate-cli/query" for e in d["events"]) else 1)' \
+sys.exit(0 if any(e["detail"].get("application_name") == "pyle-cli/query" for e in d["events"]) else 1)' \
       <<<"$out" 2>/dev/null && break
     out="not found: $out"
     sleep 0.2

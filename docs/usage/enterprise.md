@@ -1,15 +1,15 @@
-# Déployer pgate sur des postes administrés
+# Déployer pyle sur des postes administrés
 
 Pour approuver chaque appareil et isoler un poste perdu, voir la
 [gestion des appareils](devices.md). Elle fonctionne avec un serveur unique.
 
 Pour un parc mixte, commencer par la politique locale et les tunnels de
-[pgate-agent](agent.md). Conserver le certificat et sa clé dans le processus
+[pyle-agent](agent.md). Conserver le certificat et sa clé dans le processus
 de l’agent. Autoriser uniquement les exécutables et les rôles nécessaires.
 Un client SQL reçoit alors un accès temporaire au tunnel local.
 
 La politique de l’agent s’applique à ses propres connexions. Les autres
-clients peuvent toujours faire leur propre SSO auprès de pgated si le serveur
+clients peuvent toujours faire leur propre SSO auprès de pyled si le serveur
 les accepte. Pour imposer une preuve matérielle à chaque émission, utiliser
 un déploiement dédié avec la politique TPM décrite plus bas.
 
@@ -23,9 +23,9 @@ inconnu bloque le chargement.
 
 | Système | Chemin fixe | Protection attendue |
 |---|---|---|
-| macOS | `/Library/Preferences/pgate/policy.json` | répertoire et fichier appartenant à root, sans écriture groupe ou autres |
-| Linux | `/etc/pgate/policy.json` | mêmes droits que sur macOS |
-| Windows | `C:\Program Files\pgate\policy.json` | ACL NTFS en écriture pour les administrateurs et SYSTEM uniquement, à contrôler au déploiement |
+| macOS | `/Library/Preferences/pyle/policy.json` | répertoire et fichier appartenant à root, sans écriture groupe ou autres |
+| Linux | `/etc/pyle/policy.json` | mêmes droits que sur macOS |
+| Windows | `C:\Program Files\pyle\policy.json` | ACL NTFS en écriture pour les administrateurs et SYSTEM uniquement, à contrôler au déploiement |
 
 Exemple pour macOS et Windows avec une durée maximale d’une heure.
 
@@ -42,7 +42,7 @@ Exemple pour macOS et Windows avec une durée maximale d’une heure.
 - `allow_file_credentials` concerne les clés privées et les jetons de
   renouvellement. Il reste possible d’enregistrer les certificats publics
   et les métadonnées des profils. Supprimer les anciens profils en mode
-  fichier avec `pgate logout` et révoquer les sessions avant migration.
+  fichier avec `pyle logout` et révoquer les sessions avant migration.
 - `require_hardware_key` sélectionne Secure Enclave sur macOS ou TPM sous
   Windows et Linux. Toute demande de clé logicielle échoue. Pour les profils
   persistants, prévoir aussi un trousseau système disponible dans la session.
@@ -62,8 +62,8 @@ Exemple pour macOS et Windows avec une durée maximale d’une heure.
   parcours SSO. La session du navigateur peut encore être ouverte.
 
 Hors politique, essayer `--require-user-verification` et `--stop-on-lock`
-séparément. Sur macOS et Windows, installer le compagnon `pgate-session`
-fourni dans l’archive à côté de `pgate-agent`. Vérifier sur un poste pilote
+séparément. Sur macOS et Windows, installer le compagnon `pyle-session`
+fourni dans l’archive à côté de `pyle-agent`. Vérifier sur un poste pilote
 le refus utilisateur, la veille, le verrouillage pendant le SSO et la
 fermeture d’une connexion SQL active. Ne pas déployer sur un bureau qui ne
 signale pas correctement le verrouillage.
@@ -77,9 +77,9 @@ native éventuelle, signer les octets définitifs de chaque exécutable avec
 OpenSSL 3 ou le service de signature de l’organisation.
 
 ```sh
-sh scripts/sign-executable.sh agent ./pgate-agent "$SIGNING_KEY_URI"
-sh scripts/sign-executable.sh session ./pgate-session "$SIGNING_KEY_URI"
-sh scripts/sign-executable.sh application ./pgate "$SIGNING_KEY_URI"
+sh scripts/sign-executable.sh agent ./pyle-agent "$SIGNING_KEY_URI"
+sh scripts/sign-executable.sh session ./pyle-session "$SIGNING_KEY_URI"
+sh scripts/sign-executable.sh application ./pyle "$SIGNING_KEY_URI"
 sh scripts/sign-executable.sh application ./Hodl "$SIGNING_KEY_URI"
 ```
 
@@ -90,7 +90,7 @@ de ces clés publiques. Le champ absent désactive ce contrôle. Pour une
 rotation, déployer les deux clés, remplacer les signatures, puis retirer
 l’ancienne clé et redémarrer les processus.
 
-Le message signé est le préfixe UTF-8 `pgate-v1:`, le rôle
+Le message signé est le préfixe UTF-8 `pyle-v1:`, le rôle
 (`agent`, `session` ou `application`), un saut de ligne LF et les 32 octets
 bruts du SHA-256 du fichier. La signature Ed25519 brute fait 64 octets.
 Les archives des prochaines releases GitHub ont aussi une attestation de
@@ -130,15 +130,15 @@ de connexion aux bases et les tunnels restent identiques.
    Utiliser une base d’état PostgreSQL commune pour partager les défis.
 
    ```yaml
-   pgate:
+   pyle:
      api:
-       tpm_enrollment: /etc/pgated/tpm-enrollment.json
+       tpm_enrollment: /etc/pyled/tpm-enrollment.json
      ca:
        cert_ttl_secs: 3600
    ```
 
-4. Sur le poste Linux, déclarer `PGATE_KEY_STORE=tpm` et le handle
-   `PGATE_TPM_AK` au format `0x81xxxxxx` puis lancer un nouveau SSO. Tester
+4. Sur le poste Linux, déclarer `PYLE_KEY_STORE=tpm` et le handle
+   `PYLE_TPM_AK` au format `0x81xxxxxx` puis lancer un nouveau SSO. Tester
    aussi une demande sans preuve et un poste non inscrit. Les deux doivent
    être refusés.
 5. Pour retirer un poste, supprimer sa clé de la liste et redémarrer tous
@@ -166,35 +166,35 @@ Pour imposer qu’un poste macOS (ou tout autre OS géré) soit enrôlé dans un
 MDM (Jamf, Kandji, Mosyle, Fleet, Intune…) sans dépendre d’un vendeur unique :
 
 1. **Pousser un certificat machine via le MDM** (profil ACME Apple Silicon
-   avec Secure Enclave — exemple dans `deploy/mdm/macos/com.pgate.acme-device-cert.mobileconfig` —
+   avec Secure Enclave — exemple dans `deploy/mdm/macos/com.pyle.acme-device-cert.mobileconfig` —
    ou SCEP) signé par votre CA MDM interne.
-2. **Pousser les Managed Preferences macOS** (`deploy/mdm/macos/com.pgate.policy.mobileconfig`)
-   sur le domaine `com.pgate.policy` (`require_mdm_cert: true`,
+2. **Pousser les Managed Preferences macOS** (`deploy/mdm/macos/com.pyle.policy.mobileconfig`)
+   sur le domaine `com.pyle.policy` (`require_mdm_cert: true`,
    `mdm_cert_issuer_cn: "Corp MDM CA"`). Le fichier géré par MDM
-   `/Library/Managed Preferences/com.pgate.policy.plist` (vérifié `root:wheel`,
+   `/Library/Managed Preferences/com.pyle.policy.plist` (vérifié `root:wheel`,
    sans écriture groupe/autres) est fusionné par clé par-dessus
-   `/Library/Preferences/pgate/policy.json`, de sorte qu'un profil partiel ne
+   `/Library/Preferences/pyle/policy.json`, de sorte qu'un profil partiel ne
    supprime pas les restrictions locales existantes (comme `trusted_signers`).
-3. **Configurer `pgated`** pour vérifier la CA MDM et exiger le niveau
+3. **Configurer `pyled`** pour vérifier la CA MDM et exiger le niveau
    `managed` (globalement ou par base/rôle) :
 
    ```yaml
-   pgate:
+   pyle:
      devices:
        mode: managed
        default: managed
        mdm:
          ca_certs:
-           - /etc/pgated/mdm-ca.pem
+           - /etc/pyled/mdm-ca.pem
          serial_source: cn
-         webhook_secret: "${PGATE_MDM_WEBHOOK_SECRET}"
+         webhook_secret: "${PYLE_MDM_WEBHOOK_SECRET}"
          max_posture_age_secs: 3600
          # Optionnel : synchronisation pull générique (Jamf, Kandji, Fleet, Intune…)
          provider:
            name: mdm
            url: "https://mdm.example.com/api/devices/{serial}"
            auth_header: Authorization
-           auth_token: "Bearer ${PGATE_MDM_TOKEN}"
+           auth_token: "Bearer ${PYLE_MDM_TOKEN}"
            compliant_path: "status.compliant"
            managed_path: "status.managed"
            reason_path: "status.reason"
@@ -202,7 +202,7 @@ MDM (Jamf, Kandji, Mosyle, Fleet, Intune…) sans dépendre d’un vendeur uniqu
    ```
 
 4. **Quarantaine en temps réel** : pousser un événement signé HMAC-SHA256
-   (`X-Pgate-Signature: sha256=<hex>`) ou Bearer sur `POST /api/v1/mdm/events`
+   (`X-Pyle-Signature: sha256=<hex>`) ou Bearer sur `POST /api/v1/mdm/events`
    avec `{"serial":"C02…","status":"non_compliant","reason":"FileVault désactivé"}`
    met immédiatement le poste en quarantaine et ferme ses sessions SQL actives
-   sur toutes les instances `pgated`.
+   sur toutes les instances `pyled`.

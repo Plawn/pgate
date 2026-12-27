@@ -1,0 +1,65 @@
+# Vérifier une politique avant de l’appliquer
+
+Les commandes `pyle policy` lisent des fichiers locaux. Elles fonctionnent
+sans profil, jeton ou serveur. Leur entrée est le fichier de politique SQL
+autonome de [la configuration](policy.md), avec `rules` et `requestable`.
+La validation finale des noms contre le catalogue des cibles reste au serveur.
+
+```sh
+pyle policy who-can examples/policy.yaml app
+pyle policy what-can examples/policy.yaml finance
+pyle policy test examples/policy.yaml examples/policy-tests.yaml
+pyle --json policy diff examples/policy.yaml proposed.yaml
+```
+
+Le diff montre les ajouts et retraits par groupe, base et rôle. Un changement
+de durée ou d’approbateurs donne un retrait et un ajout. L’ordre des règles
+n’a pas d’incidence sur la comparaison. Les tests évaluent les droits
+permanents et les demandes possibles sans approbation en cours.
+
+```yaml
+- identity: {sub: a, username: alice, groups: [db-app-read]}
+  database: app
+  role: app_rw
+  expect: request
+```
+
+Une attente `allow`, `request` ou `deny` incorrecte fait échouer la commande.
+Pour examiner son propre accès après authentification, utiliser
+`pyle explain app --role app_rw`. Le résultat reprend la liste visible du
+profil et les exigences de reconnexion. Une cible inconnue et une cible
+invisible donnent toutes deux `not_visible`. Les verrous et les contrôles du
+poste sont encore vérifiés à la connexion.
+
+## Mesurer l’impact sur les ouvertures passées
+
+```sh
+umask 077
+pyle --json admin audit --event pg_session_start > opens.json
+pyle --json policy replay proposed.yaml opens.json
+pyle --json policy replay proposed.yaml opens.json --groups snapshots.yaml
+```
+
+Ce calcul local ne lance aucune requête SQL et ne modifie aucun droit.
+Le fichier facultatif associe chaque identifiant de session à **tous**
+les groupes détenus à l’ouverture. Ne pas y substituer les groupes actuels.
+
+```yaml
+s1: [db-app-read, finance]
+s2: [db-app-write]
+```
+
+| Résultat | Interprétation |
+|---|---|
+| `allow` | Un groupe attesté suffit encore pour le rôle effectivement utilisé. |
+| `request` ou `deny` | Avec les groupes complets fournis, le rôle exigerait une demande ou serait refusé. |
+| `missing_groups` | Le groupe journalisé ne suffit plus. D’autres groupes ont pu autoriser le rôle. |
+| `missing_grant_history` | Le journal mentionne une approbation dont le détail manque. |
+| `missing_context` ou `inconsistent_groups` | Le contexte manque ou contredit le groupe journalisé. |
+
+La commande traite les ouvertures PostgreSQL présentes dans l’export v1.
+Les filtres, la pagination, la rétention et l’absence de stockage central
+limitent cet échantillon. `unobserved_roles` énumère les couples base et rôle
+permanents absents de l’échantillon, à examiner avec les responsables.
+Des usages saisonniers ou d’autres protocoles peuvent justifier leur maintien.
+Conserver les exports et les groupes avec les mêmes restrictions que l’audit.

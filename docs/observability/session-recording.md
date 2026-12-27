@@ -1,14 +1,14 @@
 # Enregistrement des sessions
 
-Pour les bases qui le demandent, `pgated` garde ce que chaque session a
+Pour les bases qui le demandent, `pyled` garde ce que chaque session a
 exécuté et comment la base a répondu : les requêtes dans l'ordre, l'heure,
 la durée, le statut, le nombre de lignes. L'enregistrement va dans un bucket
 S3 sous Object Lock, où personne ne le modifie ni ne le supprime avant son
-terme, et se relit avec `pgate admin replay`.
+terme, et se relit avec `pyle admin replay`.
 
 ```console
-$ pgate admin replay --session 8235ee99bb58
-Session 8235ee99bb58: alice on app as app_rw, from 10.0.3.17:51324, opened 2026-12-03 09:14:02Z (instance pgated-1).
+$ pyle admin replay --session 8235ee99bb58
+Session 8235ee99bb58: alice on app as app_rw, from 10.0.3.17:51324, opened 2026-12-03 09:14:02Z (instance pyled-1).
 #  AT                    TOOK   KIND     RESULT       STATEMENT
 1  2026-12-03 09:14:05Z  3 ms   query    SELECT 12    select id, state from orders where state = 'late'
 2  2026-12-03 09:14:31Z  41 ms  execute  UPDATE 1     update orders set state = $1 where id = $2
@@ -18,7 +18,7 @@ Ended 2026-12-03 09:15:10Z: closed; 3 statements, 0 not recorded.
 
 Le [journal des requêtes](audit.md#journal-des-requêtes) dit ce qui a été
 envoyé ; l'enregistrement dit en plus ce que la base en a fait, et le garde
-hors de portée de ceux qui administrent `pgated`.
+hors de portée de ceux qui administrent `pyled`.
 
 ## Ce qui est enregistré
 
@@ -49,9 +49,9 @@ Un bucket créé **avec Object Lock** (il ne s'active pas après coup sur tous
 les services), puis :
 
 ```yaml
-pgate:
+pyle:
   recording:
-    bucket: acme-pgate-recordings     # PGATE_RECORDING_BUCKET dans l'image
+    bucket: acme-pyle-recordings     # PYLE_RECORDING_BUCKET dans l'image
     prefix: prod/                     # facultatif
     object_lock: compliance           # ou governance, bucket-default
     retention_days: 365
@@ -60,7 +60,7 @@ pgate:
       record_sessions: true           # false par défaut
 ```
 
-`pgated` signe ses appels avec les identifiants AWS de la chaîne standard
+`pyled` signe ses appels avec les identifiants AWS de la chaîne standard
 (variables d'environnement, rôle de la tâche ou de l'instance, profil), ceux
 d'[`auth: rds-iam`](../connections/upstream-rds-iam.md) ; jamais de ce fichier. Il lui
 faut, sur ce bucket et ce préfixe :
@@ -68,13 +68,13 @@ faut, sur ce bucket et ce préfixe :
 | Action | Pour |
 |---|---|
 | `s3:PutObject`, `s3:PutObjectRetention` | écrire un segment et son verrou |
-| `s3:ListBucket`, `s3:GetObject` | `pgate admin replay` |
+| `s3:ListBucket`, `s3:GetObject` | `pyle admin replay` |
 | `s3:GetBucketObjectLockConfiguration` | la vérification au démarrage |
 
 Et rien d'autre : ni `s3:DeleteObject`, ni
 `s3:BypassGovernanceRetention`.
 
-| `object_lock` | Ce que `pgated` demande pour chaque segment |
+| `object_lock` | Ce que `pyled` demande pour chaque segment |
 |---|---|
 | `compliance` (défaut) | verrou jusqu'à `retention_days` ; personne ne le raccourcit, pas même le compte racine |
 | `governance` | le même, sauf pour qui détient `s3:BypassGovernanceRetention` |
@@ -84,25 +84,25 @@ La région est `recording.region`, sinon celle de l'environnement
 (`AWS_REGION`…). Pour un autre service qu'Amazon S3 (MinIO, Ceph…),
 `recording.endpoint` donne son adresse ; le bucket est alors dans le chemin.
 
-Au démarrage, `pgated` refuse de partir si une base demande
+Au démarrage, `pyled` refuse de partir si une base demande
 `record_sessions` sans `recording.bucket`, si le nom du bucket ou le préfixe
 ne sont pas valides, ou si aucune région n'est connue et qu'il n'y a pas
 d'`endpoint` (avec un `endpoint`, la région par défaut est `us-east-1`). Un bucket sans Object
 Lock, ou qu'on ne peut pas interroger, n'est qu'un avertissement dans les
 logs : les segments perdus seront comptés ensuite.
 
-Toutes les clés : [Configuration de référence](../deploy/configuration.md#pgaterecording--enregistrement-des-sessions).
+Toutes les clés : [Configuration de référence](../deploy/configuration.md#pylerecording--enregistrement-des-sessions).
 
 ## Relire
 
 ```sh
-pgate admin audit --user alice --since 24h --event pg_session_start
-pgate admin replay --session <id>
-pgate admin replay --session <id> --json      # une ligne JSON par ligne d'enregistrement
+pyle admin audit --user alice --since 24h --event pg_session_start
+pyle admin replay --session <id>
+pyle admin replay --session <id> --json      # une ligne JSON par ligne d'enregistrement
 ```
 
-Réservé au rôle `pgate-admin`. L'identifiant est le `session` de la piste
-d'audit et de `pgate admin sessions` : `pg_session_start` porte
+Réservé au rôle `pyle-admin`. L'identifiant est le `session` de la piste
+d'audit et de `pyle admin sessions` : `pg_session_start` porte
 `recorded=true` quand la session est enregistrée, et chaque lecture laisse
 un événement `recording_read` avec son auteur.
 
@@ -136,10 +136,10 @@ the recording*.
 Un segment est écrit quand il atteint `segment_bytes` (1 Mio, mesuré avant
 compression) ou toutes les `flush_secs` (10 s), et le dernier à la fin de la
 session. Chaque segment est du JSON Lines compressé en gzip, lisible sans
-`pgated` :
+`pyled` :
 
 ```json
-{"type":"start","session":"8235ee99bb58","sub":"8f1c…","username":"alice","database":"app","role":"app_rw","client_addr":"10.0.3.17:51324","started_at_ms":1796289242000,"instance":"pgated-1"}
+{"type":"start","session":"8235ee99bb58","sub":"8f1c…","username":"alice","database":"app","role":"app_rw","client_addr":"10.0.3.17:51324","started_at_ms":1796289242000,"instance":"pyled-1"}
 {"type":"statement","seq":1,"at_ms":1796289245120,"duration_ms":3,"kind":"query","statement":"select id, state from orders where state = 'late'","status":"ok","tag":"SELECT 12","rows":12}
 {"type":"statement","seq":3,"at_ms":1796289280004,"duration_ms":1,"kind":"query","statement":"select * from order","status":"error","code":"42P01","message":"relation \"order\" does not exist"}
 {"type":"lost","at_ms":1796289290000,"statements":4,"reason":"queue_full"}
@@ -147,7 +147,7 @@ session. Chaque segment est du JSON Lines compressé en gzip, lisible sans
 ```
 
 `reason` de `end` est celui de `pg_session_end`, ou `abandoned` quand
-`pgated` s'est arrêté sans que la session ait pu finir. Les lignes d'une
+`pyled` s'est arrêté sans que la session ait pu finir. Les lignes d'une
 session sont dans l'ordre où la base a répondu.
 
 ## Ce qui peut manquer
@@ -158,14 +158,14 @@ même si le bucket est injoignable. Ce choix a un prix, toujours visible :
 
 | `reason` | Cause | Trace |
 |---|---|---|
-| `queue_full` | la session produit plus vite que l'archive n'écrit : plus de `queue_statements` (4096) requêtes en attente | ligne `lost` dans l'enregistrement, `recording_lost`, `pgate_recording_dropped_total{reason="queue_full"}` |
+| `queue_full` | la session produit plus vite que l'archive n'écrit : plus de `queue_statements` (4096) requêtes en attente | ligne `lost` dans l'enregistrement, `recording_lost`, `pyle_recording_dropped_total{reason="queue_full"}` |
 | `archive` | un segment n'a pas pu être écrit : après deux nouveaux essais (1 s, 4 s) si l'archive ne répondait pas (30 s par appel) ou répondait 5xx, 408 ou 429, tout de suite si elle a refusé (403, bucket absent) | les mêmes, avec `detail` ; la ligne `lost` est dans le segment suivant |
-| `not_followed` | `pgated` a perdu le fil du protocole (flux incohérent, client qui empile sans fin sans lire) : la suite de la session n'est pas enregistrée | ligne `lost` avec `statements: 0`, `recording_lost`, `pgate_recording_unfollowed_total` |
+| `not_followed` | `pyled` a perdu le fil du protocole (flux incohérent, client qui empile sans fin sans lire) : la suite de la session n'est pas enregistrée | ligne `lost` avec `statements: 0`, `recording_lost`, `pyle_recording_unfollowed_total` |
 
 À la fin d'une session, `recording_stored` donne `segments`, `statements`,
 `bytes` et `lost`. Une alerte sur
-`increase(pgate_recording_dropped_total[5m]) > 0` et sur
-`pgate_recording_unfollowed_total` suffit à ne rien manquer ; voir
+`increase(pyle_recording_dropped_total[5m]) > 0` et sur
+`pyle_recording_unfollowed_total` suffit à ne rien manquer ; voir
 [Audit et observabilité](audit.md#métriques).
 
 Une instance tuée (`SIGKILL`, panne de la machine) perd ce qui n'était pas
@@ -180,17 +180,17 @@ l'enregistrement n'a pas de ligne `end`. Un arrêt normal écrit tout.
 - **Fail-open.** Une base enregistrée reste utilisable quand l'archive est en
   panne ; les pertes sont comptées, pas empêchées.
 - **Le nombre de lignes d'un `COPY` ou d'un portail suspendu** est celui que
-  la base annonce ou que `pgated` a compté, pas une copie.
+  la base annonce ou que `pyled` a compté, pas une copie.
 - **Une session qui garde ouvertes plus de 8 Mio de requêtes préparées**
-  peut en exécuter une dont `pgated` n'a plus le texte : elle est
+  peut en exécuter une dont `pyled` n'a plus le texte : elle est
   enregistrée `truncated`, texte vide.
 - **Pas de recherche.** On relit une session dont on connaît l'identifiant ;
   « qui a touché à telle table » se cherche dans la piste d'audit avec
   `log_queries`, ou dans le bucket avec ses propres outils.
-- **Pas de suppression ni de purge par `pgated`.** La rétention est celle du
+- **Pas de suppression ni de purge par `pyled`.** La rétention est celle du
   verrou ; l'effacement après terme se règle par une règle de cycle de vie
   du bucket.
-- **Un client S3 minimal.** `pgated` fait quatre appels signés SigV4
+- **Un client S3 minimal.** `pyled` fait quatre appels signés SigV4
   (`PutObject`, `ListObjectsV2`, `GetObject`,
   `GetObjectLockConfiguration`), sans le SDK AWS : pas de chiffrement SSE-C,
   pas d'envoi en plusieurs parties. Le chiffrement par défaut du bucket

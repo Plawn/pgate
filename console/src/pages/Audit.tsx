@@ -13,7 +13,7 @@ const FIELDS: { key: keyof AuditFilters; label: string; placeholder: string; wid
   { key: "event", label: "Event", placeholder: "pg_session_start", width: "w-48" },
   { key: "database", label: "Database", placeholder: "prod", width: "w-36" },
   { key: "session", label: "Session", placeholder: "session id", width: "w-44" },
-  { key: "application", label: "Application", placeholder: "pgate-mcp/", width: "w-44" },
+  { key: "application", label: "Application", placeholder: "pyle-mcp/", width: "w-44" },
   { key: "since", label: "Since", placeholder: "24h", width: "w-24" },
   { key: "limit", label: "Limit", placeholder: "100", width: "w-24" },
 ];
@@ -62,7 +62,7 @@ export default function Audit() {
       <PageHeader
         eyebrow="History"
         title="Audit trail"
-        description="What pgated recorded, the most recent first, with the filters of `pgate admin audit`."
+        description="What pyled recorded, the most recent first, with the filters of `pyle admin audit`."
         actions={<RefreshButton onClick={() => search()} busy={page.loading} />}
       />
       <form class="filter-bar" onSubmit={search}>
@@ -97,7 +97,7 @@ export default function Audit() {
           <>
             <Show when={!found.persisted}>
               <Alert type="info" title="No store">
-                This pgated keeps no audit trail in a database: these are the recent events
+                This pyled keeps no audit trail in a database: these are the recent events
                 of the instance that answered, and they do not survive a restart.
               </Alert>
             </Show>

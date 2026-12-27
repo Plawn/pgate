@@ -1,23 +1,23 @@
 # Être prévenu par l'annuaire (webhook)
 
-[Suivi de Keycloak](keycloak-sync.md) décrit `pgated` qui *interroge*
+[Suivi de Keycloak](keycloak-sync.md) décrit `pyled` qui *interroge*
 Keycloak. L'autre sens existe : ce qui sait qu'un utilisateur a changé le
-*dit* à `pgated`, qui l'applique aussitôt. C'est la voie pour un annuaire qui
+*dit* à `pyled`, qui l'applique aussitôt. C'est la voie pour un annuaire qui
 n'est pas Keycloak (un pont SCIM, un script de départ des RH, l'écouteur
 d'événements d'un autre fournisseur d'identité), et un moyen de ne pas
 attendre le prochain cycle quand Keycloak est suivi.
 
 Les deux voies aboutissent au même code : un état d'utilisateur
 (`UserState` : activé avec ses groupes, désactivé, supprimé) appliqué par
-`Enforcer` (`crates/pgate-proxy/src/directory_sync`). Les effets, les
+`Enforcer` (`crates/pyle-proxy/src/directory_sync`). Les effets, les
 événements d'audit et l'auteur des verrous (`directory-sync`) sont ceux de
 [Suivi de Keycloak](keycloak-sync.md).
 
 ## La requête
 
 ```sh
-curl -X POST https://pgate.example.com/api/v1/sync/users \
-  -H "Authorization: Bearer $PGATE_SYNC_WEBHOOK_SECRET" \
+curl -X POST https://pyle.example.com/api/v1/sync/users \
+  -H "Authorization: Bearer $PYLE_SYNC_WEBHOOK_SECRET" \
   -H 'Content-Type: application/json' \
   -d '{"sub": "6f1c…", "state": "disabled"}'
 ```
@@ -53,16 +53,16 @@ pour tout verrou.
 | Code | Cas |
 |---|---|
 | `401` | secret absent ou faux (`the directory webhook needs its secret as a bearer token`) ; compte dans la limite des échecs d'authentification ([Limites de débit](../access/rate-limits.md)) |
-| `404` | `pgate.sync_webhook.secret` n'est pas défini : la route n'existe pas |
+| `404` | `pyle.sync_webhook.secret` n'est pas défini : la route n'existe pas |
 | `422` | corps illisible : `sub` vide, `state` inconnu, nom de groupe vide. Le corps est lu avant le secret : un corps illisible répond `422` même sans secret |
 | `503` | base d'état injoignable : rien n'a été décidé, rappeler |
 
 ## Configuration
 
 ```yaml
-pgate:
+pyle:
   sync_webhook:
-    secret: ${PGATE_SYNC_WEBHOOK_SECRET:}
+    secret: ${PYLE_SYNC_WEBHOOK_SECRET:}
 ```
 
 Le secret est un jeton porteur propre à l'appelant, pas un jeton
@@ -82,7 +82,7 @@ est déverrouillé au plus `interval_secs` plus tard.
 
 ## Limites connues
 
-- Pas de rejeu : un appel perdu (`pgated` arrêté, réseau) n'est pas rattrapé
+- Pas de rejeu : un appel perdu (`pyled` arrêté, réseau) n'est pas rattrapé
   sans cycle d'interrogation. Sans Keycloak suivi, l'appelant doit réessayer
   jusqu'au `200`.
 - Le secret est partagé par tous les appelants et n'a pas de rotation

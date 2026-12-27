@@ -5,21 +5,21 @@
 
 ## Contexte
 
-pgate donne accès à des bases PostgreSQL derrière un SSO Keycloak, à la manière
+pyle donne accès à des bases PostgreSQL derrière un SSO Keycloak, à la manière
 de Teleport : l'utilisateur s'authentifie par OIDC, reçoit un certificat client
 court (~8 h), et se connecte à un proxy qui termine le mTLS, applique une
 politique groupes → (base, rôle PG) et relaie vers la base cible.
 
 ## Décisions
 
-### 1. Nom : `pgate`
+### 1. Nom : `pyle`
 
-Crates `pgate-common`, `pgate-ca`, `pgate-proxy`, `pgate-cli` ; binaires
-`pgated` (démon) et `pgate` (CLI). Le dossier du dépôt reste `pggate`.
+Crates `pyle-common`, `pyle-ca`, `pyle-proxy`, `pyle-cli` ; binaires
+`pyled` (démon) et `pyle` (CLI).
 
-### 2. `pgated` est une seule application r2e avec deux listeners
+### 2. `pyled` est une seule application r2e avec deux listeners
 
-- le **port PostgreSQL** (`pgate.listener.listen`, 6432 par défaut), servi par
+- le **port PostgreSQL** (`pyle.listener.listen`, 6432 par défaut), servi par
   le plugin `PgListener` depuis un hook `on_serve` ;
 - l'**API de contrôle HTTP** (`server.port`, 8080), en contrôleurs r2e.
 
@@ -37,7 +37,7 @@ dégradé, il est cassé.
 ### 3. Pool de sessions dédié
 
 Les sessions PG tournent sur leur **propre** `PoolExecutor`
-(`max_concurrent = pgate.listener.max_sessions`, file d'attente nulle), pas sur
+(`max_concurrent = pyle.listener.max_sessions`, file d'attente nulle), pas sur
 le pool partagé du plugin `Executor`. Une session vit des heures ; sur le pool
 partagé, `max_sessions` sessions affameraient le scheduler et les tâches de
 fond. Sans file d'attente, une connexion qui ne peut pas démarrer est refusée
@@ -50,9 +50,9 @@ Sur SIGTERM (ou `StopHandle::stop()`) :
 
 1. le token d'arrêt se déclenche : la boucle d'accept se termine, plus aucune
    connexion PG n'est acceptée ; le serveur HTTP draine (`server.drain-timeout`) ;
-2. les sessions en cours ont `pgate.listener.drain_timeout_secs` pour finir
+2. les sessions en cours ont `pyle.listener.drain_timeout_secs` pour finir
    d'elles-mêmes, puis reçoivent `57P01` et ont
-   `pgate.listener.shutdown_timeout_secs` pour se fermer proprement ;
+   `pyle.listener.shutdown_timeout_secs` pour se fermer proprement ;
 3. passé ce délai, elles sont abandonnées et le processus sort.
 
 La tâche du listener ne se termine qu'une fois le pool vidé (ou le délai
@@ -63,19 +63,19 @@ décidé. Vérifié par `tests/smoke.rs` (binaire réel, SIGTERM, code de sortie
 
 L'API est appelée par la CLI avec le jeton d'accès Keycloak de l'utilisateur
 (`Authorization: Bearer`), validé par `r2e-security` (JWKS du realm) ;
-les routes d'administration exigent le rôle client `pgate-admin` (vérifié
+les routes d'administration exigent le rôle client `pyle-admin` (vérifié
 dans le contrôleur, sur l'identité tirée du jeton). Pas de mTLS
 côté API : c'est précisément l'endpoint qui émet le certificat. Le TLS de l'API
-est terminé par Traefik ; le port PG, lui, termine son TLS dans `pgated`
+est terminé par Traefik ; le port PG, lui, termine son TLS dans `pyled`
 (Traefik ne voit qu'un flux TCP opaque — PostgreSQL négocie TLS après un
 préambule en clair, `SSLRequest`).
 
 ### 6. Configuration
 
-`application.yaml` typé (`RootConfig` → `PgateSettings`, `deny_unknown_fields`).
+`application.yaml` typé (`RootConfig` → `PyleSettings`, `deny_unknown_fields`).
 Les secrets passent par des placeholders `${VAR:défaut}` et sont masqués dans
-les sorties `Debug`. Le fichier est lu depuis le répertoire courant : `pgated`
-se lance depuis `crates/pgate-proxy/` en développement.
+les sorties `Debug`. Le fichier est lu depuis le répertoire courant : `pyled`
+se lance depuis `crates/pyle-proxy/` en développement.
 
 ## Points ouverts
 

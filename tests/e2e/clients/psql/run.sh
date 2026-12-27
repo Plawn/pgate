@@ -3,7 +3,7 @@
 set -u
 t="${E2E_PREFIX}"
 rows="${E2E_COPY_ROWS:-200000}"
-# Startup options travel through pgated like the rest of the startup packet.
+# Startup options travel through pyled like the rest of the startup packet.
 export PGOPTIONS="-c client_min_messages=warning"
 
 result() { echo "RESULT $1 $2 $(echo "${3:-}" | tr '\n' ' ' | cut -c1-200)"; }

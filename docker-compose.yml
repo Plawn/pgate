@@ -1,18 +1,18 @@
-# Local development stack for pgate. Run `./dev/gen-certs.sh` once first.
+# Local development stack for pyle. Run `./dev/gen-certs.sh` once first.
 #
 #   keycloak         http://localhost:8081  (admin / admin)   identity provider
-#   postgres-target  localhost:5441  TLS    demo_ro / demo_rw  the database users reach through pgated
-#   postgres-state   localhost:5442         pgate / pgate      pgated's own store (locks, sessions, audit)
+#   postgres-target  localhost:5441  TLS    demo_ro / demo_rw  the database users reach through pyled
+#   postgres-state   localhost:5442         pyle / pyle      pyled's own store (locks, sessions, audit)
 #   minio            http://localhost:9002  minioadmin / minioadmin  S3 for session recordings (dev/minio-bucket.sh)
 #
-# pgated itself runs on the host: `cd crates/pgate-proxy && cargo run`.
+# pyled itself runs on the host: `cd crates/pyle-proxy && cargo run`.
 #
 # Or from its image, without a Rust toolchain (docs/deploy/quickstart.md):
 #
 #   docker compose --profile demo up -d --build
 #
-#   pgated           http://localhost:8080, localhost:6432    deploy/demo/application-site.yaml
-name: pgate
+#   pyled           http://localhost:8080, localhost:6432    deploy/demo/application-site.yaml
+name: pyle
 
 services:
   keycloak:
@@ -30,7 +30,7 @@ services:
 
   postgres-target:
     image: postgres:17-alpine
-    entrypoint: ["/etc/pgate/entrypoint.sh"]
+    entrypoint: ["/etc/pyle/entrypoint.sh"]
     environment:
       POSTGRES_DB: demo
       POSTGRES_PASSWORD: postgres
@@ -39,8 +39,8 @@ services:
       - "5441:5432"
     volumes:
       - ./dev/certs:/certs:ro
-      - ./dev/postgres-target/entrypoint.sh:/etc/pgate/entrypoint.sh:ro
-      - ./dev/postgres-target/pg_hba.conf:/etc/pgate/pg_hba.conf:ro
+      - ./dev/postgres-target/entrypoint.sh:/etc/pyle/entrypoint.sh:ro
+      - ./dev/postgres-target/pg_hba.conf:/etc/pyle/pg_hba.conf:ro
       - ./dev/postgres-target/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d demo"]
@@ -51,13 +51,13 @@ services:
   postgres-state:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: pgate
-      POSTGRES_USER: pgate
-      POSTGRES_PASSWORD: pgate
+      POSTGRES_DB: pyle
+      POSTGRES_USER: pyle
+      POSTGRES_PASSWORD: pyle
     ports:
       - "5442:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pgate -d pgate"]
+      test: ["CMD-SHELL", "pg_isready -U pyle -d pyle"]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -74,7 +74,7 @@ services:
       - "9002:9000"
 
   # ------------------------------------------------------------- the demo
-  # `--profile demo`: pgated as it is shipped, on the stack above.
+  # `--profile demo`: pyled as it is shipped, on the stack above.
 
   # The image runs as nonroot (65532) and has no shell: the dev certificates
   # are copied where it can read them, as dev/postgres-target does.
@@ -86,48 +86,48 @@ services:
     command:
       - |
         chown 65532:65532 /tls
-        install -o 65532 -g 65532 -m 600 /certs/pgated.key /tls/pgated.key
-        install -o 65532 -g 65532 -m 644 /certs/pgated.crt /certs/target-ca.crt /tls/
+        install -o 65532 -g 65532 -m 600 /certs/pyled.key /tls/pyled.key
+        install -o 65532 -g 65532 -m 644 /certs/pyled.crt /certs/target-ca.crt /tls/
     volumes:
       - ./dev/certs:/certs:ro
-      - pgated-demo:/tls
+      - pyled-demo:/tls
 
   # The user CA, created at the first start and kept in the volume.
   demo-ca:
     profiles: [demo]
-    image: pgated:demo
+    image: pyled:demo
     build: .
     command: ["ca", "init", "--if-missing", "--cert", "/tls/user-ca.crt", "--key", "/tls/user-ca.key"]
     volumes:
-      - pgated-demo:/tls
+      - pyled-demo:/tls
     depends_on:
       demo-certs:
         condition: service_completed_successfully
 
-  pgated:
+  pyled:
     profiles: [demo]
-    image: pgated:demo
+    image: pyled:demo
     build: .
     restart: on-failure
     environment:
-      PGATE_LOG_FORMAT: pretty
-      # What the tokens say, since users reach Keycloak from the host; pgated
+      PYLE_LOG_FORMAT: pretty
+      # What the tokens say, since users reach Keycloak from the host; pyled
       # itself reaches it by its service name.
-      PGATE_AUTH_ISSUER: http://localhost:8081/realms/pgate
-      PGATE_AUTH_JWKS_URL: http://keycloak:8080/realms/pgate/protocol/openid-connect/certs
-      PGATE_KEYCLOAK_ADMIN_URL: http://keycloak:8080/admin/realms/pgate
-      PGATE_PG_TLS_CERT: /tls/pgated.crt
-      PGATE_PG_TLS_KEY: /tls/pgated.key
-      PGATE_PG_TLS_CA: /tls/pgated.crt
-      PGATE_CA_CERT: /tls/user-ca.crt
-      PGATE_CA_KEY: /tls/user-ca.key
-      PGATE_STORE_URL: postgres://pgate:pgate@postgres-state:5432/pgate
+      PYLE_AUTH_ISSUER: http://localhost:8081/realms/pyle
+      PYLE_AUTH_JWKS_URL: http://keycloak:8080/realms/pyle/protocol/openid-connect/certs
+      PYLE_KEYCLOAK_ADMIN_URL: http://keycloak:8080/admin/realms/pyle
+      PYLE_PG_TLS_CERT: /tls/pyled.crt
+      PYLE_PG_TLS_KEY: /tls/pyled.key
+      PYLE_PG_TLS_CA: /tls/pyled.crt
+      PYLE_CA_CERT: /tls/user-ca.crt
+      PYLE_CA_KEY: /tls/user-ca.key
+      PYLE_STORE_URL: postgres://pyle:pyle@postgres-state:5432/pyle
     ports:
       - "8080:8080"
       - "6432:6432"
     volumes:
-      - ./deploy/demo/application-site.yaml:/etc/pgate/application-site.yaml:ro
-      - pgated-demo:/tls
+      - ./deploy/demo/application-site.yaml:/etc/pyle/application-site.yaml:ro
+      - pyled-demo:/tls
     depends_on:
       demo-ca:
         condition: service_completed_successfully
@@ -139,4 +139,4 @@ services:
         condition: service_healthy
 
 volumes:
-  pgated-demo:
+  pyled-demo:

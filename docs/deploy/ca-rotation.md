@@ -23,10 +23,10 @@ précédente.
 
 ```sh
 # Nouvelle CA, sur un poste de confiance.
-docker run --rm -u "$(id -u)" -v "$PWD:/out" ghcr.io/plawn/pgated:0.1 \
+docker run --rm -u "$(id -u)" -v "$PWD:/out" ghcr.io/plawn/pyled:0.1 \
     ca init --cert /out/user-ca-2.crt --key /out/user-ca-2.key
-docker secret create pgate_user_ca_cert_2 user-ca-2.crt
-docker secret create pgate_user_ca_key_2 user-ca-2.key
+docker secret create pyle_user_ca_cert_2 user-ca-2.crt
+docker secret create pyle_user_ca_key_2 user-ca-2.key
 shred -u user-ca-2.key
 ```
 
@@ -35,26 +35,26 @@ au service et le fichier du site.
 
 ```yaml
 # Phase 1 — application-site.yaml
-pgate:
+pyle:
   ca:
-    trusted: [/run/secrets/pgate_user_ca_cert_2]
+    trusted: [/run/secrets/pyle_user_ca_cert_2]
 
 # Phase 2
-pgate:
+pyle:
   ca:
-    cert: /run/secrets/pgate_user_ca_cert_2
-    key: /run/secrets/pgate_user_ca_key_2
-    trusted: [/run/secrets/pgate_user_ca_cert]
+    cert: /run/secrets/pyle_user_ca_cert_2
+    key: /run/secrets/pyle_user_ca_key_2
+    trusted: [/run/secrets/pyle_user_ca_cert]
 
 # Phase 3
-pgate:
+pyle:
   ca:
-    cert: /run/secrets/pgate_user_ca_cert_2
-    key: /run/secrets/pgate_user_ca_key_2
+    cert: /run/secrets/pyle_user_ca_cert_2
+    key: /run/secrets/pyle_user_ca_key_2
 ```
 
 Après la phase 3, supprimer les secrets de l'ancienne CA
-(`docker secret rm pgate_user_ca_cert pgate_user_ca_key`). Les utilisateurs
+(`docker secret rm pyle_user_ca_cert pyle_user_ca_key`). Les utilisateurs
 ne voient rien : leur certificat en cours reste accepté jusqu'à son
 expiration, le suivant vient de la nouvelle CA.
 

@@ -60,7 +60,7 @@ export default function Layout(props: RouteSectionProps) {
               onCollapsedChange={setCollapsed}
               header={
                 <div class="p-4 text-lg font-bold tracking-wide">
-                  {collapsed() ? "pg" : "pgate"}
+                  {collapsed() ? "P" : "Pyle"}
                 </div>
               }
             />
@@ -73,7 +73,7 @@ export default function Layout(props: RouteSectionProps) {
                 brand={
                   <span class="text-sm font-medium opacity-60">
                     Console · read-only
-                    <span class="hidden sm:inline"> · pgated {opened()?.version}</span>
+                    <span class="hidden sm:inline"> · pyled {opened()?.version}</span>
                   </span>
                 }
                 items={navbarItems()}

@@ -1,36 +1,36 @@
 # Révocation : verrous et sessions
 
-Un certificat pgate vit quelques heures. Quand il faut couper un accès avant
+Un certificat pyle vit quelques heures. Quand il faut couper un accès avant
 (départ, poste volé, compte compromis), un administrateur **verrouille
 l'identité** : plus de certificat, plus de nouvelle connexion, et les sessions
 ouvertes sont fermées — sur toutes les instances, en quelques secondes.
 
-Le cas courant n'a pas besoin d'un administrateur : `pgated` suit Keycloak, et
+Le cas courant n'a pas besoin d'un administrateur : `pyled` suit Keycloak, et
 verrouille de lui-même un compte désactivé ou supprimé, ou retire un groupe
 quitté ; voir [Suivi de Keycloak](../identity/keycloak-sync.md).
 
 ## Commandes
 
-Réservées au rôle `pgate-admin` (rôle du client `pgate-api`, voir
+Réservées au rôle `pyle-admin` (rôle du client `pyle-api`, voir
 [Keycloak](../identity/keycloak.md)) ; les autres reçoivent `403`.
 
 ```console
-$ pgate admin lock alice --reason "poste volé" --ttl 8h
+$ pyle admin lock alice --reason "poste volé" --ttl 8h
 alice is locked for 8h 00m: no certificate, no new session.
 1 open session closed.
 
-$ pgate admin locks
+$ pyle admin locks
 USER   ID                                    LOCKED  EXPIRES    BY     REASON
 alice  bf0dd32e-2d4a-42f1-966a-ca8cbf8b1000  2m ago  in 7h 57m  carol  poste volé
 
-$ pgate admin unlock alice
+$ pyle admin unlock alice
 alice is unlocked.
 
-$ pgate admin sessions
+$ pyle admin sessions
 SESSION       USER  DATABASE  ROLE     CLIENT          OPENED  CERT EXPIRES  INSTANCE
 75e5d16c77a9  bob   demo      demo_ro  10.0.0.7:58847  3m ago  in 7h 41m     414b708d
 
-$ pgate admin sessions kill 75e5d16c77a9
+$ pyle admin sessions kill 75e5d16c77a9
 Session 75e5d16c77a9 closed (bob on demo as demo_ro).
 ```
 
@@ -39,9 +39,9 @@ Session 75e5d16c77a9 closed (bob on demo as demo_ro).
 - `--ttl` (`30m`, `8h`, `7d`…) lève le verrou tout seul ; sans lui il tient
   jusqu'à `unlock`.
 - Le verrou porte sur le `sub` Keycloak, pas sur un certificat : il couvre
-  tous les certificats de la personne, présents et à venir. `pgate` connaît le
+  tous les certificats de la personne, présents et à venir. `pyle` connaît le
   `sub` d'un nom d'utilisateur dès que celui-ci a obtenu un certificat ; pour
-  quelqu'un qu'il n'a jamais vu, `pgate admin lock <sub> --sub --reason …`.
+  quelqu'un qu'il n'a jamais vu, `pyle admin lock <sub> --sub --reason …`.
 - Un administrateur verrouillé perd aussi les routes d'administration : il ne
   peut ni lever son verrou ni en poser un autre.
 - `sessions kill` ferme une session sans verrouiller : l'utilisateur peut se
@@ -54,10 +54,10 @@ Session 75e5d16c77a9 closed (bob on demo as demo_ro).
 | Session ouverte, identité verrouillée | `FATAL 57P01 your access was revoked by an administrator`, `DETAIL: Reason: …` |
 | Session fermée par `sessions kill` | `FATAL 57P01 this session was closed by an administrator` |
 | Session ouverte, sorti du groupe qui la permettait | `FATAL 57P01 your access to this database was withdrawn`, `DETAIL: You are no longer a member of: …` ([Suivi de Keycloak](../identity/keycloak-sync.md)) |
-| Certificat arrivé à expiration en cours de session | `FATAL 57P01 your pgate certificate has expired`, avec l'indice `pgate login` |
+| Certificat arrivé à expiration en cours de session | `FATAL 57P01 your pyle certificate has expired`, avec l'indice `pyle login` |
 | Nouvelle connexion, identité verrouillée | `FATAL 28000 this identity is locked`, `DETAIL: Reason: …` |
-| `pgate login`, `pgate db ls` | `403 this identity is locked: <raison>` |
-| Base d'état injoignable depuis trop longtemps | `FATAL 57P03 pgate cannot check revocations right now, try again later` (API : `503`) |
+| `pyle login`, `pyle db ls` | `403 this identity is locked: <raison>` |
+| Base d'état injoignable depuis trop longtemps | `FATAL 57P03 pyle cannot check revocations right now, try again later` (API : `503`) |
 
 `57P01` est le code de `pg_terminate_backend` : les clients et les pools le
 traitent comme une fin de session venue du serveur. Le message est écrit avant
@@ -74,8 +74,8 @@ Une session ne survit jamais à son certificat : un minuteur aligné sur son
 - Chaque instance tient le registre de ses sessions (identité, base, rôle,
   adresse, expiration) et une copie des verrous en mémoire : la question « cette
   identité est-elle verrouillée ? » ne coûte aucun aller-retour réseau.
-- La vérité est dans la **base d'état** PostgreSQL (`pgate.store.url`), dont
-  le schéma est migré au démarrage (`crates/pgate-proxy/migrations/`) :
+- La vérité est dans la **base d'état** PostgreSQL (`pyle.store.url`), dont
+  le schéma est migré au démarrage (`crates/pyle-proxy/migrations/`) :
   `pgate_locks`, `pgate_identities` (nom → `sub`, certificats en cours),
   `pgate_sessions`, `pgate_withdrawals` (groupes retirés) et `pgate_leases`.
   La même base porte `pgate_audit` ([Audit et observabilité](../observability/audit.md)),
@@ -100,7 +100,7 @@ Une session ne survit jamais à son certificat : un minuteur aligné sur son
 
 ### Si la base d'état tombe
 
-`pgated` **échoue fermé**. Tant que sa copie des verrous a moins de
+`pyled` **échoue fermé**. Tant que sa copie des verrous a moins de
 `max_staleness_secs` (15 s), il continue sur cette copie. Au-delà il ne peut
 plus affirmer qu'une identité n'a pas été verrouillée ailleurs : les nouvelles
 connexions (`57P03`) et les certificats (`503`) sont refusés jusqu'au retour de
@@ -113,10 +113,10 @@ La base d'état est donc une dépendance de disponibilité du plan de connexion 
 
 ### Sans base d'état
 
-`PGATE_STORE_URL` vide : verrous et sessions restent dans la mémoire du
+`PYLE_STORE_URL` vide : verrous et sessions restent dans la mémoire du
 processus. Tout fonctionne sur **une** instance, mais les verrous sont perdus
 au redémarrage et rien ne se propage — à réserver au développement et aux
-tests. `pgated` le signale au démarrage.
+tests. `pyled` le signale au démarrage.
 
 ## API
 
@@ -137,14 +137,14 @@ remplace le verrou (raison, auteur, échéance).
 | Code | Cas |
 |---|---|
 | `400` | `POST /locks` : `a reason is required`, `the reason is limited to 500 characters`, ``give either `user` or `sub` `` (aucun des deux, ou les deux), `ttl_secs must be greater than 0` |
-| `403` | le jeton n'est pas celui d'un administrateur : `this needs the pgate administrator role` |
+| `403` | le jeton n'est pas celui d'un administrateur : `this needs the pyle administrator role` |
 | `404` | nom jamais vu, verrou ou session absents |
 | `409` | plusieurs identités partagent ce nom d'utilisateur : nommer le `sub` explicitement |
 | `503` | base d'état injoignable : `the state store is unreachable, try again later` ; rien n'a été écrit |
 
 ## Audit
 
-Sur la cible de log `pgate::audit` :
+Sur la cible de log `pyle::audit` :
 
 | Événement | Champs |
 |---|---|
@@ -158,11 +158,11 @@ Sur la cible de log `pgate::audit` :
 Les verrous posés par la synchronisation Keycloak ont
 `author = directory-sync`.
 
-## Configuration (`pgate.store`)
+## Configuration (`pyle.store`)
 
-`url` (`PGATE_STORE_URL`), `resync_secs`, `max_staleness_secs` et
+`url` (`PYLE_STORE_URL`), `resync_secs`, `max_staleness_secs` et
 `connect_timeout_secs` : voir
-[Configuration de référence](../deploy/configuration.md#pgatestore--base-détat).
+[Configuration de référence](../deploy/configuration.md#pylestore--base-détat).
 
 ## Limites connues
 

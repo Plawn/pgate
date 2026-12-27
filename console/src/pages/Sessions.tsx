@@ -8,7 +8,7 @@ import { byApplication, relative, when } from "../format";
 
 export default function Sessions() {
   const [open, { refetch }] = createResource(sessions);
-  // Read on the page, not by pgated: the rows are all here already.
+  // Read on the page, not by pyled: the rows are all here already.
   const [application, setApplication] = createSignal("");
   const now = () => Math.floor(Date.now() / 1000);
 
@@ -60,7 +60,7 @@ export default function Sessions() {
       <PageHeader
         eyebrow="Now"
         title="Open sessions"
-        description="Every database session open through pgated, on all its instances. The same as `pgate admin sessions`. The application is what the client says it is, not a proof."
+        description="Every database session open through pyled, on all its instances. The same as `pyle admin sessions`. The application is what the client says it is, not a proof."
         actions={<RefreshButton onClick={() => void refetch()} busy={open.loading} />}
       />
       <div class="filter-bar">
@@ -70,7 +70,7 @@ export default function Sessions() {
             class="control w-48"
             name="application"
             value={application()}
-            placeholder="pgate-mcp"
+            placeholder="pyle-mcp"
             autocomplete="off"
             spellcheck={false}
             onInput={(event) => setApplication(event.currentTarget.value)}

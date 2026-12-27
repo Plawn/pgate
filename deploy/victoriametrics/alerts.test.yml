@@ -6,18 +6,18 @@ tests:
   - name: A single failure clears but a sustained outage pages only the affected node
     interval: 30s
     input_series:
-      - series: 'pgate_readiness_checks_total{job="pgate",instance="first",dependency="keycloak",outcome="failed"}'
+      - series: 'pyle_readiness_checks_total{job="pyle",instance="first",dependency="keycloak",outcome="failed"}'
         values: '0 1 1 1 1 1 1 1 1 1 1'
-      - series: 'pgate_readiness_checks_total{job="pgate",instance="second",dependency="store",outcome="failed"}'
+      - series: 'pyle_readiness_checks_total{job="pyle",instance="second",dependency="store",outcome="failed"}'
         values: '0 1 2 3 4 5 6 6 6 6 6'
-      - series: 'pgate_readiness_checks_total{job="pgate",instance="first",dependency="store",outcome="disabled"}'
+      - series: 'pyle_readiness_checks_total{job="pyle",instance="first",dependency="store",outcome="disabled"}'
         values: '0+1x10'
     alert_rule_test:
       - eval_time: 2m
-        alertname: PgateDependencyUnavailable
+        alertname: PyleDependencyUnavailable
         exp_alerts: []
       - eval_time: 3m
-        alertname: PgateDependencyUnavailable
+        alertname: PyleDependencyUnavailable
         exp_alerts:
           - exp_labels:
               instance: second
@@ -25,7 +25,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: "Repeated store readiness failures on second"
-              description: "Check /readyz and the dependency before restarting pgated. Existing sessions may still be healthy."
+              description: "Check /readyz and the dependency before restarting pyled. Existing sessions may still be healthy."
       - eval_time: 5m
-        alertname: PgateDependencyUnavailable
+        alertname: PyleDependencyUnavailable
         exp_alerts: []

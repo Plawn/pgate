@@ -1,9 +1,9 @@
-# pgated — production base, shipped in the image as /etc/pgate/application.yaml.
+# pyled — production base, shipped in the image as /etc/pyle/application.yaml.
 #
 # What differs from one site to the next is not written here:
 #   - values: environment variables, the ${VAR:default} placeholders below;
 #   - secrets: files, by default under /run/secrets (Docker secrets);
-#   - databases and policy: /etc/pgate/application-site.yaml, laid over this
+#   - databases and policy: /etc/pyle/application-site.yaml, laid over this
 #     file key by key when it exists (see deploy/swarm/application-site.yaml).
 #
 # docs/deploy/deployment.md walks through all of it.
@@ -17,38 +17,38 @@ server:
   drain-timeout: 10s
 
 tracing:
-  format: ${PGATE_LOG_FORMAT:json}
+  format: ${PYLE_LOG_FORMAT:json}
 
-pgate:
+pyle:
   listener:
-    listen: ${PGATE_PG_LISTEN:0.0.0.0:6432}
+    listen: ${PYLE_PG_LISTEN:0.0.0.0:6432}
     # Server certificate of the PostgreSQL port: any PKI, not the user CA.
-    tls_cert: ${PGATE_PG_TLS_CERT:/run/secrets/pgate_pg_tls_cert}
-    tls_key: ${PGATE_PG_TLS_KEY:/run/secrets/pgate_pg_tls_key}
+    tls_cert: ${PYLE_PG_TLS_CERT:/run/secrets/pyle_pg_tls_cert}
+    tls_key: ${PYLE_PG_TLS_KEY:/run/secrets/pyle_pg_tls_key}
     # The CA of tls_cert, handed to the clients. Empty: a CA their machines
     # already trust.
-    tls_ca: ${PGATE_PG_TLS_CA:}
+    tls_ca: ${PYLE_PG_TLS_CA:}
     # Key exchange of the port: prefer-pq (hybrid X25519MLKEM768 first,
     # classical otherwise), require-pq or classical (docs/connections/post-quantum.md).
     # tls_key_exchange: prefer-pq
     # Where clients reach the port: the name of the load balancer.
-    public_host: ${PGATE_PG_PUBLIC_HOST:}
+    public_host: ${PYLE_PG_PUBLIC_HOST:}
     # true behind a balancer that sends the PROXY protocol, and only then.
-    proxy_protocol: ${PGATE_PG_PROXY_PROTOCOL:false}
+    proxy_protocol: ${PYLE_PG_PROXY_PROTOCOL:false}
     max_sessions: 512
     handshake_timeout_secs: 10
     # The orchestrator must wait longer than this before it kills (Swarm:
     # stop_grace_period; Kubernetes: terminationGracePeriodSeconds).
-    drain_timeout_secs: ${PGATE_PG_DRAIN_TIMEOUT_SECS:30}
+    drain_timeout_secs: ${PYLE_PG_DRAIN_TIMEOUT_SECS:30}
     shutdown_timeout_secs: 5
 
   auth:
     # https://<keycloak>/realms/<realm>
-    issuer: ${PGATE_AUTH_ISSUER}
-    jwks_url: ${PGATE_AUTH_JWKS_URL:}
-    audience: pgate-api
-    admin_role: pgate-admin
-    cli_client_id: pgate-cli
+    issuer: ${PYLE_AUTH_ISSUER}
+    jwks_url: ${PYLE_AUTH_JWKS_URL:}
+    audience: pyle-api
+    admin_role: pyle-admin
+    cli_client_id: pyle-cli
     leeway_secs: 30
     allow_insecure_jwks_url: false
 
@@ -56,69 +56,69 @@ pgate:
   # The read-only web console for administrators, under /console; see
   # docs/observability/console.md. false: nothing is served there.
   console:
-    enabled: ${PGATE_CONSOLE_ENABLED:true}
+    enabled: ${PYLE_CONSOLE_ENABLED:true}
     # Public Keycloak client the page logs in with. Its tokens only read.
-    client_id: pgate-console
+    client_id: pyle-console
 
   api:
     # true only when the API is reached through a reverse proxy that
     # overwrites X-Forwarded-For, and through nothing else.
-    trust_forwarded_for: ${PGATE_API_TRUST_FORWARDED_FOR:false}
+    trust_forwarded_for: ${PYLE_API_TRUST_FORWARDED_FOR:false}
     cert_rate_limit:
       max: 10
       window_secs: 60
 
   ca:
-    cert: ${PGATE_CA_CERT:/run/secrets/pgate_user_ca_cert}
-    key: ${PGATE_CA_KEY:/run/secrets/pgate_user_ca_key}
+    cert: ${PYLE_CA_CERT:/run/secrets/pyle_user_ca_cert}
+    key: ${PYLE_CA_KEY:/run/secrets/pyle_user_ca_key}
     cert_ttl_secs: 28800 # 8 h
 
-  # Only for the databases whose `auth` is `cert`: the CA pgated signs its
+  # Only for the databases whose `auth` is `cert`: the CA pyled signs its
   # own client certificates with (docs/connections/upstream-cert-auth.md). Never the
   # user CA.
   database_ca:
-    cert: ${PGATE_DATABASE_CA_CERT:}
-    key: ${PGATE_DATABASE_CA_KEY:}
+    cert: ${PYLE_DATABASE_CA_CERT:}
+    key: ${PYLE_DATABASE_CA_KEY:}
 
   policy:
     # Read again on SIGHUP. The rules can also be written in
     # application-site.yaml, fixed for the life of the process.
-    file: ${PGATE_POLICY_FILE:}
+    file: ${PYLE_POLICY_FILE:}
 
   keycloak_sync:
-    client_id: ${PGATE_KEYCLOAK_SYNC_CLIENT_ID:pgate-sync}
+    client_id: ${PYLE_KEYCLOAK_SYNC_CLIENT_ID:pyle-sync}
     # Empty: Keycloak is not followed between two logins.
-    client_secret: ${PGATE_KEYCLOAK_SYNC_SECRET:}
+    client_secret: ${PYLE_KEYCLOAK_SYNC_SECRET:}
     interval_secs: 30
     timeout_secs: 5
-    admin_url: ${PGATE_KEYCLOAK_ADMIN_URL:}
+    admin_url: ${PYLE_KEYCLOAK_ADMIN_URL:}
 
   # POST /api/v1/sync/users: whatever knows of a change in the directory
   # says so (docs/identity/sync-webhook.md). Empty: the route does not exist.
   sync_webhook:
-    secret: ${PGATE_SYNC_WEBHOOK_SECRET:}
+    secret: ${PYLE_SYNC_WEBHOOK_SECRET:}
 
   # Access for a time, on request (docs/access/access-requests.md). Each new request
   # is posted to this URL as {"text": "..."}, what a Slack incoming webhook
   # expects. Empty: nobody is told.
   access_requests:
-    webhook_url: ${PGATE_ACCESS_WEBHOOK_URL:}
+    webhook_url: ${PYLE_ACCESS_WEBHOOK_URL:}
 
   # Session recordings (docs/observability/session-recording.md): the databases above that
   # set `record_sessions: true` need the bucket.
   recording:
-    bucket: ${PGATE_RECORDING_BUCKET:}
-    prefix: ${PGATE_RECORDING_PREFIX:}
-    region: ${PGATE_RECORDING_REGION:}
-    endpoint: ${PGATE_RECORDING_ENDPOINT:}
+    bucket: ${PYLE_RECORDING_BUCKET:}
+    prefix: ${PYLE_RECORDING_PREFIX:}
+    region: ${PYLE_RECORDING_REGION:}
+    endpoint: ${PYLE_RECORDING_ENDPOINT:}
     retention_days: 365
 
   audit:
-    # Also write the audit events to the state store (`pgate admin audit`).
+    # Also write the audit events to the state store (`pyle admin audit`).
     store: true
     # Dropped after this many days; 0 keeps everything.
     retention_days: 90
 
   store:
     # postgres://user:password@host/db — shared by every instance.
-    url: ${PGATE_STORE_URL}
+    url: ${PYLE_STORE_URL}

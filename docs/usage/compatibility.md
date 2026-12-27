@@ -1,6 +1,6 @@
 # Compatibilité des clients PostgreSQL
 
-`pgated` ne réécrit rien : une fois la session ouverte, il relaie les octets
+`pyled` ne réécrit rien : une fois la session ouverte, il relaie les octets
 entre le client et la base. Ce qui peut différer d'un client à l'autre, c'est
 l'ouverture (TLS, certificat client, paquet de démarrage) et l'annulation de
 requête. Cette page dit ce qui est vérifié, comment, et ce qui ne marche pas.
@@ -8,15 +8,15 @@ requête. Cette page dit ce qui est vérifié, comment, et ce qui ne marche pas.
 ## Ce qui est vérifié
 
 La suite `tests/e2e/run.sh` tourne en CI à chaque push (job *end to end*) :
-vrais binaires `pgated` et `pgate`, Keycloak et PostgreSQL 17 de
-`docker-compose.yml`, connexion des utilisateurs par `pgate login` (curl joue
+vrais binaires `pyled` et `pyle`, Keycloak et PostgreSQL 17 de
+`docker-compose.yml`, connexion des utilisateurs par `pyle login` (curl joue
 le navigateur). Chaque client passe deux fois : en direct sur le port de
-`pgated` avec un profil de test `PGATE_KEY_STORE=file` (mTLS, `verify-full`), puis à
-travers le tunnel `pgate db proxy` (mot de passe temporaire, sans TLS local).
+`pyled` avec un profil de test `PYLE_KEY_STORE=file` (mTLS, `verify-full`), puis à
+travers le tunnel `pyle db proxy` (mot de passe temporaire, sans TLS local).
 La même suite joue les refus ci-dessous, puis ce qui n'est pas un client :
 le rejeu d'une session enregistrée, une base qui demande un login plus fort,
-la console web et ce que son jeton peut lire, `pgate db query` et
-`db schema`, `pgate run`, `pgate mcp`.
+la console web et ce que son jeton peut lire, `pyle db query` et
+`db schema`, `pyle run`, `pyle mcp`.
 
 | client | version testée | direct (mTLS) | tunnel | remarques |
 |---|---|---|---|---|
@@ -46,18 +46,18 @@ sont par psql et psycopg.
 
 ## Refus vérifiés
 
-Joués avec psql contre le même `pgated` ; à chaque fois la connexion doit
+Joués avec psql contre le même `pyled` ; à chaque fois la connexion doit
 échouer, et le message dire pourquoi.
 
 | situation | ce que voit le client |
 |---|---|
 | pas de certificat | `a client certificate is required`, avec la marche à suivre |
-| certificat signé par une autre CA | `the client certificate is not a valid pgate certificate` |
+| certificat signé par une autre CA | `the client certificate is not a valid pyle certificate` |
 | base non accordée à ses groupes, ou inconnue | `… is not allowed to connect to database …` |
 | rôle non accordé | `… is not allowed to connect to database … as role …` |
-| verrou posé pendant une session | la session est fermée en quelques secondes, avec le motif du verrou ; les suivantes sont refusées (`this identity is locked`) jusqu'à `pgate admin unlock` |
-| certificat qui expire pendant une session | la session est fermée à l'échéance : `your pgate certificate has expired` |
-| certificat expiré | `your pgate certificate has expired` |
+| verrou posé pendant une session | la session est fermée en quelques secondes, avec le motif du verrou ; les suivantes sont refusées (`this identity is locked`) jusqu'à `pyle admin unlock` |
+| certificat qui expire pendant une session | la session est fermée à l'échéance : `your pyle certificate has expired` |
+| certificat expiré | `your pyle certificate has expired` |
 | rôle demandé pour un temps ([Accès temporaire sur demande](../access/access-requests.md)) | refusé tant que la demande n'est pas approuvée, et jamais par son auteur ; ouvert après l'accord d'un approbateur ; la session est fermée à l'échéance (`your temporary access to this database has expired`) et le rôle refusé ensuite |
 
 Une base inconnue et une base non accordée donnent le même message : on
@@ -66,16 +66,16 @@ n'apprend pas quelles bases existent.
 ## Charge
 
 `pgbench -S` (lectures par clé primaire, facteur 5), depuis un conteneur, vers
-PostgreSQL directement (TLS, mot de passe) puis à travers `pgated` (mTLS).
+PostgreSQL directement (TLS, mot de passe) puis à travers `pyled` (mTLS).
 Chiffres indicatifs, relevés sur un poste de développement (macOS, Docker
 Desktop, tout sur la même machine) — c'est l'écart qui compte, pas la valeur.
 
 | cible | sessions | latence moyenne | transactions/s | ouverture de toutes les sessions |
 |---|---|---|---|---|
 | PostgreSQL direct | 8 | 1,01 ms | 7 920 | 40 ms |
-| à travers `pgated` | 8 | 1,17 ms | 6 830 | 38 ms |
+| à travers `pyled` | 8 | 1,17 ms | 6 830 | 38 ms |
 | PostgreSQL direct | 300 | 13,7 ms | 21 960 | 1,45 s |
-| à travers `pgated` | 300 | 15,0 ms | 19 970 | 0,77 s |
+| à travers `pyled` | 300 | 15,0 ms | 19 970 | 0,77 s |
 
 Ce que ça dit :
 
@@ -85,7 +85,7 @@ Ce que ça dit :
 - 300 sessions simultanées tiennent sans refus ni erreur, et s'ouvrent aussi
   vite qu'en direct (la vérification du certificat et de la politique ne se
   voit pas à côté de l'authentification de PostgreSQL) ;
-- `pgated` ne met pas les connexions en commun : 300 sessions clientes font
+- `pyled` ne met pas les connexions en commun : 300 sessions clientes font
   300 connexions à la base, à prévoir dans son `max_connections`.
 
 La suite refait la mesure à chaque passage (`E2E_SESSIONS` pour le nombre de
@@ -97,23 +97,23 @@ ou si une transaction échoue, pas sur un seuil de latence.
 - **pgjdbc veut la clé en PKCS#8 DER** quand il se connecte en direct :
   `openssl pkcs8 -topk8 -nocrypt -outform DER -in key.pem -out key.pk8`.
 - **À travers le tunnel, le client ne chiffre pas** (`sslmode=disable`) et
-  présente le mot de passe temporaire. `pgate db proxy` porte le certificat.
+  présente le mot de passe temporaire. `pyle db proxy` porte le certificat.
   Un client qui impose TLS ne passe pas par le tunnel.
 - **sqlx n'annule pas de requête** : la bibliothèque n'a pas d'appel pour ça.
 - **Une session ne survit pas à son certificat** (8 h par défaut) : un
   `pg_dump` ou un traitement plus long est coupé à l'échéance. Se reconnecter
-  (`pgate login`) avant de le lancer.
+  (`pyle login`) avant de le lancer.
 - **Pas de mise en commun ni de répartition** : une session cliente, une
   connexion à la base.
 - **Aucun client de la suite ne négocie l'échange de clés hybride en
   direct** avec les versions testées : ils passent en classique, ce que le
-  défaut `prefer-pq` accepte. Seul le CLI `pgate` (tunnel compris) négocie
+  défaut `prefer-pq` accepte. Seul le CLI `pyle` (tunnel compris) négocie
   `X25519MLKEM768`. Sous `tls_key_exchange: require-pq`, un client en direct
   doit être lié à OpenSSL 3.5 ou plus récent
   ([Échange de clés post-quantique](../connections/post-quantum.md)).
 - **Non testés** : le protocole de réplication (`replication=database`),
   GSSAPI, SCRAM avec `channel_binding=require` (le client ne s'authentifie
-  pas par mot de passe auprès de `pgated`), la négociation TLS directe de
+  pas par mot de passe auprès de `pyled`), la négociation TLS directe de
   PostgreSQL 17 (`sslnegotiation=direct`).
 
 ## Lancer la suite
@@ -130,17 +130,17 @@ E2E_CLIENTS="psql pgx" E2E_SKIP="load" tests/e2e/run.sh
 | `E2E_SKIP` | les parties à sauter, parmi `security`, `cli-agent`, `cli-run`, `mcp`, `load` |
 | `E2E_SESSIONS` | le nombre de sessions tenues à la fois par le test de charge |
 | `E2E_CARGO_PROFILE` | le profil de compilation des binaires (`release` par défaut, `dev` pour aller vite) |
-| `E2E_KEEP=1` | laisse `pgated` et le tunnel tourner à la fin, pour regarder |
+| `E2E_KEEP=1` | laisse `pyled` et le tunnel tourner à la fin, pour regarder |
 | `E2E_WORK` | le répertoire de travail (`target/e2e`) |
 
 Il faut docker (compose v2), cargo, curl, openssl et python3, et la console
 construite (`bun install && bun run build` dans `console/`) pour que sa page
 soit celle qu'attend la suite. Les clients non
 Rust tournent dans des conteneurs et y téléchargent leur pilote ; ils
-joignent `pgated`, lancé sur l'hôte, par `host.docker.internal`. La suite crée
+joignent `pyled`, lancé sur l'hôte, par `host.docker.internal`. La suite crée
 sur la base cible une base `e2e` et un rôle `e2e_rw`, et sa propre base
-d'état `pgate_e2e` : elle ne touche ni à `demo` ni à l'état de développement.
-Elle enregistre les sessions de `demo` dans le bucket `pgate-e2e-recordings`
+d'état `pyle_e2e` : elle ne touche ni à `demo` ni à l'état de développement.
+Elle enregistre les sessions de `demo` dans le bucket `pyle-e2e-recordings`
 du MinIO de `docker-compose.yml`, créé par `dev/minio-bucket.sh`.
 Le rapport est dans `target/e2e/report.md`, les sorties de chaque client dans
 `target/e2e/out/`.

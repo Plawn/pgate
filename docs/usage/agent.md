@@ -1,9 +1,9 @@
-# Déléguer les connexions à pgate-agent
+# Déléguer les connexions à pyle-agent
 
-Le démon facultatif `pgate-agent` réunit dans un processus les clés, la
+Le démon facultatif `pyle-agent` réunit dans un processus les clés, la
 session SSO et les tunnels d'un utilisateur. Il fonctionne avec les versions
-de `pgated` qui prennent déjà en charge les moteurs utilisés. Les profils
-enregistrés par `pgate login` restent indépendants.
+de `pyled` qui prennent déjà en charge les moteurs utilisés. Les profils
+enregistrés par `pyle login` restent indépendants.
 
 Pour les postes administrés, consulter le [guide de déploiement](enterprise.md)
 pour les signatures des exécutables, Touch ID, Windows Hello, l’arrêt au
@@ -14,8 +14,8 @@ verrouillage et l’attestation TPM côté serveur.
 Accorder à la CLI le rôle `demo_ro` sur `demo` pendant une heure.
 
 ```sh
-pgate-agent --server https://pgate.example.com --lifetime 3600 \
-  --allow "$(command -v pgate)=demo:demo_ro"
+pyle-agent --server https://pyle.example.com --lifetime 3600 \
+  --allow "$(command -v pyle)=demo:demo_ro"
 ```
 
 Le navigateur s'ouvre pour un nouveau login. `--no-browser` affiche le lien
@@ -29,9 +29,9 @@ le démon avec les nouvelles options.
 Dans un autre terminal, utiliser l'un des clients autorisés.
 
 ```sh
-pgate agent ls
-pgate agent run demo --role demo_ro -- psql -c 'select current_user'
-pgate agent proxy demo --role demo_ro
+pyle agent ls
+pyle agent run demo --role demo_ro -- psql -c 'select current_user'
+pyle agent proxy demo --role demo_ro
 ```
 
 `run` donne au processus enfant une URL et un mot de passe de tunnel
@@ -45,17 +45,17 @@ Autoriser le **binaire** de Hodl, par exemple sur macOS en remplaçant le
 chemin par celui de l'installation. Dans Hodl choisir `@agent` comme profil.
 
 ```sh
-pgate-agent --server https://pgate.example.com \
+pyle-agent --server https://pyle.example.com \
   --allow "/Applications/Hodl.app/Contents/MacOS/hodl=events:analyst"
 ```
 
-Le SDK vérifie le processus serveur en recherchant `pgate-agent` à côté
+Le SDK vérifie le processus serveur en recherchant `pyle-agent` à côté
 du client ou dans le répertoire d'installation par défaut. Si nécessaire,
-définir `PGATE_AGENT_BIN` dans l'environnement du client avec le chemin
-absolu du démon. Utiliser le même `PGATE_HOME` absolu pour les deux processus.
+définir `PYLE_AGENT_BIN` dans l'environnement du client avec le chemin
+absolu du démon. Utiliser le même `PYLE_HOME` absolu pour les deux processus.
 
 ```rust
-let access = pgate_client::broker::access().await?;
+let access = pyle_client::broker::access().await?;
 let lease = access.connect(&database, &role, None).await?;
 // Garder lease avec le pool. Seuls le pilote et le tunnel ont besoin
 // de lease.endpoint() et de lease.password().
@@ -66,7 +66,7 @@ let lease = access.connect(&database, &role, None).await?;
 - L'agent garde le jeton de renouvellement en mémoire et ne crée aucun
   profil sur disque. Il actualise les accès chaque minute et renouvelle
   le certificat quand il reste au plus deux minutes de validité.
-  Un échec de renouvellement met fin à la session. `pgated` reste responsable
+  Un échec de renouvellement met fin à la session. `pyled` reste responsable
   des contrôles d'accès, du verrouillage et de la fin des sessions existantes.
 - La communication passe par un socket Unix dans un répertoire privé ou
   un tube nommé sous Windows. Le démon vérifie le compte, l'identifiant de
@@ -83,13 +83,13 @@ let lease = access.connect(&database, &role, None).await?;
   son propre mot de passe. La liaison de boucle locale reste en clair.
   Éviter de journaliser les variables d'environnement, les liens SSO et
   les mots de passe locaux.
-- Le mode `PGATE_KEY_STORE=file` est refusé. Sur macOS, la Secure Enclave
+- Le mode `PYLE_KEY_STORE=file` est refusé. Sur macOS, la Secure Enclave
   est le choix par défaut. `memory` utilise une clé logicielle en mémoire.
 
 ## TPM 2.0 sous Linux et Windows
 
-Activer `PGATE_KEY_STORE=tpm` avant le lancement de `pgate-agent` ou avant
-un nouveau `pgate login`. Ce mode exige une signature ECDSA P-256 matérielle
+Activer `PYLE_KEY_STORE=tpm` avant le lancement de `pyle-agent` ou avant
+un nouveau `pyle login`. Ce mode exige une signature ECDSA P-256 matérielle
 et échoue si le fournisseur ne peut pas créer ou utiliser la clé. Le mode
 par défaut sur ces systèmes reste `memory`.
 

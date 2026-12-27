@@ -18,7 +18,7 @@ test("a duration reads in its two largest units", () => {
   expect(duration(-5)).toBe("0s");
 });
 
-test("since is read like pgate admin audit reads it", () => {
+test("since is read like pyle admin audit reads it", () => {
   expect(parseDuration("30m")).toBe(1_800);
   expect(parseDuration("24h")).toBe(86_400);
   expect(parseDuration(" 7D ")).toBe(604_800);
@@ -39,8 +39,8 @@ test("the filters of the audit become the query of the API", () => {
   });
   expect(auditQuery({ ...NO_FILTERS, since: "soon" }, 0)).toHaveProperty("error");
   expect(auditQuery({ ...NO_FILTERS, limit: "0" }, 0)).toHaveProperty("error");
-  expect(auditQuery({ ...NO_FILTERS, application: " pgate-mcp/ ", limit: "" }, 0)).toEqual({
-    query: "application=pgate-mcp%2F",
+  expect(auditQuery({ ...NO_FILTERS, application: " pyle-mcp/ ", limit: "" }, 0)).toEqual({
+    query: "application=pyle-mcp%2F",
   });
   // A value cannot add a parameter of its own.
   expect(auditQuery({ ...NO_FILTERS, user: "a&limit=9", limit: "" }, 0)).toEqual({
@@ -66,7 +66,7 @@ test("the login comes back to a page of the console and nowhere else", () => {
 });
 
 test("sessions are filtered on the application they name", () => {
-  const rows = [{ application_name: "pgate-mcp/claude-code" }, { application_name: "psql" }, {}];
+  const rows = [{ application_name: "pyle-mcp/claude-code" }, { application_name: "psql" }, {}];
   expect(byApplication(rows, "  ")).toEqual(rows);
   expect(byApplication(rows, "MCP")).toEqual([rows[0]]);
   expect(byApplication(rows, "nothing")).toEqual([]);

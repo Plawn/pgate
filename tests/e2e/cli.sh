@@ -4,13 +4,13 @@
 # E2E_SKIP names it.
 # shellcheck shell=bash disable=SC2154
 
-# cli_agent: pgate db query and pgate db schema, and agent_case.
+# cli_agent: pyle db query and pyle db schema, and agent_case.
 # shellcheck source=tests/e2e/cli-agent.sh
 . "$here/cli-agent.sh"
-# cli_run: pgate run.
+# cli_run: pyle run.
 # shellcheck source=tests/e2e/cli-run.sh
 . "$here/cli-run.sh"
-# mcp: pgate mcp.
+# mcp: pyle mcp.
 # shellcheck source=tests/e2e/mcp.sh
 . "$here/mcp.sh"
 

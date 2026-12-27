@@ -17,7 +17,7 @@ export default function Listing<T>(props: ListingProps<T>) {
   return (
     <Switch>
       <Match when={props.of.error !== undefined}>
-        <Alert type="error" title="pgated did not answer this">
+        <Alert type="error" title="pyled did not answer this">
           {reason()}
         </Alert>
       </Match>

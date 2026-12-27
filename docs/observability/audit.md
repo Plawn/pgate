@@ -8,9 +8,9 @@ la piste d'audit, elle, est commune quand il y a une base d'état.
 
 Chaque événement de sécurité est émis une fois et va à deux endroits :
 
-- **les logs** de l'instance, sur la cible `pgate::audit` (JSON sur la sortie
+- **les logs** de l'instance, sur la cible `pyle::audit` (JSON sur la sortie
   standard en production), comme avant ;
-- **la base d'état**, table `pgate_audit`, où `pgate admin audit` le
+- **la base d'état**, table `pgate_audit`, où `pyle admin audit` le
   retrouve depuis n'importe quelle instance.
 
 | Événement | Quand | Champs propres |
@@ -38,29 +38,29 @@ Chaque événement de sécurité est émis une fois et va à deux endroits :
 
 Tous portent `sub`, `username`, `session` et `database` quand ils ont un
 sens, l'heure et l'instance qui les a vus. `session` est l'identifiant que
-montre `pgate admin sessions` : il relie le début d'une session, sa fin et
+montre `pyle admin sessions` : il relie le début d'une session, sa fin et
 ses requêtes. `serial` relie une session au certificat qui l'a ouverte, donc
 au `cert_issued` et à l'adresse d'où il a été demandé.
 
 `application_name` de `pg_session_start` est ce que le client dit être dans
-son message de démarrage : `psql`, `DBeaver`, `pgate-cli/query`,
-`pgate-mcp/claude-code`… Il sert à distinguer les sessions d'un agent de
+son message de démarrage : `psql`, `DBeaver`, `pyle-cli/query`,
+`pyle-mcp/claude-code`… Il sert à distinguer les sessions d'un agent de
 celles d'une personne. C'est une **déclaration, pas une preuve** : le client
 l'écrit comme il veut, n'importe qui peut se dire `psql`. Il est coupé à 63
 octets (la limite de PostgreSQL), sur une frontière de caractère, et ses
 caractères de contrôle sont remplacés par `?`. Absent quand le client n'en
 donne pas. La base cible le reçoit tel que le client l'a envoyé.
 
-La CLI `pgate` met le sien devant celui du client : `pgate-cli/proxy DBeaver`
-pour une connexion par `pgate db proxy`, `pgate-cli/query` et
-`pgate-cli/schema` pour `pgate db query` et `pgate db schema`
-([CLI `pgate`](../usage/cli.md#interroger-depuis-un-script-ou-un-agent)),
-`pgate-mcp/<client>` pour les sessions d'un agent de code
+La CLI `pyle` met le sien devant celui du client : `pyle-cli/proxy DBeaver`
+pour une connexion par `pyle db proxy`, `pyle-cli/query` et
+`pyle-cli/schema` pour `pyle db query` et `pyle db schema`
+([CLI `pyle`](../usage/cli.md#interroger-depuis-un-script-ou-un-agent)),
+`pyle-mcp/<client>` pour les sessions d'un agent de code
 ([Agents de code](../usage/mcp.md)).
 
 Pour retrouver les sessions d'une application, l'API prend un filtre
 `application`, une partie de l'`application_name` sans tenir compte de la
-casse (`?application=pgate-mcp/`), que la console propose
+casse (`?application=pyle-mcp/`), que la console propose
 ([API de contrôle](../reference/api.md#get-apiv1adminaudit), [Console web](console.md)). Il ne
 retient que les `pg_session_start` ; le reste d'une session se lit ensuite
 par `--session`.
@@ -73,10 +73,10 @@ par `--session`.
 ### La lire
 
 ```sh
-pgate admin audit --user alice --since 24h
-pgate admin audit --session 3f2a…            # une session et ses requêtes
-pgate admin audit --event pg_access_denied --database app --since 7d
-pgate admin audit --user alice --since 30d --limit 1000 --json > alice.json
+pyle admin audit --user alice --since 24h
+pyle admin audit --session 3f2a…            # une session et ses requêtes
+pyle admin audit --event pg_access_denied --database app --since 7d
+pyle admin audit --user alice --since 30d --limit 1000 --json > alice.json
 ```
 
 Filtres : `--user`, `--sub`, `--event`, `--database`, `--session` (égalité
@@ -84,7 +84,7 @@ exacte), `--since`. Les plus récents d'abord, 100 par défaut, 1000 au plus ;
 `--json` écrit un seul document, `{"version":1,"persisted":…,"events":[…]}`,
 les événements du plus ancien au plus récent (auparavant, un objet JSON par
 ligne)
-([Sorties JSON](../usage/cli-json.md#pgate-admin-audit)). Côté API :
+([Sorties JSON](../usage/cli-json.md#pyle-admin-audit)). Côté API :
 `GET /api/v1/admin/audit` ([API de contrôle](../reference/api.md#get-apiv1adminaudit)). Pour
 davantage, la table `pgate_audit` se lit en SQL.
 
@@ -96,10 +96,10 @@ davantage, la table `pgate_audit` se lit en SQL.
   logs, eux, l'ont.
 - Base d'état en panne : les événements attendent en mémoire (20 000 au
   plus) et sont écrits à son retour. Au-delà, les plus anciens sont
-  abandonnés et comptés dans `pgate_audit_dropped_total` — ils restent dans
-  les logs. Garder les logs `pgate::audit` reste donc la référence.
-- Sans base d'état (`PGATE_STORE_URL` vide) ou avec `pgate.audit.store:
-  false`, rien n'est conservé : `pgate admin audit` montre les 1000 derniers
+  abandonnés et comptés dans `pyle_audit_dropped_total` — ils restent dans
+  les logs. Garder les logs `pyle::audit` reste donc la référence.
+- Sans base d'état (`PYLE_STORE_URL` vide) ou avec `pyle.audit.store:
+  false`, rien n'est conservé : `pyle admin audit` montre les 1000 derniers
   événements de l'instance qui répond, et le dit.
 - La table n'est protégée que par les droits de la base d'état : qui peut y
   écrire peut réécrire la piste. Pour une preuve, exporter les logs vers un
@@ -108,7 +108,7 @@ davantage, la table `pgate_audit` se lit en SQL.
 ### Rétention
 
 ```yaml
-pgate:
+pyle:
   audit:
     store: true          # false : logs seulement
     retention_days: 90   # 0 : tout garder
@@ -121,7 +121,7 @@ Chaque instance supprime une fois par heure ce qui a dépassé la durée.
 Désactivé par défaut. Par base :
 
 ```yaml
-pgate:
+pyle:
   databases:
     app:
       log_queries: true
@@ -159,22 +159,22 @@ le réseau interne.
 
 | Métrique | Type | Sens |
 |---|---|---|
-| `pgate_pg_sessions_active{database}` | jauge | sessions relayées en ce moment |
-| `pgate_pg_connections_accepted_total{database}` | compteur | sessions ouvertes |
-| `pgate_pg_connections_refused_total{reason}` | compteur | connexions refusées sur le port PostgreSQL |
-| `pgate_pg_handshake_duration_seconds` | histogramme | de l'acceptation TCP au certificat vérifié |
-| `pgate_pg_upstream_connect_duration_seconds{database,outcome}` | histogramme | connexion et authentification sur la base cible (`ok`, `failed`) |
-| `pgate_certs_issued_total` | compteur | certificats émis |
-| `pgate_readiness_checks_total{dependency,outcome}` | compteur | sondes réellement effectuées par dépendance et résultat, hors cache |
-| `pgate_certs_refused_total{reason}` | compteur | demandes refusées (identité verrouillée…) |
-| `pgate_locks_active` | jauge | verrous en vigueur |
-| `pgate_audit_dropped_total` | compteur | événements d'audit qui n'ont pas atteint la base d'état |
-| `pgate_recording_dropped_total{reason}` | compteur | requêtes absentes d'un enregistrement de session (`queue_full`, `archive`) |
-| `pgate_recording_unfollowed_total` | compteur | sessions enregistrées que `pgated` a cessé de suivre avant leur fin |
-| `pgate_recording_segments_total`, `pgate_recording_bytes_total` | compteur | segments d'enregistrement écrits dans l'archive, et leur taille compressée |
-| `pgate_directory_sync_*` | — | [suivi de Keycloak](../identity/keycloak-sync.md#métriques-et-alerte) |
+| `pyle_pg_sessions_active{database}` | jauge | sessions relayées en ce moment |
+| `pyle_pg_connections_accepted_total{database}` | compteur | sessions ouvertes |
+| `pyle_pg_connections_refused_total{reason}` | compteur | connexions refusées sur le port PostgreSQL |
+| `pyle_pg_handshake_duration_seconds` | histogramme | de l'acceptation TCP au certificat vérifié |
+| `pyle_pg_upstream_connect_duration_seconds{database,outcome}` | histogramme | connexion et authentification sur la base cible (`ok`, `failed`) |
+| `pyle_certs_issued_total` | compteur | certificats émis |
+| `pyle_readiness_checks_total{dependency,outcome}` | compteur | sondes réellement effectuées par dépendance et résultat, hors cache |
+| `pyle_certs_refused_total{reason}` | compteur | demandes refusées (identité verrouillée…) |
+| `pyle_locks_active` | jauge | verrous en vigueur |
+| `pyle_audit_dropped_total` | compteur | événements d'audit qui n'ont pas atteint la base d'état |
+| `pyle_recording_dropped_total{reason}` | compteur | requêtes absentes d'un enregistrement de session (`queue_full`, `archive`) |
+| `pyle_recording_unfollowed_total` | compteur | sessions enregistrées que `pyled` a cessé de suivre avant leur fin |
+| `pyle_recording_segments_total`, `pyle_recording_bytes_total` | compteur | segments d'enregistrement écrits dans l'archive, et leur taille compressée |
+| `pyle_directory_sync_*` | — | [suivi de Keycloak](../identity/keycloak-sync.md#métriques-et-alerte) |
 
-`reason` de `pgate_pg_connections_refused_total` : les raisons de
+`reason` de `pyle_pg_connections_refused_total` : les raisons de
 `pg_auth_failed` (`no_tls`, `no_certificate`, `certificate_expired`,
 `certificate_not_yet_valid`, `certificate_untrusted`, `certificate_invalid`,
 `locked`, `locks_unavailable`, `too_many_sessions`, `membership_changed`),
@@ -184,19 +184,19 @@ ne porte ce qu'un client a tapé : une base inconnue ne crée pas de série.
 
 S'y ajoutent les métriques HTTP de l'API de contrôle.
 
-À surveiller : `pgate_pg_connections_refused_total{reason="upstream_failed"}`
+À surveiller : `pyle_pg_connections_refused_total{reason="upstream_failed"}`
 qui monte (une base cible ne répond plus),
 `{reason="locks_unavailable"}` (base d'état injoignable : plus personne
-n'entre), `pgate_audit_dropped_total`, `pgate_recording_dropped_total` ou
-`pgate_recording_unfollowed_total` qui bougent, `pgate_pg_sessions_active`
+n'entre), `pyle_audit_dropped_total`, `pyle_recording_dropped_total` ou
+`pyle_recording_unfollowed_total` qui bougent, `pyle_pg_sessions_active`
 proche de `max_sessions`.
 
 ## Tableau de bord Grafana
 
-[`deploy/grafana/pgate.json`](https://github.com/Plawn/pgate/blob/master/deploy/grafana/pgate.json)
+[`deploy/grafana/pyle.json`](https://github.com/Plawn/pgate/blob/master/deploy/grafana/pyle.json)
 est un tableau de bord bâti sur les métriques ci-dessus, et sur elles seules.
 Dans Grafana (10 ou plus) : *Dashboards → New → Import*, charger le fichier,
-choisir la source Prometheus (ou VictoriaMetrics). Son identifiant est `pgate` : un nouvel import
+choisir la source Prometheus (ou VictoriaMetrics). Son identifiant est `pyle` : un nouvel import
 remplace le précédent.
 
 Prometheus doit collecter chaque instance, pas le répartiteur — les jauges
@@ -205,10 +205,10 @@ sont celles d'une instance, et le tableau les additionne
 
 ```yaml
 scrape_configs:
-  - job_name: pgate
+  - job_name: pyle
     metrics_path: /metrics
     static_configs:
-      - targets: ["pgated-1:8080", "pgated-2:8080"]
+      - targets: ["pyled-1:8080", "pyled-2:8080"]
 ```
 
 Les filtres `Instance` et `Database` viennent des étiquettes `instance` (posée
@@ -250,7 +250,7 @@ cryptographique des jetons reste faite lors de l’authentification.
 Pour la base, il faut à la fois une réponse SQL et un état de révocation
 suffisamment récent. Les appels simultanés partagent un seul contrôle.
 Le résultat est gardé cinq secondes, sauf si l’état de révocation devient
-trop ancien entre-temps. L’alerte `PgateDependencyUnavailable` repose sur
+trop ancien entre-temps. L’alerte `PyleDependencyUnavailable` repose sur
 les contrôles en échec répétés. Interroger `/readyz` régulièrement sur
 chaque instance pour alimenter cette métrique.
 

@@ -281,7 +281,7 @@ pub(super) async fn serve(
                 %database,
                 %role,
                 kind = statement.kind.as_str(),
-                statement = %statement.text,
+                statement = crate::audit::content(&statement.text),
                 truncated = statement.truncated,
                 "pg statement"
             );

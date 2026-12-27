@@ -73,3 +73,23 @@ avant l’exécution ou le commit. La suppression d’un fichier entier ne se vo
 qu’en rapprochant l’inventaire des sessions d’une source indépendante.
 Aucun transfert automatique de ces fichiers ni reprise vers S3 n’est inclus.
 Mesurer la latence des synchronisations avec la charge réelle avant activation.
+
+## Rapport de contrôle indépendant
+
+Un vérificateur peut conserver le résultat de la vérification avec une clé
+Ed25519 distincte de celle du serveur. Préparer cette clé sur le poste de
+contrôle comme ci-dessus, sous les noms `review.der` et `review.pub`.
+
+```sh
+pyle audit verify "$SESSION.audit" --public-key "$(cat audit.pub)" \
+  --report "$SESSION.review" --signing-key-file review.der
+pyle audit check-report "$SESSION.audit" "$SESSION.review" \
+  --public-key "$(cat audit.pub)" --reviewer-key "$(cat review.pub)"
+```
+
+Le rapport signé lie l’heure déclarée du contrôle, la clé publique du
+serveur, l’identifiant de session, le nombre de trames et l’empreinte SHA-256
+du journal entier. Le second contrôle relit l’original. Il exige deux clés
+publiques obtenues indépendamment des fichiers et échoue si le rapport ou le
+journal a été altéré. Il ne prouve ni l’exécution des instructions ni
+l’exhaustivité de l’inventaire.

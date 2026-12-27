@@ -306,5 +306,20 @@ pub enum AuditCommand {
         path: std::path::PathBuf,
         #[arg(long)]
         public_key: String,
+        /// Write a signed verification report to a new file.
+        #[arg(long, requires = "signing_key_file")]
+        report: Option<std::path::PathBuf>,
+        /// Separate PKCS#8 DER reviewer key.
+        #[arg(long, requires = "report")]
+        signing_key_file: Option<std::path::PathBuf>,
+    },
+    /// Verify the reviewer signature and recheck the original journal.
+    CheckReport {
+        path: std::path::PathBuf,
+        report: std::path::PathBuf,
+        #[arg(long)]
+        public_key: String,
+        #[arg(long)]
+        reviewer_key: String,
     },
 }

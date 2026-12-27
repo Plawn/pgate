@@ -266,3 +266,56 @@ nouvelle instance soit prête avant d'arrêter la suivante).
 
 Les trois chemins sont sans authentification : ne publier que `/api/` vers
 l'extérieur.
+
+## File persistante locale et confidentialité
+
+Pour conserver les lots en attente d’envoi à la base d’état, réserver un
+répertoire privé et persistant par instance. Sur Unix, lui donner le mode
+0700 et le propriétaire du service. Exemple de limite à 256 Mio.
+
+```yaml
+pyle:
+  audit:
+    store: true
+    redact_content: true
+    spool:
+      directory: /var/lib/pyle/outbox
+      max_bytes: 268435456
+```
+
+Le serveur exige une base d’état configurée et l’usage exclusif du dossier.
+Le traitement reste asynchrone. Toutes les secondes, les événements en
+mémoire sont regroupés par lots de 500 au plus, synchronisés et renommés
+avant envoi. Au redémarrage, les fichiers `.batch` sont repris dans l’ordre.
+La migration 0014 ajoute un identifiant unique de livraison par ligne.
+Si l’acquittement est perdu, le renvoi du même fichier ne duplique pas
+les lignes encore présentes en base. Garder la rétention SQL plus longue
+que la plus longue interruption envisagée. Ne pas recopier une ancienne
+file après la purge des lignes correspondantes.
+
+Les événements encore en mémoire ou en cours de préparation lors d’un
+arrêt brutal peuvent être perdus. Une file pleine conserve les anciens
+lots et laisse les événements suivants en attente dans le tampon mémoire,
+limité à 20 000 entrées. Un événement plus grand que le quota entier ou
+que la taille maximale de lot de 16 Mio est compté comme perdu. Un fichier
+invalide bloque la livraison. Préserver le fichier et faire vérifier son
+intégrité avant intervention. Prévoir de la marge pour le système de fichiers
+et la rotation des journaux. Cette file ne rejoue pas les exports SIEM ni les
+segments S3. Pour imposer une écriture avant transfert sur PostgreSQL,
+activer séparément l’[audit préalable](strict.md).
+
+| Métrique | Interprétation |
+|---|---|
+| `pyle_audit_spool_bytes`, `pyle_audit_spool_batches` | Taille et nombre des lots présents localement |
+| `pyle_audit_spool_lag_seconds` | Âge du premier événement lors de la tentative d’envoi |
+| `pyle_audit_spool_full_total` | Tentatives d’écriture dépassant une limite, y compris les lots ensuite subdivisés |
+| `pyle_audit_spool_errors_total` | Échecs locaux ou écriture interrompue détectée au démarrage |
+| `pyle_audit_dropped_total` | Événements perdus pour la base d’état |
+
+Avec `redact_content: true`, les nouveaux événements SQL et les commandes
+SSH sont masqués à la source. Dans les enregistrements, le masquage couvre
+aussi les erreurs SQL, les tags de résultat, le type de terminal et les
+entrées et sorties du terminal. Ce choix conserve les durées, comptes,
+rôles et destinations. Il empêche le rejeu du contenu. Il ne nettoie pas
+les lots ou archives antérieurs, les motifs libres ni les noms d’application.
+Les options de file et de masquage sont désactivées par défaut.

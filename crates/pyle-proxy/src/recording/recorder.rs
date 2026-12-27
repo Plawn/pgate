@@ -94,14 +94,24 @@ impl Recorder {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .direct += 1;
-        if self.lines.try_send(RecordingLine::Terminal(event)).is_err() {
+        if self
+            .lines
+            .try_send(RecordingLine::Terminal(super::redact::terminal(
+                event,
+                crate::audit::redacting(),
+            )))
+            .is_err()
+        {
             self.shared.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
     fn hand(&self, statement: RecordedStatement) {
         if self
             .lines
-            .try_send(RecordingLine::Statement(statement))
+            .try_send(RecordingLine::Statement(super::redact::statement(
+                statement,
+                crate::audit::redacting(),
+            )))
             .is_err()
         {
             self.shared.dropped.fetch_add(1, Ordering::Relaxed);
@@ -145,7 +155,13 @@ impl Recorder {
         let ended_at_ms = now_ms();
         if let Some(ex) = &mut followed.exchange {
             ex.finish(ended_at_ms, &mut |statement| {
-                if lines.try_send(RecordingLine::Statement(statement)).is_err() {
+                if lines
+                    .try_send(RecordingLine::Statement(super::redact::statement(
+                        statement,
+                        crate::audit::redacting(),
+                    )))
+                    .is_err()
+                {
                     shared.dropped.fetch_add(1, Ordering::Relaxed);
                 }
             });

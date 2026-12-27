@@ -16,6 +16,7 @@
 
 mod layer;
 pub mod siem;
+pub mod spool;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, RwLock};
@@ -62,6 +63,8 @@ struct Inner {
     retention: Option<Duration>,
     pending: Mutex<VecDeque<AuditEvent>>,
     recent: Mutex<VecDeque<AuditEvent>>,
+    redact_content: bool,
+    spool: Option<Mutex<spool::Spool>>,
     /// One writer at a time: batches reach the store in order.
     flushing: tokio::sync::Mutex<()>,
     siem: siem::SiemFanout,
@@ -71,9 +74,29 @@ struct Inner {
 /// tests run several, and share the last one built.
 static CURRENT: RwLock<Option<Audit>> = RwLock::new(None);
 
+/// The same process-wide setting as the installed tracing layer. Redact
+/// at the source so stdout, SIEM, disk and the database agree.
+pub(crate) fn redacting() -> bool {
+    CURRENT
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|a| a.inner.redact_content)
+}
+
+pub(crate) fn content(text: &str) -> &str {
+    if redacting() { "[redacted]" } else { text }
+}
+
 impl Audit {
     pub fn new(store: Store, persist: bool, retention: Option<Duration>, instance: &str) -> Self {
-        Self::with_siem(store, persist, retention, instance, siem::SiemFanout::default())
+        Self::with_siem(
+            store,
+            persist,
+            retention,
+            instance,
+            siem::SiemFanout::default(),
+        )
     }
 
     pub fn with_siem(
@@ -91,6 +114,8 @@ impl Audit {
                 retention,
                 pending: Mutex::default(),
                 recent: Mutex::default(),
+                redact_content: false,
+                spool: None,
                 flushing: tokio::sync::Mutex::default(),
                 siem,
             }),
@@ -132,6 +157,9 @@ impl Audit {
             return Ok(());
         }
         let _writer = self.inner.flushing.lock().await;
+        if self.inner.spool.is_some() {
+            return self.deliver().await;
+        }
         let batch = self.take_pending();
         let mut written = 0;
         let mut failed = None;
@@ -187,7 +215,11 @@ impl Audit {
         if self.inner.persisted {
             // What this instance has just seen is part of the answer.
             self.flush().await?;
-            return self.inner.store.audit_search(query, application, limit).await;
+            return self
+                .inner
+                .store
+                .audit_search(query, application, limit)
+                .await;
         }
         let application = application.map(str::to_lowercase);
         let recent = self.inner.recent.lock().unwrap_or_else(|e| e.into_inner());
@@ -195,7 +227,11 @@ impl Audit {
             .iter()
             .rev()
             .filter(|event| matches(event, query))
-            .filter(|event| application.as_deref().is_none_or(|wanted| declares(event, wanted)))
+            .filter(|event| {
+                application
+                    .as_deref()
+                    .is_none_or(|wanted| declares(event, wanted))
+            })
             .take(limit as usize)
             .cloned()
             .collect())
@@ -226,8 +262,8 @@ impl Audit {
                             Ok(()) => tracing::info!("audit trail written to the state store again"),
                             Err(error) => tracing::error!(
                                 %error,
-                                "cannot write the audit trail to the state store: events wait in \
-                                 memory and are still on the standard output"
+                                "cannot flush the audit trail: check the disk queue, \
+                                 PostgreSQL and the dropped event counter"
                             ),
                         }
                     }
@@ -257,7 +293,10 @@ fn matches(event: &AuditEvent, query: &AuditQuery) -> bool {
         && is(&query.sub, &event.sub)
         && is(&query.database, &event.database)
         && is(&query.session, &event.session)
-        && query.event.as_deref().is_none_or(|name| name == event.event)
+        && query
+            .event
+            .as_deref()
+            .is_none_or(|name| name == event.event)
         && query
             .since
             .is_none_or(|since| event.at_ms >= since.saturating_mul(1000))
@@ -279,13 +318,19 @@ pub async fn create_audit(
     settings: PyleSettings,
 ) -> Result<Audit, BootError> {
     let siem = siem::SiemFanout::start(&settings.audit.siem)?;
-    let audit = Audit::with_siem(
+    let mut audit = Audit::with_siem(
         store,
         settings.audit.store,
         settings.audit.retention(),
         sessions.instance(),
         siem,
     );
+    if let Some(spool) = &settings.audit.spool {
+        audit.enable_spool(spool)?;
+    }
+    Arc::get_mut(&mut audit.inner)
+        .ok_or("audit already shared")?
+        .redact_content = settings.audit.redact_content;
     audit.install();
     Ok(audit)
 }

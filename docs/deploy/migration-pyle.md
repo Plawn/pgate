@@ -45,6 +45,12 @@ ses clés et ses profils jusqu’à la fin des vérifications.
    entre-temps. Tester le retour sur la copie avant toute restauration en
    production, qui pourrait perdre des révocations récentes.
 
+La migration additive 0014 ajoute la colonne facultative `delivery_id` et
+son index. Conserver les 13 premières migrations à l’identique. Un ancien
+serveur SQLx peut refuser une base portant une migration inconnue.
+Répéter le retour arrière sur une copie avec le binaire visé et conserver
+une sauvegarde antérieure à 0014 avant la bascule.
+
 Le changement de nom du dépôt GitHub et la publication des paquets restent
 des opérations distinctes. La recette multi-OS et le retour arrière complet
 restent à qualifier avant diffusion.

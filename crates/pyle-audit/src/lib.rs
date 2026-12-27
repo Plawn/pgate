@@ -16,6 +16,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use zeroize::Zeroizing;
+mod report;
+pub use report::{attest, check_report};
 
 const MAX_LINE: u64 = 128 * 1024;
 const SCHEMA: &str = "pyle.audit.pg.v1";
@@ -150,10 +152,12 @@ impl Journal {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Summary {
     pub session: String,
     pub frames: u64,
+    pub sha256: String,
 }
 
 /// Verify the original bytes with a separately provisioned raw Ed25519 public key.
@@ -162,6 +166,7 @@ pub fn verify(path: &Path, public_key: &str) -> io::Result<Summary> {
         .decode(public_key)
         .map_err(|_| invalid("expected a base64 public key"))?;
     let verifier = UnparsedPublicKey::new(&ED25519, key);
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
     let mut input = BufReader::new(File::open(path)?);
     let mut previous = String::new();
     let mut session = String::new();
@@ -176,6 +181,7 @@ pub fn verify(path: &Path, public_key: &str) -> io::Result<Summary> {
         if closed || line.len() as u64 > MAX_LINE || !line.ends_with('\n') {
             return Err(invalid("unexpected trailing data or incomplete receipt"));
         }
+        digest.update(line.as_bytes());
         let (signature, payload) = line
             .trim_end_matches('\n')
             .split_once(' ')
@@ -210,6 +216,7 @@ pub fn verify(path: &Path, public_key: &str) -> io::Result<Summary> {
     Ok(Summary {
         session,
         frames: sequence - 2,
+        sha256: STANDARD.encode(digest.finish().as_ref()),
     })
 }
 

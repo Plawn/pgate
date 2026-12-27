@@ -393,7 +393,7 @@ impl server::Handler for BastionHandler {
                 username = %access.identity.username,
                 host = %access.host.name,
                 login = %access.login,
-                %command,
+                command = crate::audit::content(&command),
                 "SSH exec command"
             );
         }

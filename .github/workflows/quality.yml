@@ -41,7 +41,7 @@ jobs:
       - name: Exercise challenge consumption across nodes
         env:
           PYLE_TEST_STORE_URL: postgres://pyle:pyle@localhost:5442/pyle
-        run: cargo test --locked -p pyle-proxy --lib concurrent_nodes_cannot_reuse_challenge -- --ignored
+        run: cargo test --locked -p pyle-proxy --lib -- --ignored
       - name: Console SSO, permissions, keyboard and contrast
         run: python3 scripts/console-e2e.py
       - if: always()

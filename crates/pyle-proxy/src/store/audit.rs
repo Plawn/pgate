@@ -16,6 +16,15 @@ type AuditRow = (
 impl Store {
     /// Adds events to the audit trail, in one statement.
     pub async fn audit_append(&self, events: &[AuditEvent]) -> Result<(), StoreError> {
+        self.audit_deliver(events, None).await
+    }
+
+    /// The batch id and ordinal are stable across an ambiguous commit and restart.
+    pub(crate) async fn audit_deliver(
+        &self,
+        events: &[AuditEvent],
+        batch: Option<&str>,
+    ) -> Result<(), StoreError> {
         let column = |field: fn(&AuditEvent) -> Option<&str>| -> Vec<Option<String>> {
             events
                 .iter()
@@ -28,13 +37,13 @@ impl Store {
             .map(|event| serde_json::Value::Object(event.detail.clone()).to_string())
             .collect();
         sqlx::query(
-            "INSERT INTO pgate_audit (at, instance, event, sub, username, session, database, detail) \
+            "INSERT INTO pgate_audit (at, instance, event, sub, username, session, database, detail, delivery_id) \
              SELECT to_timestamp(e.at::double precision / 1000), e.instance, e.event, e.sub, \
-                    e.username, e.session, e.database, e.detail::jsonb \
+                    e.username, e.session, e.database, e.detail::jsonb, $9::text || '/' || e.n::text \
              FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], \
                          $6::text[], $7::text[], $8::text[]) \
                   WITH ORDINALITY AS e(at, instance, event, sub, username, session, database, detail, n) \
-             ORDER BY e.n",
+             ORDER BY e.n ON CONFLICT (delivery_id) WHERE delivery_id IS NOT NULL DO NOTHING",
         )
         .bind(at)
         .bind(column(|event| Some(&event.instance)))
@@ -44,6 +53,7 @@ impl Store {
         .bind(column(|event| event.session.as_deref()))
         .bind(column(|event| event.database.as_deref()))
         .bind(detail)
+        .bind(batch)
         .execute(self.pool()?)
         .await?;
         Ok(())
@@ -98,10 +108,11 @@ impl Store {
 
     /// Drops the audit events older than `retention`; says how many.
     pub async fn audit_purge(&self, retention: Duration) -> Result<u64, StoreError> {
-        let dropped = sqlx::query("DELETE FROM pgate_audit WHERE at < now() - make_interval(secs => $1)")
-            .bind(retention.as_secs_f64())
-            .execute(self.pool()?)
-            .await?;
+        let dropped =
+            sqlx::query("DELETE FROM pgate_audit WHERE at < now() - make_interval(secs => $1)")
+                .bind(retention.as_secs_f64())
+                .execute(self.pool()?)
+                .await?;
         Ok(dropped.rows_affected())
     }
 }

@@ -250,7 +250,7 @@ pub fn log(start: &RecordingStart, statement: &RecordedStatement, max: usize) {
         database = %start.database,
         role = %start.role,
         session = %start.session,
-        statement = sql,
+        statement = crate::audit::content(sql),
         truncated = statement.truncated || sql.len() != text.len(),
         kind = statement.kind.as_str(),
         "database query"

@@ -94,9 +94,26 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
         );
         return Ok(());
     }
-    if let Command::Audit(cli::AuditCommand::Verify { path, public_key }) = &cli.command {
-        let summary = pyle_audit::verify(path, public_key)
-            .map_err(|e| error::fail(format!("audit verification failed: {e}")))?;
+    if let Command::Audit(action) = &cli.command {
+        use cli::AuditCommand;
+        let summary = match action {
+            AuditCommand::Verify {
+                path,
+                public_key,
+                report: Some(out),
+                signing_key_file: Some(key),
+            } => pyle_audit::attest(path, public_key, key, out),
+            AuditCommand::Verify {
+                path, public_key, ..
+            } => pyle_audit::verify(path, public_key),
+            AuditCommand::CheckReport {
+                path,
+                report,
+                public_key,
+                reviewer_key,
+            } => pyle_audit::check_report(path, public_key, report, reviewer_key),
+        }
+        .map_err(|e| error::fail(format!("audit verification failed: {e}")))?;
         output::show(
             format,
             || {

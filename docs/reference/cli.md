@@ -50,8 +50,9 @@ Check a local signed PostgreSQL audit journal
 Usage: pyle audit [OPTIONS] <COMMAND>
 
 Commands:
-  verify  Verify a complete session with the trusted raw Ed25519 public key (base64)
-  help    Print this message or the help of the given subcommand(s)
+  verify        Verify a complete session with the trusted raw Ed25519 public key (base64)
+  check-report  Verify the reviewer signature and recheck the original journal
+  help          Print this message or the help of the given subcommand(s)
 
 Options:
       --profile <PROFILE>
@@ -84,6 +85,43 @@ Options:
 
       --json
           Output for programs: one JSON document on stdout, errors as JSON on stderr (docs/usage/cli-json.md)
+
+      --report <REPORT>
+          Write a signed verification report to a new file
+
+      --signing-key-file <SIGNING_KEY_FILE>
+          Separate PKCS#8 DER reviewer key
+
+  -h, --help
+          Print help
+```
+
+## `pyle audit check-report`
+
+```text
+Verify the reviewer signature and recheck the original journal
+
+Usage: pyle audit check-report [OPTIONS] --public-key <PUBLIC_KEY> --reviewer-key <REVIEWER_KEY> <PATH> <REPORT>
+
+Arguments:
+  <PATH>
+
+
+  <REPORT>
+
+
+Options:
+      --profile <PROFILE>
+          Profile to use (one per server). Defaults to `PYLE_PROFILE`, then to the server of the project file, then to the last login
+
+      --public-key <PUBLIC_KEY>
+
+
+      --json
+          Output for programs: one JSON document on stdout, errors as JSON on stderr (docs/usage/cli-json.md)
+
+      --reviewer-key <REVIEWER_KEY>
+
 
   -h, --help
           Print help

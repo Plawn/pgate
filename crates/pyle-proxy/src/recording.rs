@@ -10,6 +10,7 @@
 mod archive;
 mod listing;
 mod recorder;
+mod redact;
 mod writer;
 
 use std::io::Read;

@@ -10,7 +10,7 @@ Une ligne qui regroupe plusieurs livrables reste ouverte tant qu’il en manque.
 |---|---|---|
 | 1. Qualité | Inventaire des 40 tests d’intégration du proxy, contrôles de dépendances, actions épinglées, masquage des secrets serveur, tests SSO Chrome avec Keycloak, [référence Clap](../../reference/cli.md) et [migration Pyle](../../deploy/migration-pyle.md). | Étendre les fixtures communes, les contrôles de secrets côté client et les contrats de schéma. Tester l’installation signée et le retour arrière sur chaque OS. |
 | 2. Politiques et SSH | Évaluateurs SQL et SSH, tests génératifs, [simulation, diff, rejeu et explication](../../access/policy-review.md). [Client OpenSSH réel](../../usage/ssh.md) avec cible simulée. | Le rejeu se limite aux ouvertures PostgreSQL et signale les historiques incomplets. Observation en ligne, serveur OpenSSH réel et rejeu terminal à qualifier. |
-| 3. Audit | [Reçus PostgreSQL signés](../../observability/strict.md) avant transfert, vérification hors ligne, coupure réseau, reprise sur nouvelle session, budget épuisé et détection de reçus modifiés ou manquants. | Limite par session. File d’export persistante, rotation automatique, rétention, métriques, tests de panne de volume et mesures de latence restent ouverts. |
+| 3. Audit | [Reçus PostgreSQL signés](../../observability/strict.md) avant transfert, vérification hors ligne, coupure réseau, reprise sur nouvelle session, budget épuisé et détection de reçus modifiés ou manquants. | La [file de la base d’état](../../observability/audit.md) reprend après redémarrage avec déduplication et métriques. Rapport de contrôle signé et masquage disponibles. Transfert des reçus vers S3, panne de volume réelle et coût à mesurer. |
 | 4 à 6 | Les droits et parcours existants restent en place. | Délégation CI et agents, worker réseau, gouvernance et protocoles additionnels à implémenter. |
 
 ### Résultats locaux sur macOS
@@ -217,14 +217,14 @@ session révoquée s'arrête, ses redirections aussi, et son rejeu reste lisible
   un mode strict par cible. Définir quand une session ou une requête doit
   attendre une écriture locale durable, être refusée ou être interrompue.
   Refuser la configuration si le protocole ne fournit pas la granularité exigée.
-- [ ] Ajouter une file persistante bornée, la reprise après redémarrage,
+- [x] Ajouter une file persistante bornée, la reprise après redémarrage,
   la déduplication et des métriques de retard, saturation et perte. Distinguer
   panne de l'archive distante et impossibilité d'écrire localement.
 - [ ] Signer et chaîner les lots avec des mécanismes éprouvés. Ajouter
   `pyle audit verify` pour contrôler les signatures, l'ordre et les lacunes.
   Maintenir S3 Object Lock, la rotation des clés, les exports SIEM et la
   corrélation entre utilisateur, appareil, processus, demande et session.
-- [ ] Définir la rétention et le masquage des littéraux SQL, commandes et
+- [x] Définir la rétention et le masquage des littéraux SQL, commandes et
   données de terminal. Ne pas archiver les lignes de résultats. Produire
   un rapport signé des contrôles et expliciter ce qu'il permet de vérifier.
 

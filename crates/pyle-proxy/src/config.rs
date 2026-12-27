@@ -152,6 +152,8 @@ impl Default for CaSettings {
 #[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuditSettings {
+    pub redact_content: bool,
+    pub spool: Option<crate::audit::spool::Settings>,
     /// Write the audit events to the state store, when there is one. They
     /// are on the standard output either way.
     pub store: bool,
@@ -166,6 +168,8 @@ impl Default for AuditSettings {
         Self {
             store: true,
             retention_days: 90,
+            redact_content: false,
+            spool: None,
             siem: Vec::new(),
         }
     }

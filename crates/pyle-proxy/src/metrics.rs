@@ -33,6 +33,11 @@ pub struct Metrics {
     pub certs_issued: IntCounter,
     pub certs_refused: IntCounterVec,
     /// Audit events that never reached the state store.
+    pub audit_spool_bytes: IntGauge,
+    pub audit_spool_batches: IntGauge,
+    pub audit_spool_lag: IntGauge,
+    pub audit_spool_errors: IntCounter,
+    pub audit_spool_full: IntCounter,
     pub audit_dropped: IntCounter,
     /// Statements missing from session recordings, by reason.
     pub recording_dropped: IntCounterVec,
@@ -127,6 +132,31 @@ pub static METRICS: LazyLock<Metrics> = LazyLock::new(|| Metrics {
         &["reason"],
     )
     .expect("valid metric"),
+    audit_spool_bytes: IntGauge::with_opts(opts(
+        "audit_spool_bytes",
+        "Bytes of queued audit batches.",
+    ))
+    .expect("valid metric"),
+    audit_spool_batches: IntGauge::with_opts(opts(
+        "audit_spool_batches",
+        "Queued audit batches awaiting the state store.",
+    ))
+    .expect("valid metric"),
+    audit_spool_lag: IntGauge::with_opts(opts(
+        "audit_spool_lag_seconds",
+        "Seconds since the first queued event during delivery.",
+    ))
+    .expect("valid metric"),
+    audit_spool_errors: IntCounter::with_opts(opts(
+        "audit_spool_errors_total",
+        "Failed or interrupted spool operations.",
+    ))
+    .expect("valid metric"),
+    audit_spool_full: IntCounter::with_opts(opts(
+        "audit_spool_full_total",
+        "Audit batch writes exceeding the disk or batch limit.",
+    ))
+    .expect("valid metric"),
     audit_dropped: IntCounter::with_opts(opts(
         "audit_dropped_total",
         "Audit events dropped before reaching the state store (they are in the logs).",
@@ -184,7 +214,7 @@ impl Collector for LocksActive {
 pub fn expose(locks: &Locks) {
     *WATCHED.write().unwrap_or_else(|e| e.into_inner()) = Some(locks.clone());
     let metrics = &*METRICS;
-    let collectors: [Box<dyn Collector>; 16] = [
+    let collectors: [Box<dyn Collector>; 21] = [
         Box::new(metrics.readiness_checks.clone()),
         Box::new(metrics.db_active.clone()),
         Box::new(metrics.db_opened.clone()),
@@ -195,6 +225,11 @@ pub fn expose(locks: &Locks) {
         Box::new(metrics.upstream_connect.clone()),
         Box::new(metrics.certs_issued.clone()),
         Box::new(metrics.certs_refused.clone()),
+        Box::new(metrics.audit_spool_bytes.clone()),
+        Box::new(metrics.audit_spool_batches.clone()),
+        Box::new(metrics.audit_spool_lag.clone()),
+        Box::new(metrics.audit_spool_errors.clone()),
+        Box::new(metrics.audit_spool_full.clone()),
         Box::new(metrics.audit_dropped.clone()),
         Box::new(metrics.recording_dropped.clone()),
         Box::new(metrics.recording_unfollowed.clone()),

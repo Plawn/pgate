@@ -82,7 +82,11 @@ async fn a_search_narrows_and_returns_the_most_recent_first() {
     .await;
     assert_eq!(
         alice,
-        ["pg_session_end alice", "pg_session_start alice", "cert_issued alice"]
+        [
+            "pg_session_end alice",
+            "pg_session_start alice",
+            "cert_issued alice"
+        ]
     );
     let started = search(AuditQuery {
         event: Some("pg_session_start".to_owned()),
@@ -181,6 +185,8 @@ async fn failed_flush_keeps_events_recorded_in_flight_in_order() {
             retention: None,
             pending: Mutex::default(),
             recent: Mutex::default(),
+            redact_content: false,
+            spool: None,
             flushing: tokio::sync::Mutex::default(),
             siem: siem::SiemFanout::default(),
         }),
@@ -217,6 +223,8 @@ async fn failed_flush_drops_oldest_past_pending_max_and_counts_them() {
             retention: None,
             pending: Mutex::default(),
             recent: Mutex::default(),
+            redact_content: false,
+            spool: None,
             flushing: tokio::sync::Mutex::default(),
             siem: siem::SiemFanout::default(),
         }),
@@ -234,7 +242,10 @@ async fn failed_flush_drops_oldest_past_pending_max_and_counts_them() {
     let pending = audit.inner.pending.lock().unwrap();
     assert_eq!(pending.len(), PENDING_MAX);
     assert_eq!(pending.front().unwrap().event, "e-5");
-    assert_eq!(pending.back().unwrap().event, format!("e-{}", PENDING_MAX + 4));
+    assert_eq!(
+        pending.back().unwrap().event,
+        format!("e-{}", PENDING_MAX + 4)
+    );
 }
 
 #[test]
@@ -247,6 +258,8 @@ fn concurrent_records_during_requeue_are_never_lost() {
             retention: None,
             pending: Mutex::default(),
             recent: Mutex::default(),
+            redact_content: false,
+            spool: None,
             flushing: tokio::sync::Mutex::default(),
             siem: siem::SiemFanout::default(),
         }),
@@ -264,4 +277,93 @@ fn concurrent_records_during_requeue_are_never_lost() {
     handle.join().unwrap();
     let pending = audit.inner.pending.lock().unwrap();
     assert_eq!(pending.len(), 700);
+}
+
+fn disk_queue(dir: &std::path::Path) -> spool::Settings {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    spool::Settings {
+        directory: dir.into(),
+        max_bytes: 4096,
+    }
+}
+
+#[tokio::test]
+async fn local_queue_resumes_after_failed_store_and_rejects_a_second_owner() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = disk_queue(dir.path());
+    let mut audit = Audit::new(Store::memory(), false, None, "a");
+    assert!(audit.enable_spool(&config).is_err());
+    Arc::get_mut(&mut audit.inner).unwrap().persisted = true;
+    audit.enable_spool(&config).unwrap();
+    assert!(spool::Spool::open(&config).is_err());
+    for seq in 0..50 {
+        audit.record(persisted_event(seq));
+    }
+    assert!(audit.flush().await.is_err());
+    let pending = audit.inner.pending.lock().unwrap().len();
+    assert!(pending > 0 && pending < 50);
+    let bytes = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|f| f.unwrap().metadata().unwrap().len())
+        .sum::<u64>();
+    assert!(bytes > 0 && bytes <= config.max_bytes);
+    drop(audit);
+    let mut queue = spool::Spool::open(&config).unwrap();
+    let mut count = 0;
+    while let Some((id, events)) = queue.front().unwrap() {
+        for event in events {
+            assert_eq!(event, persisted_event(count));
+            count += 1;
+        }
+        queue.ack(&id).unwrap();
+    }
+    assert_eq!(count + pending, 50);
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PYLE_TEST_STORE_URL"]
+async fn audit_restart_after_lost_ack_delivers_exactly_once() {
+    let store = Store::connect(
+        &std::env::var("PYLE_TEST_STORE_URL").unwrap(),
+        Duration::from_secs(5),
+    )
+    .await
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let config = disk_queue(dir.path());
+    let mut event = persisted_event(1);
+    event.at_ms = crate::locks::unix_now() * 1000;
+    event.session = Some(format!("restart-{}-{}", std::process::id(), event.at_ms));
+    let mut queue = spool::Spool::open(&config).unwrap();
+    queue.append(&[event.clone(), event.clone()]).unwrap();
+    let (id, batch) = queue.front().unwrap().unwrap();
+    store.audit_deliver(&batch, Some(&id)).await.unwrap();
+    drop(queue); // crash before deleting the file
+    let mut audit = Audit::new(store.clone(), true, None, "new-instance");
+    audit.enable_spool(&config).unwrap();
+    audit.flush().await.unwrap();
+    let result = store
+        .audit_search(
+            &AuditQuery {
+                session: event.session.clone(),
+                ..Default::default()
+            },
+            None,
+            10,
+        )
+        .await
+        .unwrap();
+    assert_eq!(result, vec![event.clone(), event]);
+    drop(audit);
+    assert!(
+        spool::Spool::open(&config)
+            .unwrap()
+            .front()
+            .unwrap()
+            .is_none()
+    );
 }

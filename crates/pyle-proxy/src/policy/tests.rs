@@ -287,3 +287,23 @@ fn granting_groups_are_captured_at_authorization_before_reload() {
     assert_eq!(grant.granted_by, ["db-app-read", "db-app-write"]);
     std::fs::remove_file(&path).unwrap();
 }
+
+#[test]
+fn observing_a_candidate_cannot_add_or_remove_real_access() {
+    let candidate = |role: &str| Rules {
+        rules: vec![rule("team", "demo", &[role])],
+        ..Rules::default()
+    };
+    let mut settings = PolicySettings {
+        rules: vec![rule("team","demo",&["demo_ro"])],
+        observe: Some(candidate("demo_rw")),
+        ..PolicySettings::default()
+    };
+    let identity=Identity::of("s","alice",["team"]);
+    let active=Policy::load(&settings,&targets()).unwrap();
+    assert!(matches!(active.authorize(&identity,"demo","demo_ro"),Decision::Allow(_)));
+    assert!(matches!(active.authorize(&identity,"demo","demo_rw"),Decision::Deny(_)));
+    assert_eq!(active.accesses(&identity)[0].roles,["demo_ro"]);
+    settings.observe=Some(candidate("not_in_catalog"));
+    assert!(Policy::load(&settings,&targets()).is_err());
+}

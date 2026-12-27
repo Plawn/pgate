@@ -82,3 +82,23 @@ l'identité, l'hôte et `expect`. Omettre `login` vérifie le choix implicite.
 Les attentes facultatives `forwarding` et `max_ttl_secs` vérifient le droit
 de rediriger et la durée maximale demandable. Les destinations et la
 disponibilité du circuit d'approbation restent à vérifier sur le serveur.
+
+## Observer une politique en ligne
+
+```yaml
+pyle:
+  policy:
+    observe:
+      rules:
+        - {group: db-app-read, database: demo, roles: [demo_ro]}
+      requestable: []
+```
+
+Le bloc facultatif décrit la politique SQL candidate **complète**. Il est
+validé contre le catalogue au démarrage et reste fixe jusqu'au redémarrage.
+À chaque décision d'ouverture, les deux politiques voient la même identité,
+la même heure et les mêmes droits temporaires. L'événement d'audit
+`policy_observed_difference` signale un écart, y compris un changement de
+groupe justificatif ou de rôle implicite. Seule la politique active décide
+et alimente la liste des accès. La comparaison précède les autres contrôles
+de connexion et ne mesure aucune opération SQL.

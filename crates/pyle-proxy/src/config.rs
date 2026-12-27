@@ -186,6 +186,8 @@ impl AuditSettings {
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct PolicySettings {
+    /// Complete candidate database policy. Evaluated for audit only.
+    pub observe: Option<pyle_policy::Rules>,
     pub rules: Vec<PolicyRule>,
     /// What can be held for a time, on request (docs/access/access-requests.md).
     pub requestable: Vec<RequestableRule>,

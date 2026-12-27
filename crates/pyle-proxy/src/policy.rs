@@ -43,6 +43,7 @@ struct Inner {
     /// `pyle.policy.rules` and `.requestable`: fixed for the life of the
     /// process.
     inline: Rules,
+    observe: Option<Rules>,
     /// `pyle.policy.file`: read again on reload.
     file: Option<PathBuf>,
     rules: RwLock<Arc<Rules>>,
@@ -74,9 +75,14 @@ impl Policy {
         targets: &Targets,
         grants: Grants,
     ) -> Result<Self, PolicyError> {
+        let catalog = catalog(targets);
+        if let Some(candidate) = &settings.observe {
+            validate(candidate, &catalog)?;
+        }
         let policy = Self {
             inner: Arc::new(Inner {
-                catalog: catalog(targets),
+                catalog,
+                observe: settings.observe.clone(),
                 inline: Rules {
                     rules: settings.rules.clone(),
                     requestable: settings.requestable.clone(),

@@ -324,7 +324,7 @@ async fn workload_certificate_is_limited_to_the_run(
 ) {
     let build = |branch: &str| {
         jwt.token_builder("repo:org/app:environment:prod")
-            .claim("iat",now_secs())
+            .claim("iat", now_secs())
             .claim("repository", "org/app")
             .claim("repository_id", "11")
             .claim("environment", "prod")

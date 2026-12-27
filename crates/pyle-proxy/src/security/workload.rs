@@ -160,8 +160,20 @@ impl Workload {
                 (expected, format!("k8s:{uid}:{pod}"), None, group)
             }
         };
-        let identity = Identity::parse(run.clone(), run.clone(), vec![group.to_string()])
-            .map_err(|_| denied())?;
+        // The certificate CN has a 64-character limit. Keep the complete
+        // run ID in the signed username and audit record even for two UUIDs.
+        let subject = if run.len() > 64 {
+            use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+            use sha2::{Digest, Sha256};
+            format!(
+                "job:{}",
+                URL_SAFE_NO_PAD.encode(Sha256::digest(run.as_bytes()))
+            )
+        } else {
+            run.clone()
+        };
+        let identity =
+            Identity::parse(subject, run.clone(), vec![group.to_string()]).map_err(|_| denied())?;
         Ok(PyleIdentity {
             identity,
             roles: Vec::new(),
@@ -194,6 +206,7 @@ mod tests {
             |value: Value, now| config.authenticate(&serde_json::from_value(value).unwrap(), now);
         let user = check(claims.clone(), 1005).unwrap();
         assert!(!user.identity.is_admin);
+        assert!(user.identity.sub.as_str().len() <= 64);
         assert!(user.roles.is_empty());
         assert_eq!(user.identity.groups, [GroupName::of("release")]);
         assert_eq!(user.job.unwrap().expires, 1300);
@@ -253,8 +266,8 @@ mod tests {
     #[test]
     fn kubernetes_requires_bound_pod_and_account_uid() {
         verify(
-            json!({"provider":"kubernetes","namespace":"prod","service_account":"deploy","uid":"original","group":"release"}),
-            json!({"sub":"system:serviceaccount:prod:deploy","kubernetes.io":{"namespace":"prod","serviceaccount":{"name":"deploy","uid":"original"},"pod":{"uid":"pod-7"}}}),
+            json!({"provider":"kubernetes","namespace":"prod","service_account":"deploy","uid":"60d75af2-c47e-4063-8046-71abc6b5cbed","group":"release"}),
+            json!({"sub":"system:serviceaccount:prod:deploy","kubernetes.io":{"namespace":"prod","serviceaccount":{"name":"deploy","uid":"60d75af2-c47e-4063-8046-71abc6b5cbed"},"pod":{"uid":"dfac54ab-cb60-46b1-88ad-5aad222e1d96"}}}),
             &["sub", "kubernetes.io"],
         );
     }

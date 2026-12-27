@@ -27,7 +27,7 @@ fn settings() -> PolicySettings {
             requestable("db-app-read", &["demo_rw"], &["leads"], 3600),
             requestable("oncall", &["demo_ro", "demo_rw"], &["leads", "sre"], 7200),
         ],
-        file: None,
+        ..PolicySettings::default()
     }
 }
 

@@ -121,6 +121,7 @@ pub(super) async fn serve(
     let mut open = ctx
         .registry
         .open(NewSession {
+            resource_kind: pgate_common::ResourceKind::Database,
             device_id: identity.device.as_ref().map(|d| d.id.clone()),
             engine: pgate_common::Engine::Postgres,
             protocol: pgate_common::Protocol::Postgres,
@@ -227,6 +228,7 @@ pub(super) async fn serve(
     let session_id = open.id().to_string();
     // What the session runs and how the target answers, for the same.
     let recorder = target.recorded().then(|| RecordingStart {
+        resource_kind: pgate_common::ResourceKind::Database,
         engine: pgate_common::Engine::Postgres,
         protocol: pgate_common::Protocol::Postgres,
         session: open.id().clone(),

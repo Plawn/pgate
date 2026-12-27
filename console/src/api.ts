@@ -25,6 +25,7 @@ export const devices = () =>
   read<{ enabled: boolean; devices: Device[] }>("/api/v1/admin/devices");
 
 export interface SessionInfo {
+  resource_kind?: "database" | "ssh";
   device_id?: string;
   id: string;
   sub: string;

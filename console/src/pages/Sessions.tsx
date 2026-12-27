@@ -14,12 +14,15 @@ export default function Sessions() {
 
   const columns: TableColumn<SessionInfo>[] = [
     { key: "username", header: "User", sortable: true },
-    { key: "database", header: "Database", sortable: true },
+    { key: "database", header: "Target", sortable: true },
     {
       key: "engine",
       header: "Engine",
       sortable: true,
-      render: (_, row) => <span title={row.protocol ?? "postgres"}>{row.engine ?? "postgres"}</span>,
+      render: (_, row) =>
+        row.resource_kind === "ssh"
+          ? <span title="SSH bastion">ssh</span>
+          : <span title={row.protocol ?? "postgres"}>{row.engine ?? "postgres"}</span>,
     },
     { key: "role", header: "Role", sortable: true },
     {

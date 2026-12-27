@@ -126,6 +126,7 @@ impl Peer {
         let open = ctx
             .registry
             .open(NewSession {
+                resource_kind: pgate_common::ResourceKind::Database,
                 device_id: id.device.as_ref().map(|d| d.id.clone()),
                 engine,
                 protocol,
@@ -156,6 +157,7 @@ impl Peer {
             return Err("access expired or revoked");
         }
         let start = RecordingStart {
+            resource_kind: pgate_common::ResourceKind::Database,
             engine,
             protocol,
             session: open.id().clone(),

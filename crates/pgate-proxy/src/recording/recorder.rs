@@ -5,7 +5,9 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use pgate_common::recording::{RecordedStatement, RecordingEnd, RecordingGap, RecordingLine};
+use pgate_common::recording::{
+    RecordedStatement, RecordingEnd, RecordingGap, RecordingLine, TerminalEvent,
+};
 use r2e::rt;
 use r2e::rt::sync::{mpsc, oneshot};
 
@@ -84,6 +86,17 @@ impl Recorder {
             .unwrap_or_else(|e| e.into_inner())
             .direct += 1;
         self.hand(statement);
+    }
+
+    /// Records an SSH terminal event without blocking the relay.
+    pub fn record_terminal(&self, event: TerminalEvent) {
+        self.followed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .direct += 1;
+        if self.lines.try_send(RecordingLine::Terminal(event)).is_err() {
+            self.shared.dropped.fetch_add(1, Ordering::Relaxed);
+        }
     }
     fn hand(&self, statement: RecordedStatement) {
         if self

@@ -3,6 +3,7 @@ use r2e::prelude::*;
 use serde::Serialize;
 
 use crate::pg::listener::PgListenerHandle;
+use crate::ssh::SshListenerHandle;
 
 #[derive(Serialize)]
 pub struct Info {
@@ -37,6 +38,8 @@ impl InfoController {
 pub struct ProxyController {
     #[inject]
     listener: PgListenerHandle,
+    #[inject]
+    ssh_listener: SshListenerHandle,
 }
 
 #[routes]
@@ -50,6 +53,7 @@ impl ProxyController {
             port: pg.map_or(0, |e| e.port),
             ca: pg.and_then(|e| e.ca.clone()),
             endpoints,
+            ssh: self.ssh_listener.endpoint(),
         })
     }
 }

@@ -9,4 +9,5 @@ pub mod mdm;
 pub mod recordings;
 pub mod requests;
 pub mod scim;
+pub mod ssh;
 pub mod sync;

@@ -21,6 +21,7 @@ pgate-common = { workspace = true }
 pgate-ca = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+ssh-key = { workspace = true }
 base64 = "0.23"
 ring = "0.17"
 getrandom = "0.4"

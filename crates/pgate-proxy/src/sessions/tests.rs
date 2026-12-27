@@ -8,6 +8,7 @@ use crate::memberships::Memberships;
 
 fn new(sub: &str) -> NewSession {
     NewSession {
+        resource_kind: pgate_common::ResourceKind::Database,
         engine: pgate_common::Engine::Postgres,
         protocol: pgate_common::Protocol::Postgres,
         sub: Sub::of(sub),

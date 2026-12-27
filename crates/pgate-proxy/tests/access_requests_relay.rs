@@ -34,7 +34,7 @@ async fn proxy_with(target: &FakePostgres, grants: Grants) -> Server {
             approvers: vec![GroupName::of("leads")],
             max_ttl_secs: NonZeroU64::new(3600).unwrap(),
         }],
-        file: None,
+        ..PolicySettings::default()
     };
     let policy = Policy::load_with(&settings, &targets, grants).unwrap();
     Server::start_full(ListenerSettings::default(), targets, policy).await

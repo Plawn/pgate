@@ -17,6 +17,7 @@ mod project;
 mod query;
 mod resolve;
 mod run;
+mod ssh;
 use pgate_client::session;
 use pgate_client::store;
 use pgate_client::tunnel;
@@ -27,7 +28,9 @@ use std::time::Duration;
 use clap::Parser;
 
 use self::admin::requests;
-use self::cli::{AdminCommand, Cli, Command, DbCommand, RequestCommand, SessionsCommand};
+use self::cli::{
+    AdminCommand, Cli, Command, DbCommand, RequestCommand, SessionsCommand, SshCommand,
+};
 use self::output::Format;
 
 fn main() -> ExitCode {
@@ -165,9 +168,10 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
             since,
             format,
         }),
-        Command::Admin(AdminCommand::Replay { session }) => {
-            admin::replay(profile, &session, format == Format::Json)
-        }
+        Command::Admin(AdminCommand::Replay {
+            session,
+            export_cast,
+        }) => admin::replay(profile, &session, format == Format::Json, export_cast),
         Command::Admin(AdminCommand::Sessions {
             action: Some(SessionsCommand::Kill { id }),
         }) => admin::kill(profile, id),
@@ -205,6 +209,14 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
             };
             run::run(&context, options)
         }
+        Command::Ssh(SshCommand::Ls) => ssh::ls(profile, format),
+        Command::Ssh(SshCommand::Connect {
+            host,
+            login,
+            forward,
+            command,
+        }) => ssh::connect(profile, host, login, forward, command),
+        Command::Ssh(SshCommand::Config) => ssh::config(profile),
         Command::Db(DbCommand::Ls) => commands::db_ls(profile, format),
         Command::Db(DbCommand::Connect {
             database,

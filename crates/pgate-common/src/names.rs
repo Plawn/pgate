@@ -167,6 +167,16 @@ name_type!(
     Acr,
     "the authentication level"
 );
+name_type!(
+    /// An SSH host as `pgated` exposes it (a key of `pgate.ssh.hosts`).
+    HostName,
+    "the host name"
+);
+name_type!(
+    /// An OS login name on an SSH target (e.g. `ubuntu`, `deploy`).
+    OsUser,
+    "the OS user name"
+);
 
 #[cfg(test)]
 mod tests {

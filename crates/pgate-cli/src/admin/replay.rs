@@ -5,7 +5,12 @@ use pgate_common::recording::{RecordedStatement, RecordingLine, RecordingPage, S
 
 use super::*;
 
-pub fn replay(profile: Option<String>, session: &SessionId, json: bool) -> Result<()> {
+pub fn replay(
+    profile: Option<String>,
+    session: &SessionId,
+    json: bool,
+    export_cast: Option<std::path::PathBuf>,
+) -> Result<()> {
     let admin = Admin::open(profile)?;
     let base = admin.url(&["sessions", session, "recording"])?;
     let mut lines = Vec::new();
@@ -19,7 +24,7 @@ pub fn replay(profile: Option<String>, session: &SessionId, json: bool) -> Resul
             .json("segment of the recording")?;
         segments = page.segments;
         segment += 1;
-        if json {
+        if json && export_cast.is_none() {
             for line in &page.lines {
                 let line = serde_json::to_string(line)
                     .map_err(|e| fail(format!("cannot print a line of the recording: {e}")))?;
@@ -29,7 +34,12 @@ pub fn replay(profile: Option<String>, session: &SessionId, json: bool) -> Resul
             lines.extend(page.lines);
         }
     }
-    if !json {
+    if let Some(path) = export_cast {
+        let cast = pgate_common::cast::to_asciicast_v2(&lines);
+        std::fs::write(&path, cast)
+            .map_err(|e| fail(format!("cannot write {}: {e}", path.display())))?;
+        println!("Exported asciinema v2 recording to {}", path.display());
+    } else if !json {
         print!("{}", transcript(session, &lines));
     }
     Ok(())
@@ -60,6 +70,56 @@ pub(super) fn transcript(session: &SessionId, lines: &[RecordingLine]) -> String
                 result(statement),
                 text(statement),
             ]),
+            RecordingLine::Terminal(event) => {
+                use pgate_common::recording::TerminalEvent;
+                let (at_ms, kind, summary) = match event {
+                    TerminalEvent::Pty {
+                        at_ms,
+                        cols,
+                        rows,
+                        term,
+                    } => (*at_ms, "pty", format!("{term} {cols}x{rows}")),
+                    TerminalEvent::Resize { at_ms, cols, rows } => {
+                        (*at_ms, "resize", format!("{cols}x{rows}"))
+                    }
+                    TerminalEvent::Exec {
+                        at_ms,
+                        command,
+                        exit_status,
+                    } => (
+                        *at_ms,
+                        "exec",
+                        match exit_status {
+                            Some(code) => format!("{command} (exit {code})"),
+                            None => command.clone(),
+                        },
+                    ),
+                    TerminalEvent::PortForward {
+                        at_ms,
+                        target_host,
+                        target_port,
+                        action,
+                    } => (
+                        *at_ms,
+                        "port_forward",
+                        format!("{action} {target_host}:{target_port}"),
+                    ),
+                    TerminalEvent::Output { at_ms, data } => {
+                        (*at_ms, "output", format!("{} bytes", data.len()))
+                    }
+                    TerminalEvent::Input { at_ms, data } => {
+                        (*at_ms, "input", format!("{} bytes", data.len()))
+                    }
+                };
+                rows.push(vec![
+                    "-".to_owned(),
+                    utc(at_ms),
+                    "-".to_owned(),
+                    kind.to_owned(),
+                    "OK".to_owned(),
+                    summary,
+                ]);
+            }
             RecordingLine::Lost(gap) => {
                 let missing = match gap.statements {
                     0 => "not recorded from here on".to_owned(),

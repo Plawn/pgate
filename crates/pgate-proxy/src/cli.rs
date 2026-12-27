@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
-use pgate_ca::CertificateAuthority;
+use pgate_ca::{CertificateAuthority, SshCertificateAuthority};
 
 #[derive(Parser)]
 #[command(
@@ -60,6 +60,21 @@ enum CaCommand {
         #[arg(long)]
         if_missing: bool,
     },
+    /// Generate an Ed25519 OpenSSH CA or bastion host keypair. Never overwrites a file.
+    InitSsh {
+        /// Where to write the OpenSSH public key (mode 0644).
+        #[arg(long)]
+        pub_key: PathBuf,
+        /// Where to write the OpenSSH private key (mode 0600).
+        #[arg(long)]
+        key: PathBuf,
+        /// Key comment embedded in the OpenSSH keypair.
+        #[arg(long, default_value = "pgate ssh CA")]
+        comment: String,
+        /// Exit 0 without writing when both files already exist.
+        #[arg(long)]
+        if_missing: bool,
+    },
 }
 
 /// Parses the command line. Returns when `pgated` should serve; runs an
@@ -105,6 +120,31 @@ pub fn dispatch() {
                 }
             }
         }
+        Some(Command::Ca {
+            command:
+                CaCommand::InitSsh {
+                    pub_key,
+                    key,
+                    comment,
+                    if_missing,
+                },
+        }) => {
+            if if_missing && pub_key.exists() && key.exists() {
+                println!("SSH keypair already there: {}", pub_key.display());
+                std::process::exit(0);
+            }
+            match ssh_ca_init(&pub_key, &key, &comment) {
+                Ok(()) => {
+                    println!("SSH public key: {}", pub_key.display());
+                    println!("SSH private key: {} (keep it secret)", key.display());
+                    std::process::exit(0);
+                }
+                Err(message) => {
+                    eprintln!("error: {message}");
+                    std::process::exit(1);
+                }
+            }
+        }
     }
 }
 
@@ -142,6 +182,26 @@ fn ca_init(cert: &Path, key: &Path, common_name: &str, validity_days: u32) -> Re
     write_new(key, ca.key_pem.as_bytes(), 0o600)?;
     if let Err(e) = write_new(cert, ca.cert_pem.as_bytes(), 0o644) {
         // Do not leave a key without its certificate behind.
+        let _ = std::fs::remove_file(key);
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn ssh_ca_init(pub_key: &Path, key: &Path, comment: &str) -> Result<(), String> {
+    for path in [pub_key, key] {
+        if path.exists() {
+            return Err(format!(
+                "{} already exists, refusing to overwrite",
+                path.display()
+            ));
+        }
+    }
+    let generated = SshCertificateAuthority::generate(comment).map_err(|e| e.to_string())?;
+    write_new(key, generated.private_key_openssh.as_bytes(), 0o600)?;
+    let mut pub_line = generated.public_key_openssh;
+    pub_line.push('\n');
+    if let Err(e) = write_new(pub_key, pub_line.as_bytes(), 0o644) {
         let _ = std::fs::remove_file(key);
         return Err(e);
     }

@@ -126,6 +126,10 @@ impl ProfileDir {
         }
     }
 
+    pub fn root(&self) -> &std::path::Path {
+        &self.dir
+    }
+
     pub fn key_path(&self, profile: &Profile) -> PathBuf {
         self.active_dir(profile).join("key.pem")
     }

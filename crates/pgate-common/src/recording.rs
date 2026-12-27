@@ -15,14 +15,55 @@ pub enum RecordingLine {
     /// First line: whose session this is.
     Start(RecordingStart),
     Statement(RecordedStatement),
+    /// One event of a recorded SSH terminal session.
+    Terminal(TerminalEvent),
     /// Statements that were run but could not be recorded.
     Lost(RecordingGap),
     /// Last line. Missing when `pgated` stopped without closing the session.
     End(RecordingEnd),
 }
 
+/// One event captured during an SSH bastion session (convertible to asciinema v2).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TerminalEvent {
+    Pty {
+        at_ms: u64,
+        cols: u32,
+        rows: u32,
+        term: String,
+    },
+    Output {
+        at_ms: u64,
+        data: String,
+    },
+    Input {
+        at_ms: u64,
+        data: String,
+    },
+    Resize {
+        at_ms: u64,
+        cols: u32,
+        rows: u32,
+    },
+    Exec {
+        at_ms: u64,
+        command: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_status: Option<u32>,
+    },
+    PortForward {
+        at_ms: u64,
+        target_host: String,
+        target_port: u16,
+        action: String,
+    },
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct RecordingStart {
+    #[serde(default)]
+    pub resource_kind: crate::ResourceKind,
     #[serde(default = "crate::api::postgres")]
     pub engine: crate::Engine,
     #[serde(default = "crate::api::pg_protocol")]

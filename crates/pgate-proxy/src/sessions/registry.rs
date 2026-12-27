@@ -125,6 +125,7 @@ impl Sessions {
     /// Registers a session. From now on it can be closed from the outside.
     pub async fn open(&self, new: NewSession) -> OpenSession {
         let info = SessionInfo {
+            resource_kind: new.resource_kind,
             device_id: new.device_id,
             engine: new.engine,
             protocol: new.protocol,

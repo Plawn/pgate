@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 
 use clap::{Parser, Subcommand};
 
-use pgate_common::{DatabaseName, RequestId, RoleName, SessionId};
+use pgate_common::{DatabaseName, HostName, OsUser, RequestId, RoleName, SessionId};
 
 use crate::admin;
 use crate::project::EnvName;
@@ -77,6 +77,9 @@ pub enum Command {
     /// Database access.
     #[command(subcommand)]
     Db(DbCommand),
+    /// SSH bastion access.
+    #[command(subcommand)]
+    Ssh(SshCommand),
     /// Run a command with a tunnel to each of its databases, their URLs in
     /// its environment: `pgate run -- npm run dev`.
     Run {
@@ -219,6 +222,9 @@ pub enum AdminCommand {
         /// show.
         #[arg(long)]
         session: SessionId,
+        /// Export an SSH session recording as an asciinema v2 `.cast` file.
+        #[arg(long, value_name = "FILE")]
+        export_cast: Option<std::path::PathBuf>,
     },
     /// Read the audit trail: certificates, sessions, refusals, locks.
     Audit {
@@ -244,6 +250,28 @@ pub enum AdminCommand {
         #[arg(long)]
         limit: Option<u32>,
     },
+}
+
+#[derive(Subcommand)]
+pub enum SshCommand {
+    /// List SSH hosts and OS logins you can connect to.
+    Ls,
+    /// Open an SSH session (or run a command / port forward) through the bastion.
+    Connect {
+        /// Target SSH host name (`pgate ssh ls`).
+        host: HostName,
+        /// OS login on the target host (optional when only one login is allowed).
+        #[arg(long, short = 'l')]
+        login: Option<OsUser>,
+        /// Local TCP port forwarding (`[bind:]port:host:hostport`), repeatable.
+        #[arg(short = 'L', value_name = "SPEC")]
+        forward: Vec<String>,
+        /// Optional remote command to execute instead of an interactive shell.
+        #[arg(last = true)]
+        command: Vec<String>,
+    },
+    /// Print an OpenSSH `~/.ssh/config` block for transparent `ssh`, `rsync`, Ansible, or VS Code usage.
+    Config,
 }
 
 #[derive(Subcommand)]

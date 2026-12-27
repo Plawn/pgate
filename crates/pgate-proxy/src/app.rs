@@ -32,6 +32,7 @@ pub mod recording;
 pub mod revocation;
 pub mod security;
 pub mod sessions;
+pub mod ssh;
 pub mod store;
 
 use config::RootConfig;
@@ -46,6 +47,7 @@ use controllers::mdm::MdmController;
 use controllers::recordings::RecordingsController;
 use controllers::requests::RequestsController;
 use controllers::scim::ScimController;
+use controllers::ssh::SshController;
 use controllers::sync::SyncController;
 use env::{AppEnv, setup_env};
 use pg::listener::PgListener;
@@ -85,6 +87,9 @@ impl App for PgatedApp {
             .register::<pg::tls::LoadPgTls>()
             .register::<pg::upstream::LoadTargets>()
             .register::<policy::LoadPolicy>()
+            .register::<ssh::LoadSshCa>()
+            .register::<ssh::LoadSshCatalog>()
+            .register::<ssh::LoadSshPolicy>()
             .register::<access_requests::CreateAccessRequests>()
             .register::<rate_limit::CreateRateLimiters>()
             .register::<audit::CreateAudit>()
@@ -109,6 +114,7 @@ impl App for PgatedApp {
             // run on their own pool, owned by `PgListener`.
             .plugin(Executor)
             .plugin(PgListener)
+            .plugin(ssh::SshListener)
             .plugin(directory_sync::DirectorySyncPlugin)
             .plugin(mdm::MdmSyncPlugin)
             .try_build_state()
@@ -130,6 +136,7 @@ impl App for PgatedApp {
             .register_controller::<RequestsController>()
             .register_controller::<IntegrationsController>()
             .register_controller::<ScimController>()
+            .register_controller::<SshController>()
             .register_controller::<SyncController>()
             .register_controller::<MdmController>()
             .register_controller::<HealthController>())

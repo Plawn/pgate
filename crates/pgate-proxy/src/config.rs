@@ -16,6 +16,7 @@ mod databases;
 mod key_exchange;
 mod listener;
 mod recording;
+mod ssh;
 mod state;
 mod unset;
 mod upstream_auth;
@@ -25,6 +26,7 @@ pub use databases::*;
 pub use key_exchange::KeyExchange;
 pub use listener::*;
 pub use recording::{ObjectLock, RecordingSettings};
+pub use ssh::*;
 pub use state::*;
 pub use upstream_auth::{DatabaseCaSettings, UpstreamAuthMethod};
 
@@ -67,6 +69,8 @@ pub struct PgateSettings {
     pub database_ca: DatabaseCaSettings,
     /// Target databases, keyed by the name users type (`pgate db connect <name>`).
     pub databases: BTreeMap<DatabaseName, DatabaseSettings>,
+    /// Optional native SSH bastion configuration.
+    pub ssh: SshSettings,
     pub policy: PolicySettings,
     pub store: StoreSettings,
     pub keycloak_sync: KeycloakSyncSettings,
@@ -190,6 +194,10 @@ pub struct PolicySettings {
     pub rules: Vec<PolicyRule>,
     /// What can be held for a time, on request (docs/access/access-requests.md).
     pub requestable: Vec<RequestableRule>,
+    /// SSH bastion access rules: Keycloak groups → (host, OS logins).
+    pub ssh_rules: Vec<SshPolicyRule>,
+    /// SSH logins that group members may request temporarily.
+    pub ssh_requestable: Vec<SshRequestableRule>,
     /// Path of a YAML file holding more `rules:` and `requestable:`. Unlike the ones above, it
     /// is read again when `pgated` receives `SIGHUP`. An empty path (an unset
     /// `${PGATE_POLICY_FILE:}`) is no file.

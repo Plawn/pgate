@@ -166,6 +166,9 @@ pub struct DatabaseAccess {
 pub struct ProxyResponse {
     #[serde(default)]
     pub endpoints: std::collections::BTreeMap<crate::Protocol, EndpointInfo>,
+    /// SSH bastion endpoint when enabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh: Option<crate::ssh::SshEndpointInfo>,
     /// Host of the PostgreSQL port; `None` when it is the host of this API.
     pub host: Option<String>,
     pub port: u16,
@@ -205,9 +208,11 @@ pub struct LocksResponse {
     pub locks: Vec<LockInfo>,
 }
 
-/// One open PostgreSQL session.
+/// One open session (database or SSH).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SessionInfo {
+    #[serde(default)]
+    pub resource_kind: crate::ResourceKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_id: Option<String>,
     #[serde(default = "postgres")]

@@ -9,6 +9,7 @@ pub mod http;
 pub mod mdm;
 pub mod oidc;
 pub mod session;
+pub mod ssh;
 pub mod store;
 pub mod tls;
 pub mod tunnel;

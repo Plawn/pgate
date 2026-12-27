@@ -36,6 +36,7 @@ fn recordings() -> Recordings {
 
 fn start(session: &str) -> RecordingLine {
     RecordingLine::Start(RecordingStart {
+        resource_kind: pgate_common::ResourceKind::Database,
         engine: pgate_common::Engine::Postgres,
         protocol: pgate_common::Protocol::Postgres,
         session: SessionId::of(session),

@@ -179,7 +179,10 @@ impl Writer {
         // Writing to memory does not fail.
         let _ = segment.gzip.write_all(&json);
         segment.bytes += json.len();
-        segment.statements += u64::from(matches!(line, RecordingLine::Statement(_)));
+        segment.statements += u64::from(matches!(
+            line,
+            RecordingLine::Statement(_) | RecordingLine::Terminal(_)
+        ));
     }
 
     /// Sends the segment to the archive. Refused, or failed three times, it

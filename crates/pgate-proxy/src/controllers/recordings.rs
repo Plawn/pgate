@@ -79,4 +79,55 @@ impl RecordingsController {
         );
         Ok(Json(page))
     }
+
+    /// Exports all segments of an SSH session recording in asciinema v2 (`.cast`) format.
+    #[get("/sessions/{id}/recording/cast")]
+    #[guard(ApiRateLimit::spec())]
+    async fn recording_cast(&self, Path(id): Path<String>) -> Result<String, HttpError> {
+        let author = admin(&self.user, &self.locks)?;
+        let missing = || HttpError::not_found(format!("no recording of session \"{id}\""));
+        let session = SessionId::new(id.clone()).map_err(|_| missing())?;
+        let mut all_lines = Vec::new();
+        let mut segment = 0u32;
+        loop {
+            let page = match self.recordings.read(&session, segment).await {
+                Ok(Some(page)) => page,
+                Ok(None) if segment == 0 => return Err(missing()),
+                Ok(None) => break,
+                Err(error @ ReadError::NoArchive) => {
+                    return Err(HttpError::from_status(
+                        StatusCode::NOT_IMPLEMENTED,
+                        format!("{error}: set pgate.recording.bucket"),
+                    ));
+                }
+                Err(ReadError::Archive(error)) => {
+                    tracing::error!(%session, %error, "recording archive request failed");
+                    return Err(HttpError::from_status(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "the recording archive is unreachable, try again later",
+                    ));
+                }
+                Err(error @ ReadError::Damaged { .. }) => {
+                    tracing::error!(%session, %error, "recording segment unreadable");
+                    return Err(HttpError::internal(error.to_string()));
+                }
+            };
+            let total = page.segments;
+            all_lines.extend(page.lines);
+            segment += 1;
+            if segment >= total {
+                break;
+            }
+        }
+        tracing::info!(
+            target: "pgate::audit",
+            event = "recording_read",
+            %session,
+            format = "asciicast-v2",
+            segments = segment,
+            %author,
+            "session recording exported as asciicast v2 by an administrator"
+        );
+        Ok(pgate_common::cast::to_asciicast_v2(&all_lines))
+    }
 }

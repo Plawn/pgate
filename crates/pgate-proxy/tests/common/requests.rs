@@ -40,7 +40,7 @@ pub async fn instance() -> Instance {
             approvers: vec![GroupName::of("leads")],
             max_ttl_secs: NonZeroU64::new(3600).unwrap(),
         }],
-        file: None,
+        ..PolicySettings::default()
     };
     let grants = Grants::new(store.clone());
     let policy = Policy::load_with(&settings, &super::targets(), grants).unwrap();

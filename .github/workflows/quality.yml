@@ -38,10 +38,6 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/schema"
           "$RUNNER_TEMP/schema/bin/pip" install jsonschema==4.25.1
           "$RUNNER_TEMP/schema/bin/python" scripts/check-config-schema.py
-      - name: Verify the bastion against OpenSSH
-        run: |
-          docker build -t pyle-openssh-test:local tests/e2e/openssh
-          python3 scripts/integration-tests.py openssh
       - name: Verify the MySQL 8 adapter
         run: bash tests/e2e/mysql.sh
       - name: Start isolated state and database servers
@@ -52,6 +48,10 @@ jobs:
           curl --retry 60 --retry-delay 2 --retry-all-errors --fail --silent \
             http://localhost:8081/realms/pyle/.well-known/openid-configuration >/dev/null
           psql --version
+      - name: Verify the bastion against OpenSSH
+        run: |
+          docker build -t pyle-openssh-test:local tests/e2e/openssh
+          python3 scripts/integration-tests.py openssh
       - name: Check inventory and run required tests
         run: python3 scripts/integration-tests.py compose
       - name: Verify state upgrade and rollback on isolated databases

@@ -50,8 +50,9 @@ la première connexion et à chaque rotation.
 | Client OpenSSH système vers le bastion natif | Certificat court, clé d’hôte erronée refusée, commande et shell sans PTY, transfert `-W` permis ou refusé, fermeture du transfert à la révocation. |
 | Client Rust vers le bastion | Commande, redirection, refus du login root et révocation. |
 | Serveur en aval | Serveur de test russh et serveur OpenSSH dans un conteneur Alpine. Les deux utilisent une CA amont éphémère. |
-| Client et serveur OpenSSH | Commande, shell avec PTY, export asciinema v2 du terminal depuis une archive simulée, refus d’une mauvaise clé de bastion, redirection autorisée ou refusée et révocation du tunnel. |
-| À qualifier | SCP classique, rsync et Git via commande distante, usage prolongé. Le bastion ne relaie pas le sous-système SFTP, également utilisé par les clients SCP récents. |
+| Client et serveur OpenSSH | Commande, shell avec PTY, export asciinema v2 du terminal depuis les segments stockés dans MinIO, refus d’une mauvaise clé de bastion, redirection autorisée ou refusée et révocation du tunnel. |
+| Transferts et Git | Envoi et retour d’un fichier binaire avec SCP classique (`scp -O`) et rsync, puis push et clonage Git via SSH. Les trois parcours comparent les octets reçus au fichier de départ. |
+| Limites | Usage prolongé à qualifier. Le bastion ne relaie pas le sous-système SFTP, également utilisé par les clients SCP récents. |
 
 Les deux parcours avec cible simulée se lancent avec
 `cargo test --locked -p pyle-proxy --test ssh_bastion` sur Unix avec
@@ -59,9 +60,13 @@ le programme `ssh` installé.
 
 
 Pour le parcours OpenSSH complet, depuis la racine du dépôt sur Unix avec
-Docker et le client OpenSSH installés, exécuter les commandes suivantes.
+Docker, OpenSSH (dont `scp -O`), Git et rsync installés, utiliser le bucket
+de test avec Object Lock. Les sorties de commande peuvent contenir des
+données transférées. Employer uniquement des fichiers synthétiques.
 
 ```sh
+docker compose up -d --wait minio
+dev/minio-bucket.sh
 docker build -t pyle-openssh-test:local tests/e2e/openssh
 python3 scripts/integration-tests.py openssh
 ```

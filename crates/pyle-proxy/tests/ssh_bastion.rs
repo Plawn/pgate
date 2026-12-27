@@ -250,7 +250,7 @@ async fn spawn_bastion(ctx: Arc<SshContext>) -> SocketAddr {
 
 struct Fixture {
     _container: Option<openssh::Target>,
-    archive: Option<common::fake_s3::FakeS3>,
+    archive: Option<Recordings>,
     bastion_addr: SocketAddr,
     echo_addr: SocketAddr,
     sessions: Sessions,
@@ -272,7 +272,22 @@ async fn with_target(real: bool) -> Fixture {
 
     let upstream_ca_pub =
         ssh_key::PublicKey::from_openssh(&upstream_ca_gen.public_key_openssh).unwrap();
-    let archive = real.then(common::fake_s3::FakeS3::start);
+    let archive = real.then(|| {
+        use aws_credential_types::Credentials;
+        use pyle_proxy::{aws::AwsIdentity, config::RecordingSettings, recording::Archive};
+        let settings = RecordingSettings {
+            endpoint: Some("http://localhost:9002".into()),
+            prefix: "tests/ssh/".into(),
+            retention_days: std::num::NonZeroU32::new(1).unwrap(),
+            ..Default::default()
+        };
+        let identity = AwsIdentity::new(
+            Credentials::new("minioadmin", "minioadmin", None, None, "test"),
+            None,
+        );
+        let bucket = Archive::new("pyle-recordings", &settings, &identity).unwrap();
+        Recordings::new(bucket, &settings)
+    });
     let (container, target_addr, host_key, echo_addr) = if real {
         let (target, addr, key) = openssh::Target::start(&upstream_ca_gen.public_key_openssh);
         (Some(target), addr, key, "127.0.0.1:23456".parse().unwrap())
@@ -311,12 +326,12 @@ async fn with_target(real: bool) -> Fixture {
         ssh: SshSettings {
             enabled: true,
             user_ca: SshUserCaSettings {
-                key: Some(user_ca_gen.private_key_openssh.clone().into()),
+                key: Some(user_ca_gen.private_key_openssh.clone()),
                 trusted: Vec::new(),
                 cert_ttl_secs: NonZeroU64::new(3600).unwrap(),
             },
             upstream_ca: SshUpstreamCaSettings {
-                key: Some(upstream_ca_gen.private_key_openssh.clone().into()),
+                key: Some(upstream_ca_gen.private_key_openssh.clone()),
                 cert_ttl_secs: NonZeroU64::new(60).unwrap(),
             },
             hosts,
@@ -348,9 +363,7 @@ async fn with_target(real: bool) -> Fixture {
         policy,
         locks: Locks::default(),
         sessions: sessions.clone(),
-        recordings: archive
-            .as_ref()
-            .map_or_else(Recordings::none, |s| s.recordings(|_| {})),
+        recordings: archive.clone().unwrap_or_else(Recordings::none),
         proxy_protocol: false,
         handshake_timeout: Duration::from_secs(5),
         drain_timeout: Duration::from_secs(1),
@@ -489,7 +502,7 @@ async fn openssh_certificate_shell_exec_and_revoked_forward() {
 
 #[cfg(unix)]
 #[tokio::test]
-#[ignore = "requires a disposable OpenSSH container"]
+#[ignore = "requires a disposable OpenSSH container and MinIO"]
 async fn openssh_server_pty_recording_and_revocation() {
     check_openssh(true).await;
 }
@@ -566,6 +579,16 @@ async fn check_openssh(real: bool) {
             .stdin(Stdio::piped())
             .spawn()
             .unwrap();
+        let session = timeout(limit, async {
+            loop {
+                if let Some(session) = f.sessions.local().pop() {
+                    return session.id;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("no live shell");
         shell
             .stdin
             .take()
@@ -590,8 +613,8 @@ async fn check_openssh(real: bool) {
         wait_closed(&f.sessions).await;
         timeout(limit, async {
             loop {
-                for object in archive.objects().values() {
-                    let lines = object.lines();
+                if let Some(page) = archive.read(&session, 0).await.unwrap() {
+                    let lines = page.lines;
                     let cast = pyle_common::cast::to_asciicast_v2(&lines);
                     if cast.contains("pyle-ready") {
                         assert!(lines.iter().any(|line| matches!(
@@ -611,6 +634,30 @@ async fn check_openssh(real: bool) {
         })
         .await
         .expect("missing recorded PTY output");
+        let transfers = Command::new("sh")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../tests/e2e/openssh/transfers.sh"
+            ))
+            .arg(port.to_string())
+            .current_dir(dir.path())
+            .kill_on_drop(true)
+            .env_remove("SSH_AUTH_SOCK")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let result = timeout(Duration::from_secs(60), transfers.wait_with_output())
+            .await
+            .expect("SSH transfers stalled")
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "SSH transfers failed: {}",
+            result.status
+        );
+        wait_closed(&f.sessions).await;
     } else {
         for (command, expected) in [(Some("probe"), "ran:probe"), (None, "shell-ready")] {
             let mut cmd = ssh();

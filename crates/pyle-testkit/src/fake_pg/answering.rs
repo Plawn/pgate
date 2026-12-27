@@ -3,7 +3,7 @@
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use super::fake_pg::message;
+use super::message;
 
 fn refusal(code: &str, text: &str) -> Vec<u8> {
     let fields = format!("SERROR\0VERROR\0C{code}\0M{text}\0\0");

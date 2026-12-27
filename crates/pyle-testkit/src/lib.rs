@@ -70,3 +70,17 @@ pub fn user_authority(name: &str, validity: std::time::Duration) -> pyle_ca::Cer
     let key = zeroize::Zeroizing::new(generated.key_pem);
     CertificateAuthority::from_pem(&generated.cert_pem, &key).expect("load test CA")
 }
+
+// These modules implement scripted test peers. Invalid test data and setup
+// errors must fail their caller immediately, just as in an integration test.
+#[allow(clippy::unwrap_used, reason = "scripted PostgreSQL test peer")]
+pub mod fake_pg;
+#[allow(clippy::unwrap_used, reason = "in-memory recording test bucket")]
+pub mod fake_s3;
+#[allow(
+    clippy::unwrap_used,
+    reason = "stub issuer and control plane for SDK tests"
+)]
+pub mod oidc;
+#[allow(clippy::unwrap_used, reason = "disposable OpenSSH test container")]
+pub mod openssh;

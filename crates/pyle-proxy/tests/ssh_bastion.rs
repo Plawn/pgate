@@ -3,8 +3,7 @@
 //! `direct-tcpip` port forwarding policy, and live revocation).
 
 mod common;
-#[path = "common/openssh.rs"]
-mod openssh;
+use pyle_testkit::openssh;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::num::NonZeroU64;

@@ -3,8 +3,6 @@
 //! r2e's `TestJwt`.)
 #![allow(dead_code)]
 
-pub mod answering;
-pub mod fake_backend;
 pub mod fake_pg;
 pub mod fake_s3;
 pub mod pg;

@@ -4,7 +4,7 @@
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::fake_pg::{BACKEND_PID, BACKEND_SECRET, CANCEL_REQUEST_CODE, Event, Script, message};
+use super::{BACKEND_PID, BACKEND_SECRET, CANCEL_REQUEST_CODE, Event, Script, message};
 
 fn error(code: &str, text: &str) -> Vec<u8> {
     message(

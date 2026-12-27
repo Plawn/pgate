@@ -1,4 +1,4 @@
-# ClickHouse, Apache Doris et SDK Rust
+# MySQL, ClickHouse, Apache Doris et SDK Rust
 
 `pyled` associe une cible logique à un moteur, un compte amont et une base
 initiale. Une règle de groupe autorise un couple cible/rôle. Le moteur amont
@@ -9,6 +9,7 @@ et les noms qualifiés. Utiliser des comptes distincts si deux bases doivent
 | Moteur | Clé de `listeners` | Port pyled par défaut | Port amont habituel | Port local de `db proxy` |
 |---|---|---:|---|---:|
 | PostgreSQL | `postgres` | 6432 | 5432 | 5433 |
+| MySQL 8.0 | `mysql` | 6306 | 3306 | 3306 |
 | Apache Doris FE | `mysql` | 6306 | 9030 | 3306 |
 | ClickHouse HTTPS | `clickhouse_http` | 8443 | 8443 (8123 sans TLS) | 8123 |
 | ClickHouse Native | `clickhouse_native` | 9440 | `native_port` explicite | 9000 |
@@ -65,6 +66,9 @@ Le client présente toujours son certificat mTLS à pyled. Le réglage `tls`
 d'une base concerne le trajet pyled → moteur. `verify-full` est la valeur
 par défaut. `disable` est destiné aux environnements de test isolés.
 ClickHouse HTTP accepte aussi `auth: cert` avec la CA de base configurée.
+Pour [MySQL 8.0](../usage/compatibility.md#mysql-80), utiliser `engine: mysql`,
+`tls: verify-full` et un compte `caching_sha2_password` sur la cible.
+Le listener est commun à MySQL et Doris. Chaque cible conserve son moteur.
 Doris utilise `mysql_native_password`. Ne pas configurer un compte qui
 dépend d'un autre mécanisme d'authentification.
 
@@ -94,12 +98,12 @@ passent par un tunnel et pyle signe les échanges mTLS. `db env` est réservé
 aux profils explicitement créés et utilisés avec `PYLE_KEY_STORE=file`.
 
 Pour `db query` et MCP, ClickHouse utilise `readonly=1` et JSONCompact.
-Omettre toute clause FORMAT dans la requête. Sur Doris, les requêtes libres
+Omettre toute clause FORMAT dans la requête. Sur Doris et MySQL, les requêtes libres
 en lecture seule nécessitent `read_only: true` **et** un compte dédié dont
 `SHOW GRANTS` permet de vérifier les droits de lecture directs. Les rôles
 hérités et les droits non reconnus entraînent un refus. Le marqueur
 `read_only` ne modifie aucun droit du moteur. Seule la CLI accepte `--write`.
-L'introspection des deux moteurs couvre les tables, vues et colonnes de la
+L'introspection de ces moteurs couvre les tables, vues et colonnes de la
 base courante. Elle ne reconstruit pas les index ni les contraintes.
 
 ## Sessions et audit
@@ -112,7 +116,7 @@ sous PostgreSQL. Les anciens enregistrements se lisent avec le même défaut.
 Chaque requête HTTP vérifie l'accès jusqu'à la fin du corps de réponse.
 L'identifiant de session ClickHouse est isolé par certificat, identité, cible
 et rôle. En cas d'interruption, la passerelle tente un `KILL QUERY` avec le
-même compte. Sa réussite dépend des droits amont. Pour Doris, une connexion
+même compte. Sa réussite dépend des droits amont. Pour Doris et MySQL, une connexion
 correspond à une session. Seuls les modèles SQL des requêtes préparées
 sont observés. Les valeurs littérales dans le texte SQL peuvent figurer dans
 les journaux. Les données INSERT ClickHouse sont omises et les résultats

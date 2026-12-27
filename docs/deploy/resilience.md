@@ -48,6 +48,12 @@ session, plus une marge pour le système et les connexions en fin de vie.
 Utiliser une machine dédiée pour les gros volumes et augmenter la charge
 progressivement.
 
+Le workflow `quality` exécute trois vagues de 1 000 sessions chaque semaine.
+Pour demander une vague de 10 000 sessions sur Linux, lancer manuellement
+le workflow avec `full_capacity` coché. Le job ajuste sa limite souple de
+descripteurs pour ce processus. Conserver les mesures et la configuration
+du runner avec le résultat.
+
 Chaque ligne JSON de résultat donne les percentiles p50, p95, p99 et le
 maximum en microsecondes pour l’ouverture jusqu’à `ReadyForQuery`
 (`connect_us`) et le premier aller-retour (`first_echo_us`). Le temps de
@@ -119,9 +125,9 @@ réconcilier la piste d'audit avant de rouvrir le service.
 | Composant | Exercice | Limite |
 |---|---|---|
 | Contrôle d'accès | Vrai Keycloak de développement, Chrome et certificats de test | Les profils de jobs GitHub, GitLab et Kubernetes utilisent des claims synthétiques. |
-| Bases | PostgreSQL, ClickHouse HTTP et Native, Apache Doris dans Docker | Le test nommé `mysql_live` utilise Doris. Aucun serveur MySQL généraliste ni Redis qualifié. |
+| Bases | PostgreSQL, ClickHouse HTTP et Native, Apache Doris et MySQL 8.0 dans Docker | `mysql_live` utilise Doris. [MySQL 8.0](../usage/compatibility.md#mysql-80) a sa propre suite. Redis reste à qualifier. |
 | Stockage | PostgreSQL, archivage sur MinIO, sauvegardes et restaurations locales | Pas de bascule d'un cluster géré ni de validation d'un compte AWS. |
-| SSH | OpenSSH système et client Rust vers le bastion | Cible russh simulée. |
+| SSH | OpenSSH système et client Rust vers le bastion, cibles russh simulée et OpenSSH dans Docker | [Matrice SSH](../usage/ssh.md). L’archive du test de terminal est simulée. |
 | Worker | Perte, reconnexion et refus d'une autre identité sur boucle locale | Pas de traversée de deux réseaux physiques. |
 | Charge | Trois vagues de 1 000 connexions simultanées, maintien de deux secondes | Cible d'écho locale. Aucune extrapolation à 10 000 sessions ou 72 heures. |
 

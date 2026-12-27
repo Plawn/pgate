@@ -8,17 +8,17 @@ Une ligne qui regroupe plusieurs livrables reste ouverte tant qu’il en manque.
 
 | Lot | Livré et testé localement | Prochaine vérification ou limite |
 |---|---|---|
-| 1. Qualité | [Migration Pyle](../../deploy/migration-pyle.md), 40 tests d’intégration du proxy, dépendances et actions contrôlées, secrets serveur et jetons OIDC client, SSO Chrome, contrats versionnés et [référence Clap](../../reference/cli.md). | Finir la mutualisation des fixtures et la protection des secrets. Valider le schéma de configuration, les installateurs et le retour arrière sur chaque OS. |
-| 2. Politiques et SSH | Évaluateurs SQL et SSH, tests génératifs, [simulation, diff, rejeu, explication et observation](../../access/policy-review.md). [Client OpenSSH réel](../../usage/ssh.md) avec cible simulée. | Le rejeu et l’observation des accès concernent les ouvertures PostgreSQL. Qualifier la cible OpenSSH et le rejeu de terminal. |
+| 1. Qualité | [Migration Pyle](../../deploy/migration-pyle.md), 43 tests d’intégration du proxy, secrets serveur et client, CI, SSO Chrome, contrats, [schéma JSON](../../reference/pyle.schema.json) et [référence Clap](../../reference/cli.md). | Finir les fixtures et la protection des secrets. Vérifier les installateurs et le retour arrière sur chaque OS. |
+| 2. Politiques et SSH | Évaluateurs SQL et SSH, tests génératifs, [simulation, diff, rejeu, explication et observation](../../access/policy-review.md). [Client et serveur OpenSSH](../../usage/ssh.md), PTY, révocation et export asciinema. | Rejeu des décisions limité aux ouvertures PostgreSQL. Archive de terminal simulée pendant le test OpenSSH. |
 | 3. Audit | [Reçus PostgreSQL signés](../../observability/strict.md) avant transfert, rapport de vérification signé, [file persistante](../../observability/audit.md) avec reprise, déduplication et métriques, masquage SQL et terminal, export S3 avec Object Lock testé sur MinIO. | Qualifier le stockage sur AWS, éprouver une panne de volume réelle et mesurer le coût. |
-| 4. Délégation | [Identités de jobs](../../usage/workloads.md) sur instance dédiée et [délégation PostgreSQL](../../usage/cli-run.md) limitée à un rôle de lecture. | Essais chez les fournisseurs, isolation du poste et approbations par opération. |
+| 4. Délégation | [Identités de jobs](../../usage/workloads.md), [registre et révocation individuelle](../../usage/cli-run.md), [approbation d’une procédure PostgreSQL](../../access/policy-review.md). | Fournisseurs réels, parcours MCP, isolation du poste et règles SQL plus générales. |
 | 5. Réseaux privés | [Prototype de worker PostgreSQL](../../deploy/worker.md) en TLS mutuel, tests de déconnexion et [restauration de la base d’état](../../deploy/resilience.md). | Deux réseaux réels, bascule, déploiement progressif et endurance. |
-| 6. Gouvernance et protocoles | [Console](../../observability/console.md) en lecture seule par défaut, actions configurables, inventaire filtré et relecture des archives. [Revue des droits temporaires](../../access/policy-review.md) avec registre indépendant. | Suivi SSH en temps réel, simulation pour un tiers, découverte et nouveaux protocoles. |
+| 6. Gouvernance et protocoles | [Console](../../observability/console.md) avec suivi SSH et simulation pour un tiers, [revue des droits](../../access/policy-review.md), contrôle Terraform et [MySQL 8.0](../../usage/compatibility.md#mysql-80). | Découverte automatique, Redis/Valkey et Kubernetes. |
 
 ### Résultats locaux sur macOS
 
-- Le workspace Rust compte 593 tests réussis et 47 ignorés au passage
-  standard. Les 40 tests d’intégration réservés du proxy sont passés
+- Le workspace Rust compte 605 tests réussis et 50 ignorés au passage
+  standard. Les 43 tests d’intégration réservés du proxy sont passés
   séparément, ainsi que les deux tests serveur sur base isolée (consommation
   concurrente d’un challenge et reprise après perte d’un accusé de réception).
   Ces deux tests sont compilés chacun dans deux cibles. Restent deux tests
@@ -28,7 +28,7 @@ Une ligne qui regroupe plusieurs livrables reste ouverte tant qu’il en manque.
   le contraste à la connexion et la navigation au clavier vers les ressources
   et l’audit.
 - Les 13 migrations SQL historiques sont inchangées. Sur des données de test,
-  le passage de la version 13 à la 14, les restaurations des deux sauvegardes
+  le passage de la version 13 à la 15, les restaurations des deux sauvegardes
   et le retour à la version 13 ont réussi. Le binaire local
   `pgated 0.1.3` a redémarré sur la copie restaurée.
 - Formatage, Clippy, compilation du moniteur Swift, construction mdBook,
@@ -39,12 +39,15 @@ Une ligne qui regroupe plusieurs livrables reste ouverte tant qu’il en manque.
 ### Reproduire les contrôles
 
 - `cargo test --workspace --locked` exécute les tests ordinaires. La liste
-  des 40 tests réservés aux environnements externes se contrôle avec
+  des 43 tests réservés aux environnements externes se contrôle avec
   `python3 scripts/integration-tests.py inventory`. Les tests du trousseau,
   du matériel et les deux tests serveur sur base isolée sont distincts.
   Sur la pile dédiée, lancer aussi `python3 scripts/state-recovery.py`.
 - Sur la pile de développement dédiée, utiliser `python3 scripts/integration-tests.py compose`
   puis `python3 scripts/console-e2e.py`. Construire la console avant le serveur.
+  Si Playwright ne dispose pas de Chromium, définir `PYLE_BROWSER_CHANNEL=chrome`
+  avec Chrome installé. Pour MySQL, lancer `bash tests/e2e/mysql.sh`. Le
+  [guide SSH](../../usage/ssh.md) décrit le lancement du groupe `openssh`.
   Les groupes `engines` et `devices` sont lancés par les scripts de bout en bout
   avec leurs services dédiés. Le job de capacité est planifié et manuel.
 - Le relais local a tenu trois vagues de 1 000 connexions simultanées. Les cibles
@@ -77,8 +80,8 @@ P0 à P2 indiquent l'ordre proposé, sans engagement de calendrier.
   modules courts. Découper par responsabilité les gros fichiers SCIM, SIEM,
   KMS et SSH quand on les modifie. Isoler ces déplacements dans des commits dédiés.
 - Maintenir les [clients PostgreSQL](../../usage/compatibility.md), les deux
-  modes ClickHouse et Apache Doris. Le protocole MySQL de Doris ne suffit pas
-  à déclarer MySQL généraliste compatible. ClickHouse Native ne décode pas le SQL.
+  modes ClickHouse, Apache Doris et MySQL 8.0. Conserver des suites distinctes
+  pour Doris et MySQL. ClickHouse Native ne décode pas le SQL.
 - Garder le [fichier projet](../../usage/project-file.md), les tunnels
   [multi-bases de `run`](../../usage/cli-run.md), le SDK, Hodl, le
   [serveur MCP](../../usage/mcp.md) et le plugin Claude Code dans les tests de bout en bout.
@@ -91,10 +94,10 @@ P0 à P2 indiquent l'ordre proposé, sans engagement de calendrier.
 ### 1.1. Tests d'intégration et pannes
 
 - [x] Affecter chaque test ignoré à un environnement et à un job explicites.
-  Au point de départ, `crates/pgate-proxy/tests` en contient 40. Les scripts ciblent
-  déjà les trois tests moteurs et celui des appareils. Parmi les 36 autres,
-  35 demandent la pile Docker et un mesure la capacité du relais.
-- [x] Exécuter les 35 tests sur une pile isolée avec PostgreSQL, psql,
+  Le proxy compte 36 scénarios Compose, trois tests de moteurs ClickHouse
+  et Doris et un test dans chacun des groupes `mysql`, `openssh`, `devices`
+  et `capacity`.
+- [x] Exécuter les 36 tests sur une pile isolée avec PostgreSQL, psql,
   Keycloak et MinIO. Isoler les données des suites qui partagent des verrous
   ou modifient l'annuaire. Réserver la charge à un job dédié. Suivre séparément
   les tests du client, du TPM et ceux propres à chaque OS.
@@ -115,6 +118,9 @@ fait échouer le job prévu. Conserver le rapport des pilotes SQL réels.
 - [x] Introduire `secrecy` et `zeroize` pour les secrets de configuration
   serveur, les jetons OIDC du client et les vérificateurs PKCE. L’accès
   explicite aux jetons change le code des appelants Rust du SDK.
+- [x] Protéger les mots de passe locaux des tunnels et séparer les clés PEM
+  empruntées à la configuration des copies chargées depuis des fichiers.
+  Documenter les [adaptations du SDK et les limites](../security.md).
 - [ ] Achever l’inventaire et la migration des mots de passe, jetons,
   secrets OIDC et webhooks, URL sensibles et clés PEM en mémoire.
   Distinguer une clé de son chemin. Rendre l'accès explicite et éviter la
@@ -142,8 +148,9 @@ verte sans désactiver globalement une catégorie d'avertissements.
 
 - [x] Générer la référence CLI depuis Clap et faire vérifier sa fraîcheur en CI.
   Conserver les guides manuels et [évaluer `schemars`](../../deploy/configuration.md).
-- [ ] Comparer les valeurs par défaut et désérialisations personnalisées du
-  vrai parseur à un schéma JSON publiable.
+- [x] Comparer les valeurs par défaut et 29 cas de désérialisation au
+  [schéma de la section `pyle`](../../deploy/configuration.md) après substitution.
+  Les contrôles entre champs restent dans le serveur.
 - [x] Comparer les contrats de l'API HTTP, des sorties JSON, du MCP et des
   enregistrements à des exemples versionnés. Versionner l'enveloppe d'audit.
   Relire les anciennes sessions et expliciter toute rupture de compatibilité.
@@ -163,7 +170,10 @@ un diff exploitable en CI. Les exemples publiés se chargent avec le vrai parseu
   `pyle-agent`, `pyle-session`, la console, les intégrations, les images,
   les tableaux de bord, les installateurs et les exemples.
   Garder les URL du dépôt actif jusqu'à sa migration.
-- [ ] Vérifier les noms de distribution avant publication.
+- [x] Vérifier les noms de distribution et les exécutables des archives
+  avant publication sur GitHub Releases. Le contrôle accepte exactement
+  un paquet macOS universel, signé ou identifié comme non signé.
+  Le [guide de migration](../../deploy/migration-pyle.md) précise les limites.
 - [x] Publier le passage de `.pgate.toml`, `~/.pgate`, `PGATE_*` et de la
   section YAML `pgate` vers leurs équivalents Pyle. Définir la priorité
   en cas de doublon. Prévoir la migration des politiques MDM, du trousseau,
@@ -213,11 +223,12 @@ des décisions cohérentes. Une configuration invalide laisse l'ancienne active.
 - [ ] Prévoir une campagne périodique de tests sur entrées générées pour
   les formats de configuration et les parseurs de protocoles avec `cargo-fuzz`. Borner le
   temps et la mémoire, conserver les cas minimaux et les rejouer en CI.
-- [ ] Qualifier le bastion intégré dans `52c8ff1`. Compléter le test du
-  relais simulé par un parcours OpenSSH réel avec certificats courts, shell,
-  commande distante, contrôle de l'hôte, redirection autorisée ou refusée,
-  révocation en direct et rejeu asciinema. Documenter la rotation des CA,
-  la configuration SSH générée et la compatibilité SCP, rsync et Git.
+- [x] Exercer le bastion avec le client et le serveur OpenSSH, des certificats
+  courts, une commande, un shell PTY, le contrôle d’hôte, la révocation en
+  direct et l’export asciinema. Tester les redirections avec une cible simulée.
+  Documenter la rotation des CA, la configuration et la [matrice SSH](../../usage/ssh.md).
+- [ ] Qualifier SCP classique, rsync et Git et tester le rejeu de bout en bout
+  depuis un stockage réel. Le sous-système SFTP reste indisponible.
 
 **Validation.** Publier une matrice des clients et usages vérifiés. Une
 session révoquée s'arrête, ses redirections aussi, et son rejeu reste lisible.
@@ -258,18 +269,22 @@ Mesurer le surcoût des deux modes et vérifier des archives de référence.
   une seule cible PostgreSQL et un rôle permanent de lecture. Vérifier la
   portée côté serveur, tracer le parent et le numéro de certificat délégué
   et propager le verrou du parent. Le nom d’application reste déclaratif.
-- [ ] Ajouter un registre de délégations indépendant du certificat et de
-  l’audit, puis qualifier la délégation de service et le parcours MCP.
+- [x] Ajouter un registre indépendant de l’audit. Révoquer un certificat
+  par numéro de série et vérifier sa portée sur plusieurs passerelles.
+  La migration 15 exige de renouveler les anciens certificats délégués.
+- [ ] Qualifier la délégation de service et le parcours MCP.
 - [ ] **Postes.** Relier cette délégation à l'[agent local](../../usage/agent.md),
   aux exécutables autorisés, au TPM, aux certificats MDM, à la quarantaine
   et aux confirmations Touch ID ou Windows Hello selon la plateforme.
   Documenter les limites si un programme peut réutiliser le login principal.
-- [ ] **SQL après la v1.** Définir les règles par utilisateur et par opération,
-  d'abord en observation. Couvrir les requêtes préparées, les opérations
-  ambiguës et les protocoles opaques. Conserver les privilèges du moteur
-  comme limite effective. Étudier les rôles individuels et la RLS si nécessaire.
-  Pour les opérations sensibles, lier l'approbation à la cible, à l'identité,
-  à l'action et à une durée. Revérifier les droits au moment de l'exécution.
+- [x] Observer puis soumettre à approbation un rôle PostgreSQL associé à
+  une procédure sans arguments. Contrôler le sujet, la cible, le rôle et la
+  durée avant chaque `CALL pyle_actions.<rôle>()`. L’accord reste réutilisable
+  jusqu’à son expiration. En mode obligatoire, refuser les trames préparées,
+  multiples ou ambiguës sur ce rôle.
+- [ ] Étendre les règles aux autres opérations SQL. Étudier les rôles
+  individuels et la RLS. Préciser les limites des protocoles opaques et
+  conserver les privilèges du moteur comme limite effective.
 
 **Validation.** Un agent peut décrire un schéma et lire en recette, demander
 un accès temporaire, mais ne peut ni l'approuver ni effectuer une écriture
@@ -281,10 +296,12 @@ avec un vrai client MCP et un job CI réel avant d'annoncer leur compatibilité.
 - [x] Prototyper un worker facultatif qui ouvre une connexion sortante vers
   `pyled`. Garder le trajet direct existant. Définir l'enrôlement, la rotation,
   la révocation, la sélection des cibles, la portée des secrets et l'audit.
-- [ ] Tester plusieurs réseaux, la perte d'un worker, la bascule de la base
-  d'état, la sauvegarde, la restauration et les mises à jour progressives.
-  Compléter les [exercices de reprise](../../deploy/resilience.md) par les
-  objectifs internes de 72 h d'endurance et de montée à 10 000 sessions.
+- [x] Tester la perte et la reconnexion du worker sur boucle locale,
+  sauvegarder et restaurer la base d’état avant et après migration.
+- [ ] Tester plusieurs réseaux, la bascule de la base et les mises à jour
+  progressives. Compléter les [exercices de reprise](../../deploy/resilience.md)
+  par 72 h d’endurance et 10 000 sessions. L’option manuelle `full_capacity`
+  du workflow `quality` prépare la mesure de capacité sur Linux.
 - [x] Évaluer Helm et Terraform en complément de Docker et Swarm. Distinguer
   dans la matrice de validation les simulateurs, les déploiements réels,
   les fournisseurs OIDC et les services cloud effectivement essayés.
@@ -299,8 +316,14 @@ après reconnexion. Publier les capacités mesurées et les conditions du test.
   les demandes et approbations, l'arrêt de session, la relecture des
   segments archivés, la recherche d'audit, le tableau de bord des sessions
   et les ressources visibles via l’API commune à la CLI.
-- [ ] Ajouter le suivi SSH en direct, le simulateur pour un tiers, l’inventaire
-  des ressources découvertes et une intégration Terraform.
+- [x] Séparer les permissions de simulation pour un tiers et de suivi SSH.
+  Afficher les 16 derniers Kio de sortie masquée des sessions enregistrées
+  sur la passerelle locale, avec rafraîchissement toutes les deux secondes.
+- [x] Ajouter le module `integrations/terraform` pour contrôler l’empreinte
+  d’une politique approuvée et rejouer ses tests hors ligne. Vérifier dans
+  OpenTofu l’application et le refus d’une modification non approuvée.
+- [ ] Découvrir les ressources automatiquement. L’inventaire actuel reflète
+  la configuration de la passerelle.
 - [x] **Gouvernance.** Prévoir des revues périodiques des droits et un accès
   d'urgence motivé, limité dans le temps, signalé et revu après usage.
   Soumettre les élargissements de droits à une revue de leur impact.
@@ -308,7 +331,9 @@ après reconnexion. Publier les capacités mesurées et les conditions du test.
   à configurer et les contrôles hors ligne `policy review` et
   `policy diff --require-review`. Le site doit organiser les revues et
   protéger le registre.
-- [ ] **Compatibilité.** Prioriser MySQL généraliste et Redis/Valkey, puis
+- [x] Vérifier [MySQL 8.0](../../usage/compatibility.md#mysql-80) avec TLS,
+  `caching_sha2_password`, SQLx, le SDK et la CLI sur un serveur MySQL.
+- [ ] **Compatibilité.** Prioriser Redis/Valkey, puis
   Kubernetes. Réévaluer l'inspection de ClickHouse Native avec la
   [feuille de route multi-moteur](multi-engines.md). Selon la demande,
   étudier MongoDB, OpenSearch/Elasticsearch, Kafka, RabbitMQ, les applications

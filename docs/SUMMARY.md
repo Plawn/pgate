@@ -66,7 +66,7 @@
 
 - [Commandes générées depuis Clap](reference/cli.md)
 - [API de contrôle](reference/api.md)
-- [ClickHouse, Apache Doris et SDK Rust](connections/multi-engines.md)
+- [MySQL, ClickHouse, Apache Doris et SDK Rust](connections/multi-engines.md)
 - [Port PostgreSQL](reference/proxy.md)
 - [Certificats et CA](reference/certificates.md)
 

@@ -1,4 +1,4 @@
-# Compatibilité des clients PostgreSQL
+# Compatibilité des clients PostgreSQL et MySQL
 
 `pyled` ne réécrit rien : une fois la session ouverte, il relaie les octets
 entre le client et la base. Ce qui peut différer d'un client à l'autre, c'est

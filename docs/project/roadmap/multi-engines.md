@@ -5,6 +5,9 @@ de PostgreSQL, en ajoutant le support d'**Apache Doris** et de **ClickHouse**.
 Ce document conserve le plan de conception initial. Le [guide de configuration](../../connections/multi-engines.md)
 décrit les fonctions livrées et leurs limites. La phase 4a est disponible en option.
 La phase 4b (inspection SQL du flux Native) reste ouverte.
+Depuis ce plan initial, [MySQL 8.0](../../usage/compatibility.md#mysql-80)
+dispose d'un moteur et de tests distincts de Doris. La matrice historique
+ci-dessous ne couvre pas ce nouveau moteur.
 
 ## Ce qui est déjà prêt vs ce qui est couplé à PostgreSQL
 

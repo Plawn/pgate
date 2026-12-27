@@ -1,10 +1,10 @@
 # Pyle
 
-Proxy d'accès PostgreSQL, ClickHouse et Apache Doris avec SSO Keycloak et certificats clients courts. L'utilisateur se connecte avec `pyle login`, reçoit un
+Proxy d'accès PostgreSQL, MySQL 8.0, ClickHouse et Apache Doris avec SSO Keycloak et certificats clients courts. L'utilisateur se connecte avec `pyle login`, reçoit un
 certificat valable quelques heures, puis atteint ses bases à travers `pyled`,
 qui applique une politique *groupes Keycloak → (base, rôle)*.
 
-[Configurer ClickHouse et Doris, utiliser le SDK et intégrer Hodl](docs/connections/multi-engines.md).
+[Configurer MySQL, ClickHouse et Doris, utiliser le SDK et intégrer Hodl](docs/connections/multi-engines.md).
 
 [Migrer depuis pgate](docs/deploy/migration-pyle.md) · [Tester et rejouer une politique](docs/access/policy-review.md) · [Audit préalable PostgreSQL](docs/observability/strict.md) · [Bastion SSH](docs/usage/ssh.md)
 

@@ -38,6 +38,8 @@ jobs:
           psql --version
       - name: Check inventory and run required tests
         run: python3 scripts/integration-tests.py compose
+      - name: Verify state upgrade and rollback on isolated databases
+        run: python3 scripts/state-recovery.py
       - name: Exercise challenge consumption across nodes
         env:
           PYLE_TEST_STORE_URL: postgres://pyle:pyle@localhost:5442/pyle

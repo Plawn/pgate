@@ -83,3 +83,19 @@ services créés par ce test uniquement.
 Une connexion SQL interrompue ne reprend pas une transaction en cours.
 Le test utilise deux adresses distinctes. En production, valider séparément
 la bascule du répartiteur et le comportement des pools de connexions.
+
+## Rejouer la migration de pgate et le retour arrière
+
+Sur la pile Compose locale avec `postgres-state` sur le port 5442, lancer
+`python3 scripts/state-recovery.py`. Le script compare les treize premières
+migrations à leurs empreintes au commit `52c8ff1`, prépare une base
+synthétique et effectue une sauvegarde avant migration. Il ouvre la base
+avec le code de production de Pyle, vérifie la déduplication après reprise,
+puis restaure les sauvegardes avant et après migration dans deux autres
+bases neuves. Il vérifie la version, un verrou et les événements d'audit
+avant de supprimer ses bases temporaires.
+
+Ce contrôle de schéma et de données ne démarre pas l'ancien binaire. Un
+retour sur la sauvegarde initiale perd les changements postérieurs à la
+copie. En production, geler les écritures, contrôler les verrous et
+réconcilier la piste d'audit avant de rouvrir le service.

@@ -57,7 +57,7 @@ qui applique une politique *groupes Keycloak → (base, rôle)*.
 | `crates/pyle-client` | SDK Rust, profils et tunnels |
 | `crates/pyle-policy` | Décisions SQL et SSH sans accès réseau |
 | `crates/pyle-audit` | Journal PostgreSQL signé et vérification hors ligne |
-| `crates/pyle-testkit` | Relais de test avec coupures contrôlées |
+| `crates/pyle-testkit` | Serveurs de test OIDC, PostgreSQL, S3 et OpenSSH, relais avec coupures contrôlées |
 | `crates/pyle-ca` | CA interne et format des certificats |
 | `crates/pyle-proxy` | `pyled` : port PostgreSQL + API de contrôle (r2e) |
 | `crates/pyle-cli` | `pyle` : login, `db`, `run`, `mcp`, `request`, `admin` |

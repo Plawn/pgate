@@ -8,16 +8,16 @@ Une ligne qui regroupe plusieurs livrables reste ouverte tant qu’il en manque.
 
 | Lot | Livré et testé localement | Prochaine vérification ou limite |
 |---|---|---|
-| 1. Qualité | [Migration Pyle](../../deploy/migration-pyle.md), 43 tests d’intégration du proxy, secrets serveur et client, CI, SSO Chrome, contrats, [schéma JSON](../../reference/pyle.schema.json) et [référence Clap](../../reference/cli.md). | Finir les fixtures et la protection des secrets. Vérifier les installateurs et le retour arrière sur chaque OS. |
-| 2. Politiques et SSH | Évaluateurs SQL et SSH, tests génératifs, [simulation, diff, rejeu, explication et observation](../../access/policy-review.md). [Client et serveur OpenSSH](../../usage/ssh.md), PTY, révocation et export asciinema. | Rejeu des décisions limité aux ouvertures PostgreSQL. Archive de terminal simulée pendant le test OpenSSH. |
-| 3. Audit | [Reçus PostgreSQL signés](../../observability/strict.md) avant transfert, rapport de vérification signé, [file persistante](../../observability/audit.md) avec reprise, déduplication et métriques, masquage SQL et terminal, export S3 avec Object Lock testé sur MinIO. | Qualifier le stockage sur AWS, éprouver une panne de volume réelle et mesurer le coût. |
+| 1. Qualité | [Migration Pyle](../../deploy/migration-pyle.md), 43 tests d’intégration du proxy, secrets serveur et client, CI, SSO Chrome, contrats, [schéma JSON](../../reference/pyle.schema.json) et [référence Clap](../../reference/cli.md). | Vérifier les installateurs et le retour arrière sur chaque OS. Maintenir l’[inventaire des secrets](../security.md) lors de chaque ajout. |
+| 2. Politiques et SSH | Évaluateurs SQL et SSH, tests génératifs, [simulation, diff, rejeu, explication et observation](../../access/policy-review.md). [Client et serveur OpenSSH](../../usage/ssh.md), PTY, révocation, SCP classique, rsync, Git et export asciinema depuis MinIO. | Rejeu des décisions limité aux ouvertures PostgreSQL. SFTP indisponible. |
+| 3. Audit | [Reçus PostgreSQL signés](../../observability/strict.md) avant transfert, rapport de vérification signé, [file persistante](../../observability/audit.md) avec reprise, déduplication et métriques, masquage SQL et terminal, export S3 avec Object Lock testé sur MinIO et rotation de clé vérifiée avec un collecteur HTTP local. | Vérifier le processus depuis le poste, qualifier le stockage sur AWS, éprouver une panne de volume réelle et mesurer le coût. |
 | 4. Délégation | [Identités de jobs](../../usage/workloads.md), [registre et révocation individuelle](../../usage/cli-run.md), [approbation d’une procédure PostgreSQL](../../access/policy-review.md). | Fournisseurs réels, parcours MCP, isolation du poste et règles SQL plus générales. |
 | 5. Réseaux privés | [Prototype de worker PostgreSQL](../../deploy/worker.md) en TLS mutuel, tests de déconnexion et [restauration de la base d’état](../../deploy/resilience.md). | Deux réseaux réels, bascule, déploiement progressif et endurance. |
 | 6. Gouvernance et protocoles | [Console](../../observability/console.md) avec suivi SSH et simulation pour un tiers, [revue des droits](../../access/policy-review.md), contrôle Terraform et [MySQL 8.0](../../usage/compatibility.md#mysql-80). | Découverte automatique, Redis/Valkey et Kubernetes. |
 
 ### Résultats locaux sur macOS
 
-- Le workspace Rust compte 605 tests réussis et 50 ignorés au passage
+- Le workspace Rust compte 612 tests réussis et 50 ignorés au passage
   standard. Les 43 tests d’intégration réservés du proxy sont passés
   séparément, ainsi que les deux tests serveur sur base isolée (consommation
   concurrente d’un challenge et reprise après perte d’un accusé de réception).
@@ -106,8 +106,11 @@ P0 à P2 indiquent l'ordre proposé, sans engagement de calendrier.
 - [x] Mutualiser dans `pyle-testkit` la création des autorités de test et le
   relais TCP `Switch` qui coupe les connexions actives, refuse les suivantes
   puis rétablit le trafic.
-- [ ] Extraire les autres fixtures communes à la CLI, au SDK et au proxy
-  pour les identités, OIDC, les faux serveurs PostgreSQL, S3 et SSH.
+- [x] Extraire dans `pyle-testkit` le fournisseur OIDC avec identités et
+  émission de certificats, les serveurs PostgreSQL et S3 simulés et la
+  cible OpenSSH isolée. Garder les adaptations de configuration dans le
+  proxy. Le SDK et la CLI partagent le même fournisseur pour les tests de
+  connexion, rotation et révocation des jetons.
 
 **Validation.** Simuler une coupure pendant une session, vérifier la décision
 et la reprise sans temporisation arbitraire. Montrer qu'un prérequis absent
@@ -121,14 +124,15 @@ fait échouer le job prévu. Conserver le rapport des pilotes SQL réels.
 - [x] Protéger les mots de passe locaux des tunnels et séparer les clés PEM
   empruntées à la configuration des copies chargées depuis des fichiers.
   Documenter les [adaptations du SDK et les limites](../security.md).
-- [ ] Achever l’inventaire et la migration des mots de passe, jetons,
-  secrets OIDC et webhooks, URL sensibles et clés PEM en mémoire.
-  Distinguer une clé de son chemin. Rendre l'accès explicite et éviter la
-  sérialisation implicite. Garder les formats réseau et disque nécessaires
-  dans des types dédiés.
-- [ ] Remplacer progressivement les masquages manuels de `Debug` par ces types.
-  Tester avec des valeurs sentinelles les erreurs, logs, sorties CLI et JSON.
-  Documenter les copies qui échappent à l'effacement en mémoire.
+- [x] Dresser l’[inventaire des données sensibles](../security.md) et
+  protéger les mots de passe, jetons, secrets OIDC et webhooks, URL
+  configurées, clés de CA et clés d’annulation. Limiter les conversions
+  vers le texte aux interfaces qui les exigent.
+- [x] Remplacer les masquages manuels des jetons IAM, des identifiants
+  amont, de la CA SSH amont et des paramètres HTTP du MDM. Conserver les
+  implémentations qui omettent les signataires ou les certificats.
+  Tester les erreurs, les sorties CLI et JSON, les événements envoyés au
+  SIEM et les deux formats de `Debug` avec des marqueurs reconnaissables.
 - [x] Ajouter `cargo deny`, `cargo audit`, Gitleaks, actionlint et ShellCheck.
   Épingler les outils et actions de CI. Documenter les choix de dépendances,
   sources et licences. Pour chaque exception, prévoir une justification,
@@ -136,9 +140,10 @@ fait échouer le job prévu. Conserver le rapport des pilotes SQL réels.
 - [x] Garder `unsafe_code = "forbid"` et interdire `dbg!` et `todo!` dans le
   workspace. Interdire `unwrap` et les impressions sur les flux standard
   hors tests dans les crates de politique, d’audit et de fixtures.
-- [ ] Étendre ces contrôles par crate, avec les règles `pedantic` pertinentes.
-  Autoriser les exceptions locales motivées dans les tests.
-  Activer le contrôle des implémentations de `Debug` après la migration des secrets.
+- [x] Sélectionner des contrôles Clippy sur les copies, le temps et la
+  mémoire dans le workspace. Exiger `Debug` pour les types publics de
+  `pyle-ca`, `pyle-policy` et `pyle-audit`. Motiver les exceptions dans les
+  modules des serveurs de test.
 
 **Validation.** Les tests de masquage passent avec des secrets imbriqués.
 Les contrôles bloquent une régression sur une fixture de test et la CI reste
@@ -227,8 +232,10 @@ des décisions cohérentes. Une configuration invalide laisse l'ancienne active.
   courts, une commande, un shell PTY, le contrôle d’hôte, la révocation en
   direct et l’export asciinema. Tester les redirections avec une cible simulée.
   Documenter la rotation des CA, la configuration et la [matrice SSH](../../usage/ssh.md).
-- [ ] Qualifier SCP classique, rsync et Git et tester le rejeu de bout en bout
-  depuis un stockage réel. Le sous-système SFTP reste indisponible.
+- [x] Faire un aller-retour binaire avec SCP classique (`-O`) et rsync,
+  pousser et cloner un dépôt Git. Relire le terminal avec la couche
+  d’archivage du proxy depuis MinIO et vérifier l’export asciinema.
+  Le sous-système SFTP reste indisponible.
 
 **Validation.** Publier une matrice des clients et usages vérifiés. Une
 session révoquée s'arrête, ses redirections aussi, et son rejeu reste lisible.
@@ -247,8 +254,11 @@ session révoquée s'arrête, ses redirections aussi, et son rejeu reste lisible
 - [x] Transférer les journaux signés par session vers S3 avec Object Lock.
   Vérifier la rétention et le contenu de la version déposée, y compris à la
   reprise. La collecte est à planifier séparément du serveur.
-- [ ] Qualifier ensemble la rotation des clés, les exports SIEM et la
-  corrélation entre utilisateur, appareil, processus, demande et session.
+- [ ] Achever la corrélation entre utilisateur, appareil, processus, demande
+  et session. La [rotation de clé avec export HTTP](../../observability/strict.md)
+  est vérifiée sur deux passerelles avec un appareil enrôlé et un droit
+  temporaire. Reste à confirmer le processus par une source indépendante
+  de `application_name` sur le poste, puis à qualifier le collecteur du site.
 - [x] Définir la rétention et le masquage des littéraux SQL, commandes et
   données de terminal. Ne pas archiver les lignes de résultats. Produire
   un rapport signé des contrôles et expliciter ce qu'il permet de vérifier.

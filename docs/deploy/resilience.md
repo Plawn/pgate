@@ -127,7 +127,7 @@ réconcilier la piste d'audit avant de rouvrir le service.
 | Contrôle d'accès | Vrai Keycloak de développement, Chrome et certificats de test | Les profils de jobs GitHub, GitLab et Kubernetes utilisent des claims synthétiques. |
 | Bases | PostgreSQL, ClickHouse HTTP et Native, Apache Doris et MySQL 8.0 dans Docker | `mysql_live` utilise Doris. [MySQL 8.0](../usage/compatibility.md#mysql-80) a sa propre suite. Redis reste à qualifier. |
 | Stockage | PostgreSQL, archivage sur MinIO, sauvegardes et restaurations locales | Pas de bascule d'un cluster géré ni de validation d'un compte AWS. |
-| SSH | OpenSSH système et client Rust vers le bastion, cibles russh simulée et OpenSSH dans Docker | [Matrice SSH](../usage/ssh.md). L’archive du test de terminal est simulée. |
+| SSH | OpenSSH système et client Rust vers le bastion, cibles russh simulée et OpenSSH dans Docker | [Matrice SSH](../usage/ssh.md). Le test OpenSSH relit les segments stockés sur MinIO. |
 | Worker | Perte, reconnexion et refus d'une autre identité sur boucle locale | Pas de traversée de deux réseaux physiques. |
 | Charge | Trois vagues de 1 000 connexions simultanées, maintien de deux secondes | Cible d'écho locale. Aucune extrapolation à 10 000 sessions ou 72 heures. |
 

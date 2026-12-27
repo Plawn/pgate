@@ -37,19 +37,16 @@ impl DatabaseCa {
     /// The CA of `pyle.database_ca`, `None` when it is not configured (PEM-only sync helper).
     pub fn from_settings(settings: &PyleSettings) -> Result<Option<Arc<Self>>, String> {
         let ca = &settings.database_ca;
-        let (cert_source, key_source) = match (
-            ca.cert.as_deref(),
-            ca.key.as_ref().map(secrecy::ExposeSecret::expose_secret),
-        ) {
+        let (cert_source, key_source) = match (ca.cert.as_deref(), ca.key.as_ref()) {
             (None, None) if ca.signer.is_none() => return Ok(None),
             (Some(cert), Some(key)) if ca.signer.is_none() => (cert, key),
             _ => return Err("pyle.database_ca: cert and key go together".into()),
         };
         let cert_pem = pem_source::read(cert_source, "pyle.database_ca.cert")?;
-        let key_pem = pem_source::read(key_source, "pyle.database_ca.key")?;
+        let key_pem = pem_source::PrivatePem::load(key_source, "pyle.database_ca.key")?;
         ensure_distinct_from_user_ca(settings, &cert_pem)?;
         let ttl = Duration::from_secs(ca.cert_ttl_secs.get());
-        Self::from_pem(&cert_pem, &key_pem, ttl).map(|ca| Some(Arc::new(ca)))
+        Self::from_pem(&cert_pem, key_pem.expose(), ttl).map(|ca| Some(Arc::new(ca)))
     }
 
     /// Async loader supporting both PEM keys and remote KMS signers (`pyle.database_ca.signer`).

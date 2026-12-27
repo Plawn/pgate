@@ -47,10 +47,8 @@ mod tests {
 
     #[test]
     fn file_path_is_read_from_disk() {
-        let path = std::env::temp_dir().join(format!(
-            "pyle-pem-source-test-{}.pem",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("pyle-pem-source-test-{}.pem", std::process::id()));
         std::fs::write(&path, SAMPLE_PEM).unwrap();
         let path_str = path.to_str().unwrap();
 
@@ -78,6 +76,62 @@ mod tests {
         assert_eq!(
             describe("/run/secrets/pyle_user_ca_key"),
             "/run/secrets/pyle_user_ca_key"
+        );
+    }
+}
+
+/// Only borrow an inline private key. A key read from a file is erased when
+/// the loader drops it. Paths and contents have distinct representations.
+#[derive(Debug)]
+pub(crate) enum PrivatePem<'a> {
+    Inline(&'a secrecy::SecretString),
+    FromFile(secrecy::SecretString),
+}
+
+impl<'a> PrivatePem<'a> {
+    pub(crate) fn load(source: &'a secrecy::SecretString, what: &str) -> Result<Self, String> {
+        use secrecy::ExposeSecret;
+        let value = source.expose_secret();
+        if is_inline(value) {
+            return Ok(Self::Inline(source));
+        }
+        if value.contains(['\n', '\r']) {
+            return Err(format!("invalid {what} source"));
+        }
+        std::fs::read_to_string(value)
+            .map(|key| Self::FromFile(key.into()))
+            .map_err(|error| format!("cannot read {what}: {error}"))
+    }
+    pub(crate) fn expose(&self) -> &str {
+        use secrecy::ExposeSecret;
+        match self {
+            Self::Inline(key) => key.expose_secret(),
+            Self::FromFile(key) => key.expose_secret(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod private_tests {
+    use super::*;
+    #[test]
+    fn private_source_never_displays_key_or_unrecognized_secret() {
+        let marker = "private-source-sentinel";
+        let inline = secrecy::SecretString::from(format!("-----BEGIN PRIVATE KEY-----\n{marker}"));
+        let missing = secrecy::SecretString::from(format!("/nonexistent/{marker}"));
+        let work = tempfile::tempdir().unwrap();
+        let path = work.path().join("key");
+        std::fs::write(&path, marker).unwrap();
+        let file = secrecy::SecretString::from(path.to_str().unwrap());
+        for source in [&inline, &file] {
+            let key = PrivatePem::load(source, "test key").unwrap();
+            assert!(key.expose().contains(marker));
+            assert!(!format!("{key:?} {key:#?}").contains(marker));
+        }
+        assert!(
+            !PrivatePem::load(&missing, "test key")
+                .unwrap_err()
+                .contains(marker)
         );
     }
 }

@@ -160,10 +160,7 @@ pub(crate) fn listener_tls(
     };
     let mut tls = PgTls::from_pem(
         &pem_source::read(cert, "server certificate")?,
-        &pem_source::read(
-            secrecy::ExposeSecret::expose_secret(key),
-            "server private key",
-        )?,
+        pem_source::PrivatePem::load(key, "server private key")?.expose(),
         listener.tls_key_exchange,
     )
     .map_err(|e| format!("PostgreSQL port TLS ({}): {e}", pem_source::describe(cert)))?;

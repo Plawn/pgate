@@ -55,6 +55,13 @@ de transmettre le secret. Ce changement de type demande une adaptation
 des clients de bas niveau. Le type masque le débogage et efface sa mémoire
 à la destruction. Cela ne couvre ni les copies de la pile HTTP ni celles
 effectuées par le programme appelant.
+
+Le champ Rust `Tunnel.local_password` attend désormais un
+`Option<secrecy::SecretString>`. Pour construire un tunnel à la main,
+utiliser `Some(password.into())` avec une chaîne possédée. L’accès par
+`Connection::password()` reste inchangé. Éviter de journaliser la valeur
+renvoyée ou l’URL de connexion qui la contient.
+
 Chaque processus pyle ou hôte du SDK
 obtient sa propre clé mTLS. Sur macOS la Secure Enclave effectue les
 signatures. Le mode logiciel conserve la clé en mémoire sans garantie
@@ -113,6 +120,12 @@ contrôles métier restent obligatoires. Les verrous et les certificats restent
 inaccessibles en écriture. La page vient du binaire, sans
 ressource tierce, sous une *Content-Security-Policy* qui interdit le script en
 ligne et l'encadrement. `pyle.console.enabled: false` la retire.
+
+Réserver `follow_ssh` aux personnes autorisées à lire les sorties de
+terminal. Un programme distant peut y afficher des données sensibles,
+même après masquage. Le rôle `simulate` donne accès au catalogue.
+Les groupes fournis au simulateur sont hypothétiques et ne prouvent
+aucune appartenance dans l’annuaire.
 
 ## Ce que pyle ne fait pas
 
@@ -178,6 +191,11 @@ les jetons Vault, SCIM, MDM et SIEM et les sources de clés privées.
 L’accès au texte demande une opération explicite. Le contenu de ces objets
 est effacé à la libération. Les tests de configuration vérifient le masquage
 dans les deux formats de `Debug`.
+
+Le chargeur emprunte les clés PEM intégrées à la configuration et place
+le contenu des fichiers de clés dans un secret effacé après lecture par
+le parseur. Ses erreurs de lecture indiquent le type de clé et l’erreur
+système sans reproduire la source.
 
 Cette protection reste locale à l’objet. Elle ne nettoie pas automatiquement
 le YAML d’origine, les variables d’environnement, les chaînes temporaires

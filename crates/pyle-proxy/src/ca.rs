@@ -84,7 +84,7 @@ pub async fn load_user_ca(settings: PyleSettings) -> Result<UserCa, BootError> {
             .map_err(|e| format!("user CA ({}): {e}", pem_source::describe(cert)))?,
         (Some(key), None) => CertificateAuthority::from_pem(
             &cert_pem,
-            &pem_source::read(secrecy::ExposeSecret::expose_secret(key), "CA private key")?,
+            pem_source::PrivatePem::load(key, "CA private key")?.expose(),
         )
         .map_err(|e| format!("user CA ({}): {e}", pem_source::describe(cert)))?,
         (None, None) => {

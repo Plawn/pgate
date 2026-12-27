@@ -70,7 +70,7 @@ pub struct Tunnel {
     pub profile_server: String,
     pub subject: pyle_common::Sub,
     pub engine: Engine,
-    pub local_password: Option<String>,
+    pub local_password: Option<secrecy::SecretString>,
     pub source: Source,
     /// The data listener of pyled.
     pub host: String,
@@ -123,7 +123,10 @@ impl Tunnel {
                 if let Some(password) = &self.local_password {
                     let ok = timeout(
                         STARTUP_TIMEOUT,
-                        adapters::postgres_auth(&mut local, password),
+                        adapters::postgres_auth(
+                            &mut local,
+                            secrecy::ExposeSecret::expose_secret(password),
+                        ),
                     )
                     .await;
                     if !matches!(ok, Ok(Ok(()))) {

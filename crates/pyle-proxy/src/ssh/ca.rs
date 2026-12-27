@@ -62,10 +62,9 @@ impl SshCa {
             .user_ca
             .key
             .as_ref()
-            .map(secrecy::ExposeSecret::expose_secret)
             .ok_or("pyle.ssh.user_ca.key is required when pyle.ssh.enabled is true")?;
-        let user_key_raw = crate::pem_source::read(user_key_src, "pyle.ssh.user_ca.key")?;
-        let user_ca = SshCertificateAuthority::from_openssh(&user_key_raw)
+        let user_key_raw = crate::pem_source::PrivatePem::load(user_key_src, "pyle.ssh.user_ca.key")?;
+        let user_ca = SshCertificateAuthority::from_openssh(user_key_raw.expose())
             .map_err(|e| format!("pyle.ssh.user_ca.key: {e}"))?;
 
         let mut trusted_keys = vec![user_ca.public_key().clone()];
@@ -82,22 +81,20 @@ impl SshCa {
             .upstream_ca
             .key
             .as_ref()
-            .map(secrecy::ExposeSecret::expose_secret)
             .ok_or("pyle.ssh.upstream_ca.key is required when pyle.ssh.enabled is true")?;
         let upstream_key_raw =
-            crate::pem_source::read(upstream_key_src, "pyle.ssh.upstream_ca.key")?;
-        let upstream_ca = SshCertificateAuthority::from_openssh(&upstream_key_raw)
+            crate::pem_source::PrivatePem::load(upstream_key_src, "pyle.ssh.upstream_ca.key")?;
+        let upstream_ca = SshCertificateAuthority::from_openssh(upstream_key_raw.expose())
             .map_err(|e| format!("pyle.ssh.upstream_ca.key: {e}"))?;
 
         let bastion_key_src = ssh
             .listener
             .host_key
             .as_ref()
-            .map(secrecy::ExposeSecret::expose_secret)
             .ok_or("pyle.ssh.listener.host_key is required when pyle.ssh.enabled is true")?;
         let bastion_key_raw =
-            crate::pem_source::read(bastion_key_src, "pyle.ssh.listener.host_key")?;
-        let bastion_host_key = PrivateKey::from_openssh(&bastion_key_raw)
+            crate::pem_source::PrivatePem::load(bastion_key_src, "pyle.ssh.listener.host_key")?;
+        let bastion_host_key = PrivateKey::from_openssh(bastion_key_raw.expose())
             .map_err(|e| format!("pyle.ssh.listener.host_key: {e}"))?;
         if bastion_host_key.is_encrypted() {
             return Err("pyle.ssh.listener.host_key must not be passphrase-encrypted".into());

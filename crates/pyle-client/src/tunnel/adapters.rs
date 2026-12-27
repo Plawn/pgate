@@ -5,13 +5,15 @@ use db_protocol::mysql as my;
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
 use hyper::{Request, Response, body::Incoming, service::service_fn};
 use hyper_util::rt::TokioIo;
+use secrecy::{ExposeSecret, SecretString};
 use std::io;
+use zeroize::Zeroizing;
 
 /// An embedded driver must hold this guard for the lifetime of its pool.
 /// Never persist the port or the random loopback-only password.
 pub struct Connection {
     address: std::net::SocketAddr,
-    password: String,
+    password: SecretString,
     guard: Guard,
 }
 enum Guard {
@@ -22,7 +24,7 @@ impl Connection {
     pub(crate) fn from_agent(port: u16, password: String, lease: crate::broker::Stream) -> Self {
         Self {
             address: ([127, 0, 0, 1], port).into(),
-            password,
+            password: password.into(),
             guard: Guard::Agent {
                 _lease: Box::new(lease),
             },
@@ -32,7 +34,7 @@ impl Connection {
         self.address
     }
     pub fn password(&self) -> &str {
-        &self.password
+        self.password.expose_secret()
     }
 }
 impl Drop for Connection {
@@ -51,7 +53,7 @@ pub(super) async fn postgres_auth<S: AsyncRead + AsyncWrite + Unpin>(
     if s.read_u8().await? != b'p' || s.read_u32().await? as usize != password.len() + 5 {
         return Err(io::Error::other("password required"));
     }
-    let mut value = vec![0; password.len() + 1];
+    let mut value = Zeroizing::new(vec![0; password.len() + 1]);
     s.read_exact(&mut value).await?;
     if value.last() != Some(&0) || !crate::ct_eq(&value[..value.len() - 1], password.as_bytes()) {
         return Err(io::Error::other("invalid local password"));
@@ -64,7 +66,7 @@ impl Tunnel {
         let listener = Listening::open(self, ([127, 0, 0, 1], 0).into()).await?;
         Ok(Connection {
             address: listener.local(),
-            password: listener.password().to_owned(),
+            password: listener.password().into(),
             guard: Guard::Local(tokio::spawn(listener.relay())),
         })
     }
@@ -84,11 +86,9 @@ impl Tunnel {
     ) -> io::Result<()> {
         let mut db = timeout(STARTUP_TIMEOUT, async {
             let hello = db_protocol::native::Hello::read(&mut local).await?;
-            if self
-                .local_password
-                .as_ref()
-                .is_some_and(|p| !crate::ct_eq(p.as_bytes(), hello.password.as_bytes()))
-            {
+            if self.local_password.as_ref().is_some_and(|p| {
+                !crate::ct_eq(p.expose_secret().as_bytes(), hello.password.as_bytes())
+            }) {
                 return Err(io::Error::other("invalid local password"));
             }
             let tcp = TcpStream::connect((self.host.as_str(), self.port)).await?;
@@ -115,7 +115,7 @@ impl Tunnel {
             let msg = my::read(&mut local, 1).await?;
             let login = my::login(&msg, false)?;
             if let Some(p) = &self.local_password
-                && !crate::ct_eq(login.response, &my::scramble(p, &salt))
+                && !crate::ct_eq(login.response, &my::scramble(p.expose_secret(), &salt))
             {
                 return Err(my::invalid());
             }
@@ -181,8 +181,8 @@ impl Tunnel {
                 .get("authorization")
                 .and_then(|v| v.to_str().ok())
                 .and_then(|s| s.strip_prefix("Basic "))
-                .and_then(|s| STANDARD.decode(s).ok());
-            let expected = format!("{}:{pass}", self.user);
+                .and_then(|s| STANDARD.decode(s).ok().map(Zeroizing::new));
+            let expected = Zeroizing::new(format!("{}:{}", self.user, pass.expose_secret()));
             let ok = provided
                 .as_deref()
                 .is_some_and(|got| crate::ct_eq(got, expected.as_bytes()));

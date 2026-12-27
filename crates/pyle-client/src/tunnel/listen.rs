@@ -31,7 +31,7 @@ impl Listening {
     pub async fn open(mut tunnel: Tunnel, bind: SocketAddr) -> Result<Self> {
         // Every TCP listener gets a fresh secret. In-memory duplex streams
         // used internally by the query engine never bind a socket.
-        tunnel.local_password = Some(crate::oidc::random_token(32)?);
+        tunnel.local_password = Some(crate::oidc::random_token(32)?.into());
         let listener = TcpListener::bind(bind).await.map_err(|e| {
             if e.kind() == std::io::ErrorKind::AddrInUse {
                 fail(format!(
@@ -54,7 +54,8 @@ impl Listening {
     pub fn password(&self) -> &str {
         self.tunnel
             .local_password
-            .as_deref()
+            .as_ref()
+            .map(secrecy::ExposeSecret::expose_secret)
             .expect("authenticated TCP listener")
     }
 

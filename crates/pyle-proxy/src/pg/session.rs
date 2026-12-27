@@ -248,7 +248,7 @@ async fn cancel(ctx: &SessionContext, key: &CancelKey, peer: SocketAddr) {
         tracing::warn!(%peer, "cancel request dropped: too many are being forwarded");
         return;
     };
-    let payload = key.to_payload();
+    let payload = zeroize::Zeroizing::new(key.to_payload());
     let announced = store.notify(CANCEL_CHANNEL, &payload);
     match rt::timeout(CANCEL_TIMEOUT, announced).await {
         Ok(Ok(())) => {

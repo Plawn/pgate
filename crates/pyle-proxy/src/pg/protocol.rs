@@ -38,11 +38,11 @@ pub enum FirstMessage {
 }
 
 /// Identifies the backend a `CancelRequest` targets.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct CancelKey {
     pub process_id: u32,
     /// 4 bytes up to protocol 3.0, up to 256 from 3.2.
-    pub secret: Vec<u8>,
+    pub secret: secrecy::SecretSlice<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,7 +81,7 @@ where
     if !(8..=MAX_STARTUP_LEN).contains(&len) {
         return Err(ProtocolError::Malformed("invalid startup packet length"));
     }
-    let mut body = vec![0u8; len - 4];
+    let mut body = zeroize::Zeroizing::new(vec![0u8; len - 4]);
     stream.read_exact(&mut body).await?;
     parse_first_message(&body)
 }
@@ -100,7 +100,7 @@ fn parse_first_message(body: &[u8]) -> Result<FirstMessage, ProtocolError> {
             }
             Ok(FirstMessage::Cancel(CancelKey {
                 process_id: u32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]),
-                secret: rest[4..].to_vec(),
+                secret: rest[4..].to_vec().into(),
             }))
         }
         protocol if protocol >> 16 == 3 => parse_startup(protocol, rest).map(FirstMessage::Startup),
@@ -137,8 +137,12 @@ fn parse_startup(protocol: u32, mut rest: &[u8]) -> Result<Startup, ProtocolErro
     }
     let user = user
         .filter(|user| !user.is_empty())
-        .ok_or(ProtocolError::Malformed("no user name in the startup packet"))?;
-    let database = database.filter(|db| !db.is_empty()).unwrap_or_else(|| user.clone());
+        .ok_or(ProtocolError::Malformed(
+            "no user name in the startup packet",
+        ))?;
+    let database = database
+        .filter(|db| !db.is_empty())
+        .unwrap_or_else(|| user.clone());
     Ok(Startup {
         protocol,
         user,
@@ -246,9 +250,8 @@ mod tests {
 
     #[test]
     fn malformed_startups_are_refused() {
-        let malformed = |body: &[u8]| {
-            matches!(parse_first_message(body), Err(ProtocolError::Malformed(_)))
-        };
+        let malformed =
+            |body: &[u8]| matches!(parse_first_message(body), Err(ProtocolError::Malformed(_)));
         assert!(malformed(&startup(&[("database", "demo")])), "no user");
         let mut unterminated = startup(&[("user", "bob")]);
         unterminated.pop();
@@ -283,7 +286,7 @@ mod tests {
             parse_first_message(&cancel).unwrap(),
             FirstMessage::Cancel(CancelKey {
                 process_id: 42,
-                secret: vec![1, 2, 3, 4],
+                secret: vec![1, 2, 3, 4].into(),
             })
         );
         assert!(parse_first_message(&cancel[..8]).is_err());

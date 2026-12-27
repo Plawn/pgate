@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use r2e::rt;
+use secrecy::{ExposeSecret, SecretSlice};
 
 use crate::pg::protocol::CancelKey;
 use crate::pg::upstream::{self, Target};
@@ -41,7 +42,7 @@ pub async fn pass_on(target: &Target, backend: &CancelKey, from: impl Display) {
 }
 
 struct Entry {
-    secret: Vec<u8>,
+    secret: SecretSlice<u8>,
     target: Arc<Target>,
     backend: CancelKey,
 }
@@ -57,8 +58,9 @@ impl CancelRegistry {
     pub fn register(self: &Arc<Self>, target: Arc<Target>, backend: CancelKey) -> Registration {
         // Same length as the target's secret: 4 bytes in protocol 3.0, where
         // the client expects exactly that, longer from 3.2.
-        let mut secret = vec![0u8; backend.secret.len().max(4)];
+        let mut secret = vec![0u8; backend.secret.expose_secret().len().max(4)];
         random(&mut secret);
+        let secret = SecretSlice::from(secret);
         let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
         let process_id = loop {
             let mut candidate = [0u8; 4];
@@ -87,7 +89,7 @@ impl CancelRegistry {
     pub fn resolve(&self, key: &CancelKey) -> Option<(Arc<Target>, CancelKey)> {
         let sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
         let entry = sessions.get(&key.process_id)?;
-        constant_time_eq(&entry.secret, &key.secret)
+        constant_time_eq(entry.secret.expose_secret(), key.secret.expose_secret())
             .then(|| (entry.target.clone(), entry.backend.clone()))
     }
 
@@ -117,9 +119,9 @@ impl Registration {
     /// The `BackendKeyData` message carrying this key.
     pub fn backend_key_data(&self) -> Vec<u8> {
         let mut message = vec![b'K'];
-        message.extend(((8 + self.key.secret.len()) as u32).to_be_bytes());
+        message.extend(((8 + self.key.secret.expose_secret().len()) as u32).to_be_bytes());
         message.extend(self.key.process_id.to_be_bytes());
-        message.extend(&self.key.secret);
+        message.extend_from_slice(self.key.secret.expose_secret());
         message
     }
 }
@@ -134,12 +136,23 @@ impl Drop for Registration {
     }
 }
 
+impl PartialEq for CancelKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.process_id == other.process_id
+            && constant_time_eq(self.secret.expose_secret(), other.secret.expose_secret())
+    }
+}
+impl Eq for CancelKey {}
+
 impl CancelKey {
     /// The payload of a `pgate_cancel` notification: `<pid>:<secret in hex>`.
     pub fn to_payload(&self) -> String {
-        let mut payload = format!("{}:", self.process_id);
-        for byte in &self.secret {
-            payload.push_str(&format!("{byte:02x}"));
+        use std::fmt::Write;
+        let secret = self.secret.expose_secret();
+        let mut payload = String::with_capacity(11 + 2 * secret.len());
+        write!(payload, "{}:", self.process_id).expect("writing to a String");
+        for byte in secret {
+            write!(payload, "{byte:02x}").expect("writing to a String");
         }
         payload
     }
@@ -156,7 +169,10 @@ impl CancelKey {
             .step_by(2)
             .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).ok())
             .collect::<Option<Vec<u8>>>()?;
-        Some(Self { process_id, secret })
+        Some(Self {
+            process_id,
+            secret: secret.into(),
+        })
     }
 }
 
@@ -182,8 +198,24 @@ mod tests {
     fn backend() -> CancelKey {
         CancelKey {
             process_id: 4242,
-            secret: vec![1, 2, 3, 4],
+            secret: vec![1, 2, 3, 4].into(),
         }
+    }
+
+    #[test]
+    fn cancel_secrets_stay_out_of_debug_logs() {
+        let key = backend();
+        assert!(!format!("{key:?}").contains("[1, 2, 3, 4]"));
+        assert_eq!(
+            format!("{key:#?}"),
+            format!(
+                "{:#?}",
+                CancelKey {
+                    process_id: key.process_id,
+                    secret: vec![9; 4].into()
+                }
+            )
+        );
     }
 
     #[test]
@@ -192,7 +224,7 @@ mod tests {
         let registration = registry.register(target(), backend());
         let key = registration.key().clone();
         // The client's key is not the backend's.
-        assert_eq!(key.secret.len(), 4);
+        assert_eq!(key.secret.expose_secret().len(), 4);
         assert_ne!(key, backend());
 
         let (_, resolved) = registry.resolve(&key).unwrap();
@@ -207,7 +239,7 @@ mod tests {
     fn a_key_survives_the_trip_through_a_notification() {
         let key = CancelKey {
             process_id: 0x7fff_ffff,
-            secret: vec![0x00, 0x0f, 0xa5, 0xff],
+            secret: vec![0x00, 0x0f, 0xa5, 0xff].into(),
         };
         assert_eq!(key.to_payload(), "2147483647:000fa5ff");
         assert_eq!(CancelKey::from_payload(&key.to_payload()), Some(key));
@@ -221,9 +253,9 @@ mod tests {
         let registry = Arc::new(CancelRegistry::default());
         let registration = registry.register(target(), backend());
         let mut key = registration.key().clone();
-        key.secret[0] ^= 1;
+        secrecy::ExposeSecretMut::expose_secret_mut(&mut key.secret)[0] ^= 1;
         assert!(registry.resolve(&key).is_none());
-        key.secret = Vec::new();
+        key.secret = SecretSlice::default();
         assert!(registry.resolve(&key).is_none());
         // The backend's own key is not accepted either.
         assert!(registry.resolve(&backend()).is_none());
@@ -237,6 +269,6 @@ mod tests {
         assert_eq!(message[0], b'K');
         assert_eq!(message[1..5], 12u32.to_be_bytes());
         assert_eq!(message[5..9], registration.key().process_id.to_be_bytes());
-        assert_eq!(message[9..], registration.key().secret[..]);
+        assert_eq!(message[9..], registration.key().secret.expose_secret()[..]);
     }
 }

@@ -231,17 +231,20 @@ pub(super) async fn serve(
     // Lives as long as the relay: the client's key dies with the session.
     let registration = backend_key.map(|key| ctx.cancels.register(target.clone(), key));
 
-    let mut greeting = negotiation;
+    let mut greeting = zeroize::Zeroizing::new(negotiation);
     greeting.extend(AUTHENTICATION_OK);
     greeting.extend(parameters);
     if let Some(registration) = &registration {
-        greeting.extend(registration.backend_key_data());
+        let key = zeroize::Zeroizing::new(registration.backend_key_data());
+        greeting.reserve(key.len() + ready.len());
+        greeting.extend_from_slice(&key);
     }
     greeting.extend(ready);
     if client.write_all(&greeting).await.is_err() || client.flush().await.is_err() {
         open.finish().await;
         return;
     }
+    drop(greeting);
     let _ = client.get_ref().0.set_nodelay(true);
 
     tracing::info!(

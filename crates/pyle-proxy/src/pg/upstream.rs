@@ -25,15 +25,15 @@ use pyle_common::RoleName;
 use r2e::rt::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use self::auth::{Authentication, Step};
-pub use self::client_cert::DatabaseCa;
 pub use self::catalog::{LoadTargets, Targets, load_targets};
+pub use self::client_cert::DatabaseCa;
 pub use self::credentials::UpstreamAuth;
 pub use self::error::UpstreamError;
 pub use self::issuers::Issuers;
 pub use self::rds_iam::RdsIam;
-pub use crate::aws::AwsIdentity;
 pub use self::target::Target;
 pub use self::token::TokenSource;
+pub use crate::aws::AwsIdentity;
 use crate::pg::protocol::{CancelKey, Startup};
 
 const CANCEL_REQUEST: u32 = 80_877_102;
@@ -200,13 +200,14 @@ pub async fn connect(
             b'N' if !authenticated => {}
             b'S' | b'N' if authenticated => upstream.parameters.extend(message.0),
             b'K' if authenticated => {
-                let body = message.body();
+                let raw = zeroize::Zeroizing::new(message.0);
+                let body = &raw[5..];
                 if body.len() < 8 {
                     return Err(UpstreamError::Protocol("short BackendKeyData"));
                 }
                 upstream.backend_key = Some(CancelKey {
                     process_id: u32::from_be_bytes([body[0], body[1], body[2], body[3]]),
-                    secret: body[4..].to_vec(),
+                    secret: body[4..].to_vec().into(),
                 });
             }
             b'Z' if authenticated => {
@@ -223,10 +224,12 @@ pub async fn connect(
 pub async fn cancel(target: &Target, key: &CancelKey) -> Result<(), UpstreamError> {
     // A cancel request is not authenticated: no certificate to present.
     let mut stream = target.open(None).await?;
-    let mut request = ((12 + key.secret.len()) as u32).to_be_bytes().to_vec();
+    let secret = secrecy::ExposeSecret::expose_secret(&key.secret);
+    let mut request = zeroize::Zeroizing::new(Vec::with_capacity(12 + secret.len()));
+    request.extend(((12 + secret.len()) as u32).to_be_bytes());
     request.extend(CANCEL_REQUEST.to_be_bytes());
     request.extend(key.process_id.to_be_bytes());
-    request.extend(&key.secret);
+    request.extend_from_slice(secret);
     stream.write_all(&request).await?;
     stream.flush().await?;
     // The target acts on the request, then closes: wait for that, so the

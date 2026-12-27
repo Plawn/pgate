@@ -56,6 +56,13 @@ des clients de bas niveau. Le type masque le débogage et efface sa mémoire
 à la destruction. Cela ne couvre ni les copies de la pile HTTP ni celles
 effectuées par le programme appelant.
 
+Les champs `user_code` et `verification_uri` de `oidc::DevicePrompt`
+utilisent aussi `Token`, et `verification_uri_complete` utilise
+`Option<Token>`. Appeler `prompt.user_code.expose()` uniquement au moment
+d’afficher la consigne à l’utilisateur. Le code interne de l’appareil reste
+privé. Les erreurs OIDC reprennent un code connu ou le statut HTTP. Les
+descriptions libres de l’émetteur peuvent contenir des identifiants.
+
 Le champ Rust `Tunnel.local_password` attend désormais un
 `Option<secrecy::SecretString>`. Pour construire un tunnel à la main,
 utiliser `Some(password.into())` avec une chaîne possédée. L’accès par
@@ -192,6 +199,21 @@ L’accès au texte demande une opération explicite. Le contenu de ces objets
 est effacé à la libération. Les tests de configuration vérifient le masquage
 dans les deux formats de `Debug`.
 
+### Inventaire des données sensibles
+
+| Données | Protection et point de sortie |
+|---|---|
+| Clés privées X.509 et OpenSSH | `GeneratedCa.key_pem` et `GeneratedSshCa.private_key_openssh` sont des `SecretString`. Importer `secrecy::ExposeSecret` pour les transmettre au parseur ou les écrire dans un fichier protégé. |
+| Mots de passe et jetons de base | Le SDK et le proxy conservent les secrets de tunnel, mots de passe et jetons IAM sous forme protégée. `RdsIam::token` renvoie un `SecretString`. Le pilote et le processus lancé par `run` peuvent en faire des copies. |
+| Codes OIDC et bail local | L’agent sérialise le mot de passe dans le seul champ prévu par son protocole privé. Les tampons de lecture et d’écriture IPC sont effacés à la libération. Le trousseau, les fichiers de profil et les échanges HTTP ont leurs propres durées de vie. |
+| Annulation PostgreSQL | `CancelKey.secret` utilise `SecretSlice<u8>`. Le client reçoit sa clé dans `BackendKeyData`. Une annulation sur une autre instance traverse le canal de notification de la base d’état. Réserver son accès aux passerelles. |
+| Points de terminaison | Les URL personnalisées de JWKS, de synchronisation Keycloak, de MDM, de Vault, de KMS, de stockage, des webhooks et des collecteurs HTTP sont masquées dans la configuration. Les bibliothèques réseau traitent les adresses en clair. L’émetteur OIDC et les adresses de découverte sont publics et ne doivent contenir aucun secret. |
+
+Les champs Rust de configuration concernés acceptent une chaîne convertie
+avec `.into()`. Le format YAML reste identique. Pour la synchronisation
+Keycloak, renseigner l’adresse finale du service. Le client refuse les
+redirections HTTP pour garder les identifiants sur l’hôte prévu.
+
 Le chargeur emprunte les clés PEM intégrées à la configuration et place
 le contenu des fichiers de clés dans un secret effacé après lecture par
 le parseur. Ses erreurs de lecture indiquent le type de clé et l’erreur
@@ -204,6 +226,15 @@ TLS ou les données persistées par le client. Protéger les fichiers, journaux,
 exports de diagnostic et vidages mémoire en conséquence. Le SDK utilise le
 trousseau natif du système sans remplacer le trousseau par défaut de
 l’application qui l’embarque.
+
+### Contrôles de compilation
+
+Clippy vérifie notamment les copies implicites, les grands tableaux sur
+la pile et les soustractions de durée dans le workspace. Les crates
+`pyle-ca`, `pyle-policy` et `pyle-audit` exigent une implémentation de
+`Debug` pour leurs types publics. Les signataires et journaux omettent les
+clés. Les exceptions à `unwrap_used` dans `pyle-testkit` se limitent aux
+modules de simulation et précisent leur raison.
 
 Le verrou Cargo fixe les versions. `deny.toml` limite les sources au registre
 standard et à db-kit, fixé sur une révision Git. Les chemins locaux sans

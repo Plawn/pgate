@@ -71,7 +71,7 @@ conserver du SQL en clair.
 Un reçu prouve l’enregistrement d’une tentative. Une panne peut survenir
 avant l’exécution ou le commit. La suppression d’un fichier entier ne se voit
 qu’en rapprochant l’inventaire des sessions d’une source indépendante.
-Aucun transfert automatique de ces fichiers ni reprise vers S3 n’est inclus.
+Le serveur laisse le transfert vers S3 à un processus externe.
 Mesurer la latence des synchronisations avec la charge réelle avant activation.
 
 ## Rapport de contrôle indépendant
@@ -93,3 +93,34 @@ du journal entier. Le second contrôle relit l’original. Il exige deux clés
 publiques obtenues indépendamment des fichiers et échoue si le rapport ou le
 journal a été altéré. Il ne prouve ni l’exécution des instructions ni
 l’exhaustivité de l’inventaire.
+
+## Archiver les reçus clos sur S3
+
+Sur un poste de collecte isolé, installer Python 3.11 ou supérieur, le client
+Pyle et `boto3==1.40.61` dans un environnement Python dédié. Configurer les
+identifiants du SDK AWS et un bucket avec Object Lock. Utiliser une identité
+limitée au préfixe `receipts/v1/` avec écriture, lecture des versions et
+lecture et définition de la rétention. Ne pas lui donner les droits de
+suppression ou de contournement de la rétention. Fournir la clé publique du
+serveur par un canal indépendant.
+
+```sh
+python3 scripts/archive-receipts.py --bucket "$BUCKET" --public-key-file audit.pub \
+  --mode GOVERNANCE --days 30 "$SESSION.audit"
+```
+
+Le nom du fichier doit correspondre à la session signée. Le script vérifie
+une copie privée avec `pyle audit verify` puis demande une création
+conditionnelle. Il relit la version déposée et contrôle son empreinte, le
+mode et la date de rétention. Chaque succès produit une ligne JSON avec
+l’identifiant de version à conserver dans un registre indépendant. Le mode
+`COMPLIANCE` empêche la suppression avant échéance. Choisir la durée avec
+le responsable de la conservation avant envoi.
+
+Lancer ce traitement sur les sessions terminées depuis une tâche du site.
+Une erreur produit un code de sortie non nul. Reprendre avec les mêmes
+arguments après une panne. Si la clé existe, la reprise vérifie la version
+courante sans remplacer l’objet ni prolonger sa rétention. Examiner toute
+divergence ou absence de reçu. Le script ne supprime jamais l’original.
+Surveiller l’espace local, la taille du répertoire temporaire et le délai
+de collecte. Le test d’intégration couvre MinIO avec rétention GOVERNANCE.

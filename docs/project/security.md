@@ -232,3 +232,13 @@ peut interrompre ou retarder le trafic. Conserver une CA PostgreSQL distincte
 et vérifier le nom de la base pour protéger les échanges de bout en bout.
 Une clé de worker compromise impose son remplacement et la fermeture du
 trajet sur la passerelle. Ne pas réutiliser cette clé sur une autre cible.
+
+## Collecte des reçus
+
+Le [collecteur S3](../observability/strict.md) lit les reçus et la clé
+publique. Il ne doit pas recevoir la clé de signature. Séparer son identité
+de celle du serveur et des administrateurs du bucket. Conserver les
+identifiants de versions retournés dans un registre indépendant. Une
+compromission du collecteur peut retarder la livraison ou masquer une
+version. Rapprocher les versions vérifiées et les identifiants de session
+issus de la piste centrale avant toute suppression locale.

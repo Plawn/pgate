@@ -40,7 +40,14 @@ jobs:
         run: python3 scripts/integration-tests.py compose
       - name: Verify state upgrade and rollback on isolated databases
         run: python3 scripts/state-recovery.py
-      - name: Exercise challenge consumption across nodes
+      - name: Verify signed receipt retention and recovery on MinIO
+        run: |
+          dev/minio-bucket.sh pyle-receipts-test
+          cargo build --locked -p pyle-cli --bin pyle
+          python3 -m venv "$RUNNER_TEMP/archive"
+          "$RUNNER_TEMP/archive/bin/pip" install boto3==1.40.61
+          "$RUNNER_TEMP/archive/bin/python" scripts/test-archive-receipts.py target/debug/pyle
+      - name: Exercise challenge consumption and audit recovery across nodes
         env:
           PYLE_TEST_STORE_URL: postgres://pyle:pyle@localhost:5442/pyle
         run: cargo test --locked -p pyle-proxy --lib -- --ignored

@@ -143,3 +143,42 @@ Le contrôle compare les noms et identifiants déclarés. Le dépôt protégé e
 le processus de revue doivent authentifier le relecteur et les justificatifs.
 Un export filtré ou incomplet ne peut pas démontrer l'exhaustivité de la
 revue. Ne pas publier les exports d'audit ou de demandes.
+
+## Approuver une opération PostgreSQL
+
+Sur une cible avec [journal strict](../observability/strict.md), dédier un
+rôle à une procédure sans argument du schéma protégé `pyle_actions`.
+Le nom du rôle et celui de la procédure doivent être identiques. Sous la
+base concernée, après avoir défini le rôle `refresh_inventory`, ajouter
+le bloc suivant.
+
+```yaml
+operations:
+  refresh_inventory:
+    subjects: ["oidc-sub-alice"]
+    mode: observe
+```
+
+Le mode initial conserve le comportement de la session et enregistre la
+décision hypothétique dans `pg_operation` sans inclure le texte de la trame.
+Examiner les entrées avec `allowed=false`. Configurer une règle
+`policy.requestable` pour ce rôle avec un approbateur et une durée maximale.
+Ne pas l'attribuer par une règle permanente. Après revue, basculer le mode
+sur `require_approval` et redémarrer les passerelles après drainage.
+
+Seul un sujet indiqué et muni d'un accord temporaire pour cette base et
+ce rôle peut se connecter. L'unique requête permise sur cette connexion est
+`CALL pyle_actions.refresh_inventory()`, avec un point-virgule final facultatif,
+en protocole simple. L'accord autorise plusieurs appels pendant sa durée.
+Le proxy contrôle la demande initiale, l'identité, les groupes encore actifs,
+le verrou et l'expiration après écriture du reçu et avant transfert de chaque
+appel. Les autres trames, y compris les requêtes préparées, les commandes
+multiples et les paramètres, ferment la session avec `42501`. La terminaison
+normale reste possible. L'audit strict inclut les tentatives refusées.
+
+N'accorder au rôle que la connexion, l'usage du schéma et l'exécution de
+cette procédure. Protéger la définition, les surcharges, le propriétaire et
+le chemin de recherche de la procédure. Éviter les accès directs et retirer
+les droits équivalents des autres rôles. Une opération déjà transmise peut
+aboutir. Les droits du moteur et ses politiques de lignes restent nécessaires.
+Les autres protocoles refusent cette configuration.

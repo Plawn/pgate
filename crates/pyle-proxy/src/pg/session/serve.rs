@@ -316,6 +316,18 @@ pub(super) async fn serve(
         .cert_not_after
         .duration_since(SystemTime::now())
         .unwrap_or_default();
+    let guard = target
+        .operations
+        .get(role)
+        .map(|operation| crate::pg::operation::Guard {
+            operation,
+            grant: &grant,
+            client: session,
+            session: &session_id,
+            ctx,
+            issued_at: cert_issued_at,
+            expires_at,
+        });
     let end = rt::select! {
         biased;
         _ = drained(&shutdown, ctx.drain_timeout) => End::Shutdown,
@@ -323,7 +335,10 @@ pub(super) async fn serve(
         _ = tokio::time::sleep(validity) => End::Expired,
         _ = ctx.locks.store().delegation_ended(&session.cert_serial,identity,cert_expires_at) => End::DelegationEnded,
         _ = lease_over(grant.request.as_ref()) => End::AccessExpired,
-        relayed = relay(&mut client, &mut server, &traffic, &mut journal, seen, answered) => End::Relayed(relayed),
+        relayed = relay(&mut client, &mut server, &traffic, &mut journal, guard.as_ref(), seen, answered) => match relayed {
+            Err(e) if guard.is_some() && e.kind()==std::io::ErrorKind::PermissionDenied => End::OperationDenied,
+            result=>End::Relayed(result),
+        },
     };
 
     // Best effort: a message the relay was in the middle of is cut short, and

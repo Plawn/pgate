@@ -19,7 +19,11 @@ use pyle_proxy::store::ActiveGrant;
 
 /// `db-app-read` holds `demo_ro` and may ask for `demo_rw`.
 async fn proxy_with(target: &FakePostgres, grants: Grants) -> Server {
-    let targets = Targets::new([target.target("demo")]);
+    configured(target.target("demo"), grants).await
+}
+
+async fn configured(target: pyle_proxy::pg::upstream::Target, grants: Grants) -> Server {
+    let targets = Targets::new([target]);
     let demo = DatabaseName::of("demo");
     let settings = PolicySettings {
         rules: vec![PolicyRule {
@@ -122,4 +126,72 @@ async fn a_session_ends_when_its_temporary_access_expires() {
     // And the role is closed again.
     let mut client = server.tls(Some(&cert)).await;
     assert!(connect_as(&mut client, "demo_rw", "demo").await.is_denial());
+}
+
+#[tokio::test]
+async fn operation_roles_check_subject_exact_call_and_current_approval_before_forwarding() {
+    use pyle_proxy::pg::{
+        operation::{Mode, Operation},
+        strict::Settings,
+    };
+    use ring::{rand::SystemRandom, signature::Ed25519KeyPair};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let dir = tempfile::tempdir().unwrap();
+    let key = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).unwrap();
+    let path = dir.path().join("key");
+    std::fs::write(&path, key.as_ref()).unwrap();
+    let pg = FakePostgres::start(Script::Echo).await;
+    let build = |mode, subject: &str| {
+        pg.target_with("demo", |db| {
+            db.strict_audit = Some(Settings {
+                directory: dir.path().into(),
+                signing_key_file: path.clone(),
+                max_session_bytes: 16384.try_into().unwrap(),
+            });
+            db.operations.insert(
+                RoleName::of("demo_rw"),
+                Operation {
+                    mode,
+                    subjects: vec![Sub::of(subject)],
+                },
+            );
+        })
+    };
+    let grants = Grants::default();
+    let approved = approved("sub-alice", unix_now() + 120);
+    grants.set(vec![approved.clone()]);
+    let restricted = configured(build(Mode::RequireApproval, "sub-other"), grants.clone()).await;
+    let mut client = restricted.tls(Some(&restricted.login(&alice()))).await;
+    assert!(connect_as(&mut client, "demo_rw", "demo").await.is_denial());
+    let server = configured(build(Mode::RequireApproval, "sub-alice"), grants.clone()).await;
+    let cert = server.login(&alice());
+    let action = message(b'Q', b"CALL pyle_actions.demo_rw();\0");
+    for attempt in [
+        message(b'Q', b"CALL pyle_actions.demo_rw(); SELECT 1\0"),
+        message(b'P', b"\0CALL pyle_actions.demo_rw()\0\0\0"),
+        message(b'E', b"\0\0\0\0\0"),
+        action.clone(),
+    ] {
+        let mut client = server.tls(Some(&cert)).await;
+        open(&mut client, "demo_rw", "demo").await;
+        client.write_all(&action).await.unwrap();
+        let mut echoed = vec![0; action.len()];
+        client.read_exact(&mut echoed).await.unwrap();
+        assert_eq!(action, echoed);
+        if attempt == action {
+            grants.set(vec![]);
+        }
+        client.write_all(&attempt).await.unwrap();
+        assert_eq!(read_refusal(&mut client).await.code, "42501");
+    }
+    grants.set(vec![approved]);
+    let server = configured(build(Mode::Observe, "sub-other"), grants).await;
+    let mut client = server.tls(Some(&server.login(&alice()))).await;
+    open(&mut client, "demo_rw", "demo").await;
+    let sent = message(b'Q', b"select 1\0");
+    client.write_all(&sent).await.unwrap();
+    let mut echoed = vec![0; sent.len()];
+    client.read_exact(&mut echoed).await.unwrap();
+    assert_eq!(sent, echoed);
 }

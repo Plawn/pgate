@@ -37,6 +37,7 @@ pub(crate) async fn relay<C, S>(
     server: &mut S,
     traffic: &Traffic,
     journal: &mut Option<pyle_audit::Journal>,
+    guard: Option<&crate::pg::operation::Guard<'_>>,
     mut seen: impl FnMut(&[u8]),
     answered: impl FnMut(&[u8]),
 ) -> std::io::Result<()>
@@ -47,8 +48,8 @@ where
     let (mut from_client, mut to_client) = tokio::io::split(client);
     let (mut from_server, mut to_server) = tokio::io::split(server);
     let upstream = async {
-        if journal.is_some() {
-            crate::pg::strict::forward(&mut from_client, &mut to_server, journal, |bytes| {
+        if journal.is_some() || guard.is_some() {
+            crate::pg::strict::forward(&mut from_client, &mut to_server, journal, guard, |bytes| {
                 traffic
                     .from_client
                     .fetch_add(bytes.len() as u64, Ordering::Relaxed);

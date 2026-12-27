@@ -18,6 +18,8 @@ pub struct DatabaseSettings {
     pub worker: Option<crate::pg::upstream::worker::Route>,
     #[serde(default)]
     pub strict_audit: Option<crate::pg::strict::Settings>,
+    #[serde(default)]
+    pub operations: BTreeMap<RoleName, crate::pg::operation::Operation>,
     #[serde(default = "postgres")]
     pub engine: pyle_common::Engine,
     /// An additional ClickHouse Native endpoint. SQL inspection is unavailable on this wire.
@@ -122,6 +124,7 @@ impl DatabaseSettings {
             native_port: None,
             worker: None,
             strict_audit: None,
+            operations: BTreeMap::new(),
             engine: postgres(),
             host: host.to_owned(),
             port,

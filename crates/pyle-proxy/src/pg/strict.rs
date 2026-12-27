@@ -61,10 +61,11 @@ async fn persist(slot: &mut Option<Journal>, event: Event) -> io::Result<()> {
     }
 }
 
-pub async fn forward(
+pub(crate) async fn forward(
     input: &mut (impl AsyncRead + Unpin),
     output: &mut (impl AsyncWrite + Unpin),
     journal: &mut Option<Journal>,
+    guard: Option<&super::operation::Guard<'_>>,
     mut sent: impl FnMut(&[u8]),
 ) -> io::Result<()> {
     const MAX_BODY: usize = 1024 * 1024;
@@ -97,6 +98,12 @@ pub async fn forward(
             },
         )
         .await?;
+        if guard.is_some_and(|g| !g.permits(&frame)) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "operation denied",
+            ));
+        }
         output.write_all(&frame).await?;
         output.flush().await?;
         sent(&frame);
@@ -131,7 +138,7 @@ mod tests {
         let sql = b"Q\0\0\0\x0dselect 1\0";
         let data = sql.repeat(32);
         let mut out = Vec::new();
-        let err = forward(&mut data.as_slice(), &mut out, &mut slot, |_| {})
+        let err = forward(&mut data.as_slice(), &mut out, &mut slot, None, |_| {})
             .await
             .unwrap_err();
         assert!(err.to_string().contains("byte limit"));

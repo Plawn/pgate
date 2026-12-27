@@ -11,6 +11,7 @@ pub(super) enum End {
     /// The approved request the role was held by reached its end.
     AccessExpired,
     DelegationEnded,
+    OperationDenied,
 }
 
 /// Resolves when the access a request gave ends; never for a role held by
@@ -38,6 +39,7 @@ impl End {
             Self::Closed(CloseReason::MembershipChanged { .. }) => "membership_changed",
             Self::Expired => "certificate_expired",
             Self::DelegationEnded => "delegation_ended",
+            Self::OperationDenied => "operation_denied",
             Self::AccessExpired => "access_expired",
         }
     }
@@ -67,6 +69,10 @@ impl End {
             Self::Expired => {
                 Some(termination("your pyle certificate has expired").hint(LOGIN_HINT))
             }
+            Self::OperationDenied => Some(ErrorResponse::fatal(
+                "42501",
+                "this operation is not approved",
+            )),
             Self::DelegationEnded => Some(termination("delegation no longer available")),
             Self::AccessExpired => Some(
                 termination("your temporary access to this database has expired")

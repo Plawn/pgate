@@ -46,6 +46,7 @@ pub struct Target {
     /// `Some(max)`: statements are written to the audit trail, cut at `max` bytes.
     query_log: Option<usize>,
     recorded: bool,
+    pub(crate) operations: BTreeMap<RoleName, crate::pg::operation::Operation>,
     pub(crate) strict_audit: Option<pyle_audit::Destination>,
     step_up: Option<StepUp>,
 }
@@ -95,7 +96,8 @@ impl Target {
         tls_ca_pem: Option<&str>,
         issuers: &Issuers,
     ) -> Result<Self, String> {
-        if settings.engine == pyle_common::Engine::Mysql && settings.tls != UpstreamTls::VerifyFull {
+        if settings.engine == pyle_common::Engine::Mysql && settings.tls != UpstreamTls::VerifyFull
+        {
             return Err("mysql requires tls: verify-full".into());
         }
         if settings.worker.is_some()
@@ -107,6 +109,9 @@ impl Target {
         let passwordless = issuers.passwordless(settings)?;
         if settings.strict_audit.is_some() && settings.engine != pyle_common::Engine::Postgres {
             return Err("strict_audit requires PostgreSQL frontend frames".into());
+        }
+        for (role, operation) in &settings.operations {
+            operation.validate(role, settings)?;
         }
         let strict_audit = settings
             .strict_audit
@@ -227,6 +232,7 @@ impl Target {
                 .then_some(settings.log_queries_max_bytes),
             recorded: settings.record_sessions,
             strict_audit,
+            operations: settings.operations.clone(),
             step_up: StepUp::new(settings.require_acr.clone(), settings.max_auth_age_secs),
         })
     }

@@ -5,6 +5,7 @@ pub mod cancel;
 pub mod exchange;
 pub use crate::proxy::kx;
 pub use crate::proxy::listener;
+pub mod operation;
 pub mod protocol;
 pub use crate::proxy::proxy_protocol;
 pub mod query_log;

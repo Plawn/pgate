@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "requests": [
+    {
+      "id": "r42", "sub": "s1", "username": "alice", "database": "demo",
+      "role": "emergency", "groups": ["oncall"], "reason": "INC-42",
+      "ttl_secs": 300, "requested_at": 1730000000, "status": "expired",
+      "decided_by": "bob", "decided_at": 1730000010, "expires_at": 1730000310, "note": null
+    }
+  ]
+}

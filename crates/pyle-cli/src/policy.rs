@@ -1,5 +1,6 @@
 //! Offline policy review. No credentials, project or server access required.
 mod replay;
+mod review;
 mod ssh;
 use crate::{
     error::{Result, fail},
@@ -29,6 +30,14 @@ pub enum Action {
         /// Exit unsuccessfully on additions or changes to approval conditions.
         #[arg(long)]
         require_review: bool,
+    },
+    /// Flag expired grants without a matching independent review.
+    Review {
+        /// JSON export from pyle --json admin requests --all.
+        history: PathBuf,
+        /// YAML ledger of post-expiry reviews.
+        #[arg(long)]
+        ledger: Option<PathBuf>,
     },
     /// Check SSH login, forwarding and request expectations offline.
     TestSsh { file: PathBuf, cases: PathBuf },
@@ -137,6 +146,9 @@ pub fn execute(action: Action, format: Format) -> Result<()> {
     let mut report = BTreeMap::new();
     let mut review = false;
     match action {
+        Action::Review { history, ledger } => {
+            return review::run(&history, ledger.as_deref(), format);
+        }
         Action::TestSsh { file, cases } => return ssh::check(&file, &cases, format),
         Action::WhoCan { file, database } => {
             report.insert(

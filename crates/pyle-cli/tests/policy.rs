@@ -91,3 +91,20 @@ fn explicit_role_is_not_the_protocol_default_and_changes_gate_deployment() {
         serde_json::json!([])
     );
 }
+
+#[test]
+fn post_expiry_review_is_bound_to_the_grant_and_an_independent_reviewer() {
+    let history = "../tests/contracts/requests-v1.json";
+    let clean = run(&["review", history, "--ledger", "access-reviews.yaml"]);
+    assert_eq!(clean["outstanding"], 0);
+    assert_eq!(clean["grants"][0]["status"], "reviewed");
+    let out = Command::new(env!("CARGO_BIN_EXE_pyle"))
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples"))
+        .args(["--json", "policy", "review", history])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json["outstanding"], 1);
+    assert_eq!(json["grants"][0]["status"], "review_required");
+}

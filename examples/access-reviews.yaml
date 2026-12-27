@@ -1,0 +1,8 @@
+- id: r42
+  database: demo
+  role: emergency
+  sub: s1
+  expires_at: 1730000310
+  reviewer: carol
+  reviewed_at: 1730000400
+  evidence: INC-42

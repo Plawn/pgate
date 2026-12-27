@@ -138,6 +138,7 @@ Commands:
   who-can   List group grants and requestable roles on one database in a standalone policy
   what-can  List database grants for one group
   diff      Compare standing grants, approval groups and request lifetimes between two files
+  review    Flag expired grants without a matching independent review
   test-ssh  Check SSH login, forwarding and request expectations offline
   replay    Review PostgreSQL session opens from an admin audit JSON export without changing access
   test      Check a list of expected decisions against the same rules as the proxy
@@ -224,6 +225,31 @@ Options:
 
       --require-review
           Exit unsuccessfully on additions or changes to approval conditions
+
+      --json
+          Output for programs: one JSON document on stdout, errors as JSON on stderr (docs/usage/cli-json.md)
+
+  -h, --help
+          Print help
+```
+
+## `pyle policy review`
+
+```text
+Flag expired grants without a matching independent review
+
+Usage: pyle policy review [OPTIONS] <HISTORY>
+
+Arguments:
+  <HISTORY>
+          JSON export from pyle --json admin requests --all
+
+Options:
+      --ledger <LEDGER>
+          YAML ledger of post-expiry reviews
+
+      --profile <PROFILE>
+          Profile to use (one per server). Defaults to `PYLE_PROFILE`, then to the server of the project file, then to the last login
 
       --json
           Output for programs: one JSON document on stdout, errors as JSON on stderr (docs/usage/cli-json.md)

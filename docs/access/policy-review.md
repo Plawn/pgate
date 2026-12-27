@@ -102,3 +102,44 @@ la même heure et les mêmes droits temporaires. L'événement d'audit
 groupe justificatif ou de rôle implicite. Seule la politique active décide
 et alimente la liste des accès. La comparaison précède les autres contrôles
 de connexion et ne mesure aucune opération SQL.
+
+## Accès d'urgence et revue après usage
+
+Créer un rôle d'intervention distinct avec les seuls privilèges nécessaires.
+Le rendre accessible uniquement sur demande. La procédure conserve une
+approbation indépendante même en urgence. Elle dépend de la disponibilité
+du service, de la base d'état et d'un approbateur.
+
+```yaml
+requestable:
+  - group: oncall
+    database: demo
+    roles: [emergency]
+    approvers: [incident-leads]
+    max_ttl_secs: 300
+```
+
+Configurer le webhook des [demandes](access-requests.md) et une alerte sur
+`access_approved` pour ce rôle. Exiger la référence de l'incident dans le
+motif. À l'expiration, confronter le motif à la piste d'audit et aux sessions
+liées à la demande. Consigner le contrôle dans un registre protégé en suivant
+`examples/access-reviews.yaml`.
+
+```sh
+umask 077
+pyle --json admin requests --all > requests.json
+pyle --json policy review requests.json --ledger reviews.yaml
+```
+
+Exécuter ce contrôle à chaque fin d'intervention et périodiquement avec
+un export administrateur complet. Il couvre **tous** les droits temporaires
+présents dans l'export. Le rapport affiche les accès actifs, revus ou à
+revoir. Il signale les contrôles antérieurs à l'expiration, sans référence,
+attribués au demandeur ou à l'approbateur, ou portant sur un autre droit.
+La commande échoue si un contrôle manque après expiration ou si le registre
+est incohérent. Sans `--ledger`, elle liste les contrôles à constituer.
+
+Le contrôle compare les noms et identifiants déclarés. Le dépôt protégé et
+le processus de revue doivent authentifier le relecteur et les justificatifs.
+Un export filtré ou incomplet ne peut pas démontrer l'exhaustivité de la
+revue. Ne pas publier les exports d'audit ou de demandes.

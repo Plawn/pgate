@@ -1,3 +1,4 @@
+import Resources from "./pages/Resources";
 import { Route, Router } from "@solidjs/router";
 import Layout from "./components/Layout";
 import Audit from "./pages/Audit";
@@ -12,6 +13,7 @@ export default function App() {
   return (
     <Router base={BASE} root={Layout}>
       <Route path={ROUTES.sessions} component={Sessions} />
+      <Route path={ROUTES.resources} component={Resources} />
       <Route path={ROUTES.devices} component={Devices} />
       <Route path={ROUTES.locks} component={Locks} />
       <Route path={ROUTES.requests} component={Requests} />

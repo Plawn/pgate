@@ -5,6 +5,7 @@ export const BASE = "/console";
 
 export const ROUTES = {
   sessions: "/",
+  resources: "/resources",
   locks: "/locks",
   devices: "/devices",
   requests: "/requests",

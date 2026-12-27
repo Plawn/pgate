@@ -49,6 +49,12 @@ async function login(account, expected) {
       assert.equal(await page.getByRole("link", { name: "Audit trail" }).count(), 0);
     } else {
       await page.getByRole("heading", { name: "Open sessions" }).waitFor();
+      const hosts = page.waitForResponse(origin + "/api/v1/ssh/hosts");
+      await page.getByRole("link", { name: "My resources" }).first().click();
+      await page.getByRole("heading", { name: "My resources" }).waitFor();
+      await page.getByRole("textbox", { name: "Check role or login" }).fill("demo_ro");
+      assert.ok([200, 404].includes((await hosts).status()));
+      await page.locator("main li").first().waitFor();
       const audit = page.getByRole("link", { name: "Audit trail" }).first();
       await audit.focus();
       await page.keyboard.press("Enter");

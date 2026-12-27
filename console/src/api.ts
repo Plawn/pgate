@@ -150,3 +150,43 @@ export const recording = (session: string, segment: number) =>
   call<{ segment: number; segments: number; lines: Record<string, unknown>[] }>(
     `/api/v1/admin/sessions/${resourceId(session)}/recording?segment=${segment}`,
   );
+
+export interface ResourceAccess {
+  kind: "database" | "ssh";
+  name: string;
+  engine: string;
+  roles: string[];
+  requestable: { role: string; max_ttl_secs: number }[];
+  temporary: { role: string; expires_at: number }[];
+  read_only_roles?: string[];
+  forwarding_logins?: string[];
+  step_up?: unknown;
+}
+
+interface Host {
+  name: string;
+  logins: string[];
+  temporary?: { login: string; expires_at: number }[];
+  requestable?: { login: string; max_ttl_secs: number }[];
+  forwarding_logins?: string[];
+  step_up?: unknown;
+}
+
+export async function resources(): Promise<ResourceAccess[]> {
+  const { databases } = await call<{ databases: Omit<ResourceAccess, "kind">[] }>("/api/v1/databases");
+  const { hosts } = await call<{ hosts: Host[] }>("/api/v1/ssh/hosts").catch((error) => {
+    if (error instanceof ApiError && error.status === 404) return { hosts: [] };
+    throw error;
+  });
+  return [
+    ...databases.map((db) => ({
+      ...db, kind: "database" as const, temporary: db.temporary ?? [], requestable: db.requestable ?? [],
+    })),
+    ...hosts.map((host) => ({
+      kind: "ssh" as const, name: host.name, engine: "ssh", roles: host.logins,
+      forwarding_logins: host.forwarding_logins, step_up: host.step_up,
+      temporary: (host.temporary ?? []).map(({ login, expires_at }) => ({ role: login, expires_at })),
+      requestable: (host.requestable ?? []).map(({ login, max_ttl_secs }) => ({ role: login, max_ttl_secs })),
+    })),
+  ];
+}

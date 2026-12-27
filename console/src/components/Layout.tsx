@@ -14,6 +14,7 @@ import Gate from "./Gate";
 // The one list of pages: the sidebar and the menu of the navbar come from it.
 const NAV = [
   { id: "sessions", label: "Sessions", href: ROUTES.sessions },
+  { id: "resources", label: "My resources", href: ROUTES.resources },
   { id: "devices", label: "Devices", href: ROUTES.devices },
   { id: "locks", label: "Locks", href: ROUTES.locks },
   { id: "requests", label: "Access requests", href: ROUTES.requests },

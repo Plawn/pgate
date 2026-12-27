@@ -1,8 +1,9 @@
+import { overview } from "../access";
 import Replay from "../components/Replay";
 import { can } from "../auth";
 import { createOperation } from "../components/Operation";
 import { type TableColumn } from "glass-ui-solid";
-import { createResource, createSignal, Show } from "solid-js";
+import { createResource, createSignal, For, Show } from "solid-js";
 import { closeSession, sessions, type SessionInfo } from "../api";
 import { DataTable } from "../components/DataTable";
 import Listing, { RefreshButton } from "../components/Listing";
@@ -73,7 +74,7 @@ export default function Sessions() {
       <PageHeader
         eyebrow="Now"
         title="Open sessions"
-        description="Every database session open through pyled, on all its instances. The same as `pyle admin sessions`. The application is what the client says it is, not a proof."
+        description="Every database and SSH session open through pyled, on all its instances. The same as `pyle admin sessions`. The application is what the client says it is, not a proof."
         actions={<RefreshButton onClick={() => void refetch()} busy={open.loading} />}
       />
       <div class="filter-bar">
@@ -94,6 +95,15 @@ export default function Sessions() {
       <Show when={replay()} keyed>{(id) => <Replay id={id} dismiss={() => setReplay("")} />}</Show>
       <Listing of={open}>
         {(rows) => (
+          <>
+          <dl class="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="All open sessions">
+            <For each={overview(rows)}>{([label, value]) => (
+              <div class="rounded-xl border border-current/20 px-4 py-3">
+                <dt class="text-sm">{label}</dt>
+                <dd class="text-2xl font-semibold tabular-nums">{value}</dd>
+              </div>
+            )}</For>
+          </dl>
           <div class="table-wrap">
             <DataTable<SessionInfo>
               columns={columns}
@@ -105,6 +115,7 @@ export default function Sessions() {
               emptyMessage={application().trim() ? "No session matches." : "No session is open."}
             />
           </div>
+          </>
         )}
       </Listing>
     </div>

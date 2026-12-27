@@ -16,10 +16,17 @@ Les actions facultatives se configurent séparément. La pose de verrous reste d
 | Page | Ce qu'elle lit | Équivalent |
 |---|---|---|
 | Sessions | `GET /api/v1/admin/sessions` | `pyle admin sessions` |
+| My resources | `GET /api/v1/databases` et `GET /api/v1/ssh/hosts` | `pyle db ls` et `pyle ssh ls` |
 | [Devices](../usage/devices.md) | `GET /api/v1/admin/devices` | `pyle admin devices` |
 | Locks | `GET /api/v1/admin/locks` | `pyle admin locks` |
 | Access requests | `GET /api/v1/admin/requests` (`?all=true` pour celles déjà traitées) | `pyle admin requests` |
 | Audit trail | `GET /api/v1/admin/audit` | `pyle admin audit` |
+
+Le tableau de bord des sessions compte les utilisateurs, les cibles et les
+sessions SSH avant filtrage. *My resources* liste les ressources visibles
+pour la personne connectée. Saisir un nom exact pour vérifier un rôle ou
+un login à partir du dernier état chargé. Les contrôles de connexion
+continuent de s'appliquer. La page ne parcourt aucun réseau.
 
 La page des sessions a une colonne *Application*, l'`application_name` que
 le client a déclaré (`psql`, `pyle-mcp/claude-code`…), et un filtre sur

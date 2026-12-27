@@ -95,7 +95,39 @@ puis restaure les sauvegardes avant et après migration dans deux autres
 bases neuves. Il vérifie la version, un verrou et les événements d'audit
 avant de supprimer ses bases temporaires.
 
-Ce contrôle de schéma et de données ne démarre pas l'ancien binaire. Un
-retour sur la sauvegarde initiale perd les changements postérieurs à la
+Pour vérifier également le redémarrage, utiliser un binaire historique de
+confiance et un clone contenant le commit `52c8ff1`. Préparer les certificats
+de développement avec `dev/gen-certs.sh` et démarrer Keycloak sur la pile
+locale. Les ports 18081 et 16433 doivent être libres.
+
+```sh
+PGATE_LEGACY_BIN=/chemin/vers/pgated python3 scripts/state-recovery.py
+```
+
+Le test a réussi avec un binaire local `pgated 0.1.3`. Le script utilise la
+configuration de développement historique adaptée aux certificats et au
+realm de test. Il vérifie la réponse de `/readyz`, une connexion effective
+à la base restaurée et les données de référence. La CI standard effectue
+uniquement le contrôle de schéma et de données.
+
+Un retour sur la sauvegarde initiale perd les changements postérieurs à la
 copie. En production, geler les écritures, contrôler les verrous et
 réconcilier la piste d'audit avant de rouvrir le service.
+
+## Périmètre des essais locaux
+
+| Composant | Exercice | Limite |
+|---|---|---|
+| Contrôle d'accès | Vrai Keycloak de développement, Chrome et certificats de test | Les profils de jobs GitHub, GitLab et Kubernetes utilisent des claims synthétiques. |
+| Bases | PostgreSQL, ClickHouse HTTP et Native, Apache Doris dans Docker | Le test nommé `mysql_live` utilise Doris. Aucun serveur MySQL généraliste ni Redis qualifié. |
+| Stockage | PostgreSQL, archivage sur MinIO, sauvegardes et restaurations locales | Pas de bascule d'un cluster géré ni de validation d'un compte AWS. |
+| SSH | OpenSSH système et client Rust vers le bastion | Cible russh simulée. |
+| Worker | Perte, reconnexion et refus d'une autre identité sur boucle locale | Pas de traversée de deux réseaux physiques. |
+| Charge | Trois vagues de 1 000 connexions simultanées, maintien de deux secondes | Cible d'écho locale. Aucune extrapolation à 10 000 sessions ou 72 heures. |
+
+Sur macOS, en profil de test Rust avec quatre threads Tokio et des lots de
+32 ouvertures, les trois vagues de 1 000 sessions ont atteint leur capacité
+en 130 à 155 ms. Le 95ᵉ percentile de la durée d’ouverture était compris
+entre 4,26 et 4,88 ms. À chaque vague, le relais a refusé la connexion
+supplémentaire avec `53300`, transmis 8 Kio dans chaque sens par session
+et accepté une reconnexion après libération des places.

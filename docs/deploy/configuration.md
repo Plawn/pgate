@@ -316,3 +316,15 @@ Variables du seul fichier de développement, pour la base `demo` :
 
 Une clé sans variable se règle dans `application-site.yaml`, où l'on peut
 aussi écrire ses propres `${…}`.
+
+## Contrat de configuration
+
+Les tests `config_schema` chargent les valeurs absentes, vides et invalides
+avec les types Rust réellement utilisés. Le test
+`dev_configuration_matches_the_schema` passe aussi par le chargement r2e.
+Une dérivation automatique avec `schemars` demanderait des descriptions
+spécifiques pour les clés vides transformées en absence, les niveaux ACR
+sous forme scalaire ou liste, les secrets et la substitution des variables
+d'environnement. Conserver ces tests comme référence. Une description
+JSON Schema destinée à l'éditeur devra accepter et refuser le même corpus
+avant de devenir un critère bloquant.

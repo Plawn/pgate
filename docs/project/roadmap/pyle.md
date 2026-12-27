@@ -8,26 +8,29 @@ Une ligne qui regroupe plusieurs livrables reste ouverte tant qu’il en manque.
 
 | Lot | Livré et testé localement | Prochaine vérification ou limite |
 |---|---|---|
-| 1. Qualité | Inventaire des 40 tests d’intégration du proxy, contrôles de dépendances, actions épinglées, masquage des secrets serveur, tests SSO Chrome avec Keycloak, [référence Clap](../../reference/cli.md) et [migration Pyle](../../deploy/migration-pyle.md). | Étendre les fixtures communes, les contrôles de secrets côté client et les contrats de schéma. Tester l’installation signée et le retour arrière sur chaque OS. |
-| 2. Politiques et SSH | Évaluateurs SQL et SSH, tests génératifs, [simulation, diff, rejeu et explication](../../access/policy-review.md). [Client OpenSSH réel](../../usage/ssh.md) avec cible simulée. | Le rejeu se limite aux ouvertures PostgreSQL et signale les historiques incomplets. Observation en ligne, serveur OpenSSH réel et rejeu terminal à qualifier. |
-| 3. Audit | [Reçus PostgreSQL signés](../../observability/strict.md) avant transfert, vérification hors ligne, coupure réseau, reprise sur nouvelle session, budget épuisé et détection de reçus modifiés ou manquants. | La [file de la base d’état](../../observability/audit.md) reprend après redémarrage avec déduplication et métriques. Rapport de contrôle signé et masquage disponibles. Transfert des reçus vers S3, panne de volume réelle et coût à mesurer. |
-| 4 à 6 | Les droits et parcours existants restent en place. | Délégation CI et agents, worker réseau, gouvernance et protocoles additionnels à implémenter. |
+| 1. Qualité | [Migration Pyle](../../deploy/migration-pyle.md), 40 tests d’intégration du proxy, dépendances et actions contrôlées, secrets serveur et jetons OIDC client, SSO Chrome, contrats versionnés et [référence Clap](../../reference/cli.md). | Finir la mutualisation des fixtures et la protection des secrets. Valider le schéma de configuration, les installateurs et le retour arrière sur chaque OS. |
+| 2. Politiques et SSH | Évaluateurs SQL et SSH, tests génératifs, [simulation, diff, rejeu, explication et observation](../../access/policy-review.md). [Client OpenSSH réel](../../usage/ssh.md) avec cible simulée. | Le rejeu et l’observation des accès concernent les ouvertures PostgreSQL. Qualifier la cible OpenSSH et le rejeu de terminal. |
+| 3. Audit | [Reçus PostgreSQL signés](../../observability/strict.md) avant transfert, rapport de vérification signé, [file persistante](../../observability/audit.md) avec reprise, déduplication et métriques, masquage SQL et terminal, export S3 avec Object Lock testé sur MinIO. | Qualifier le stockage sur AWS, éprouver une panne de volume réelle et mesurer le coût. |
+| 4. Délégation | [Identités de jobs](../../usage/workloads.md) sur instance dédiée et [délégation PostgreSQL](../../usage/cli-run.md) limitée à un rôle de lecture. | Essais chez les fournisseurs, isolation du poste et approbations par opération. |
+| 5. Réseaux privés | [Prototype de worker PostgreSQL](../../deploy/worker.md) en TLS mutuel, tests de déconnexion et [restauration de la base d’état](../../deploy/resilience.md). | Deux réseaux réels, bascule, déploiement progressif et endurance. |
+| 6. Gouvernance et protocoles | [Console](../../observability/console.md) en lecture seule par défaut, actions configurables, inventaire filtré et relecture des archives. [Revue des droits temporaires](../../access/policy-review.md) avec registre indépendant. | Suivi SSH en temps réel, simulation pour un tiers, découverte et nouveaux protocoles. |
 
 ### Résultats locaux sur macOS
 
-- Le workspace Rust compte 564 tests réussis et 45 ignorés au passage
+- Le workspace Rust compte 593 tests réussis et 47 ignorés au passage
   standard. Les 40 tests d’intégration réservés du proxy sont passés
-  séparément, ainsi que le test de consommation concurrente du challenge.
-  Les deux cibles Rust du serveur compilent ce dernier test à partir de la
-  même source. Les essais du trousseau réel et de la Secure Enclave restent
-  hors de cette exécution.
-- Les 9 tests Bun et la construction de la console passent. Chrome vérifie
+  séparément, ainsi que les deux tests serveur sur base isolée (consommation
+  concurrente d’un challenge et reprise après perte d’un accusé de réception).
+  Ces deux tests sont compilés chacun dans deux cibles. Restent deux tests
+  du trousseau réel et un de la Secure Enclave.
+- Les 11 tests Bun et la construction de la console passent. Chrome vérifie
   les réponses 403 et 200 des comptes de démonstration via Keycloak,
-  le contraste à la connexion et la navigation au clavier vers l’audit.
-- Les 13 migrations SQL sont identiques à celles du commit initial.
-  Une sauvegarde de la base de test a été restaurée dans une base séparée.
-  Le test de lecture des sessions depuis deux instances y passe.
-  Cette vérification ne couvre pas le retour à l’ancien binaire.
+  le contraste à la connexion et la navigation au clavier vers les ressources
+  et l’audit.
+- Les 13 migrations SQL historiques sont inchangées. Sur des données de test,
+  le passage de la version 13 à la 14, les restaurations des deux sauvegardes
+  et le retour à la version 13 ont réussi. Le binaire local
+  `pgated 0.1.3` a redémarré sur la copie restaurée.
 - Formatage, Clippy, compilation du moniteur Swift, construction mdBook,
   actionlint, ShellCheck, Gitleaks, cargo-deny et cargo-audit vérifiés.
   Deux avertissements de maintenance restent suivis. La CI hébergée et
@@ -38,12 +41,13 @@ Une ligne qui regroupe plusieurs livrables reste ouverte tant qu’il en manque.
 - `cargo test --workspace --locked` exécute les tests ordinaires. La liste
   des 40 tests réservés aux environnements externes se contrôle avec
   `python3 scripts/integration-tests.py inventory`. Les tests du trousseau,
-  du matériel et de consommation concurrente d’un challenge sont distincts.
+  du matériel et les deux tests serveur sur base isolée sont distincts.
+  Sur la pile dédiée, lancer aussi `python3 scripts/state-recovery.py`.
 - Sur la pile de développement dédiée, utiliser `python3 scripts/integration-tests.py compose`
   puis `python3 scripts/console-e2e.py`. Construire la console avant le serveur.
   Les groupes `engines` et `devices` sont lancés par les scripts de bout en bout
   avec leurs services dédiés. Le job de capacité est planifié et manuel.
-- Essai de capacité local limité à deux vagues de 32 connexions. Les cibles
+- Le relais local a tenu trois vagues de 1 000 connexions simultanées. Les cibles
   de 10 000 sessions et de 72 h restent à mesurer.
 - Les contrôles de configuration, de chaîne d’approvisionnement et leurs
   limites sont décrits dans le [modèle de sécurité](../security.md).
@@ -63,8 +67,6 @@ expliquer la décision, révoquer l'accès et vérifier ce qui a été exécuté
 | 5. Réseaux privés | P1 | Connexion sortante depuis un réseau distant | Lots 2 et 3, indépendant du lot 4 |
 | 6. Gouvernance et protocoles | P2 | Administration interactive et nouvelles cibles selon la demande | Lots 2 et 3, lot 5 pour les cibles distantes |
 
-Commencer par **recenser et exécuter les tests ignorés**, **introduire un type
-pour les secrets**, puis **figer le comportement SQL et SSH avant extraction**.
 P0 à P2 indiquent l'ordre proposé, sans engagement de calendrier.
 
 ## Ce qu'il faut préserver
@@ -98,10 +100,11 @@ P0 à P2 indiquent l'ordre proposé, sans engagement de calendrier.
   les tests du client, du TPM et ceux propres à chaque OS.
 - [x] Publier la liste des tests attendus, exécutés, ignorés et en échec.
   Faire échouer le job si un test obligatoire disparaît ou si son prérequis manque.
-- [ ] Extraire dans `pyle-testkit` les fixtures réellement communes à la CLI,
-  au SDK et au proxy. Mutualiser identités, certificats, OIDC, faux PostgreSQL,
-  S3 et SSH. Ajouter un relais TCP de test capable de couper les connexions
-  actives, de refuser les suivantes puis de rétablir le trafic.
+- [x] Mutualiser dans `pyle-testkit` la création des autorités de test et le
+  relais TCP `Switch` qui coupe les connexions actives, refuse les suivantes
+  puis rétablit le trafic.
+- [ ] Extraire les autres fixtures communes à la CLI, au SDK et au proxy
+  pour les identités, OIDC, les faux serveurs PostgreSQL, S3 et SSH.
 
 **Validation.** Simuler une coupure pendant une session, vérifier la décision
 et la reprise sans temporisation arbitraire. Montrer qu'un prérequis absent
@@ -109,8 +112,11 @@ fait échouer le job prévu. Conserver le rapport des pilotes SQL réels.
 
 ### 1.2. Secrets, dépendances et conventions Rust
 
-- [ ] Évaluer `secrecy::SecretString` et `zeroize`. Migrer les mots de passe,
-  jetons, secrets OIDC et webhooks, URL sensibles et clés PEM en mémoire.
+- [x] Introduire `secrecy` et `zeroize` pour les secrets de configuration
+  serveur, les jetons OIDC du client et les vérificateurs PKCE. L’accès
+  explicite aux jetons change le code des appelants Rust du SDK.
+- [ ] Achever l’inventaire et la migration des mots de passe, jetons,
+  secrets OIDC et webhooks, URL sensibles et clés PEM en mémoire.
   Distinguer une clé de son chemin. Rendre l'accès explicite et éviter la
   sérialisation implicite. Garder les formats réseau et disque nécessaires
   dans des types dédiés.
@@ -121,9 +127,11 @@ fait échouer le job prévu. Conserver le rapport des pilotes SQL réels.
   Épingler les outils et actions de CI. Documenter les choix de dépendances,
   sources et licences. Pour chaque exception, prévoir une justification,
   une condition de retrait et une date de réexamen.
-- [ ] Garder `unsafe_code = "forbid"`. Introduire par crate les contrôles
-  Clippy sur `unwrap`, `dbg!`, `todo!`, les sorties standard et les règles
-  `pedantic` pertinentes. Autoriser les exceptions locales motivées dans les tests.
+- [x] Garder `unsafe_code = "forbid"` et interdire `dbg!` et `todo!` dans le
+  workspace. Interdire `unwrap` et les impressions sur les flux standard
+  hors tests dans les crates de politique, d’audit et de fixtures.
+- [ ] Étendre ces contrôles par crate, avec les règles `pedantic` pertinentes.
+  Autoriser les exceptions locales motivées dans les tests.
   Activer le contrôle des implémentations de `Debug` après la migration des secrets.
 
 **Validation.** Les tests de masquage passent avec des secrets imbriqués.
@@ -132,13 +140,14 @@ verte sans désactiver globalement une catégorie d'avertissements.
 
 ### 1.3. Contrats, documentation et interfaces
 
-- [ ] Générer la référence CLI depuis Clap et faire vérifier sa fraîcheur en CI.
-  Conserver les guides manuels. Évaluer `schemars` pour la configuration et
-  tester les valeurs par défaut et désérialisations personnalisées contre le schéma.
-- [ ] Comparer les contrats de l'API HTTP, des sorties JSON, du MCP et des
+- [x] Générer la référence CLI depuis Clap et faire vérifier sa fraîcheur en CI.
+  Conserver les guides manuels et [évaluer `schemars`](../../deploy/configuration.md).
+- [ ] Comparer les valeurs par défaut et désérialisations personnalisées du
+  vrai parseur à un schéma JSON publiable.
+- [x] Comparer les contrats de l'API HTTP, des sorties JSON, du MCP et des
   enregistrements à des exemples versionnés. Versionner l'enveloppe d'audit.
   Relire les anciennes sessions et expliciter toute rupture de compatibilité.
-- [ ] Centraliser le rendu CLI, garder stdout exploitable par les scripts et
+- [x] Centraliser le rendu CLI, garder stdout exploitable par les scripts et
   les diagnostics sur stderr. Tester les codes de sortie, les flux redirigés,
   `NO_COLOR` et les erreurs qui indiquent la prochaine action.
 - [x] Ajouter des tests navigateur de la console avec SSO, visibilité selon
@@ -149,11 +158,12 @@ un diff exploitable en CI. Les exemples publiés se chargent avec le vrai parseu
 
 ### 1.4. Passer de pgate à Pyle
 
-- [ ] Renommer les crates et les binaires, y compris les ajouts SSH. Mettre
+- [x] Renommer les crates et les binaires, y compris les ajouts SSH. Mettre
   à jour les références à `pyle`, `pyled`,
   `pyle-agent`, `pyle-session`, la console, les intégrations, les images,
-  les tableaux de bord, les installateurs et les exemples. Vérifier les noms
-  de distribution avant publication. Garder les URL du dépôt actif jusqu'à sa migration.
+  les tableaux de bord, les installateurs et les exemples.
+  Garder les URL du dépôt actif jusqu'à sa migration.
+- [ ] Vérifier les noms de distribution avant publication.
 - [x] Publier le passage de `.pgate.toml`, `~/.pgate`, `PGATE_*` et de la
   section YAML `pgate` vers leurs équivalents Pyle. Définir la priorité
   en cas de doublon. Prévoir la migration des politiques MDM, du trousseau,
@@ -162,9 +172,10 @@ un diff exploitable en CI. Les exemples publiés se chargent avec le vrai parseu
   Calculer la place du nom du client MCP à partir de la limite de 63 octets
   et du préfixe réel. Réserver séparément les variables `PG*` de libpq et
   `PYLE_*` dans les noms de variables injectées par `run`.
-- [ ] Préserver les migrations SQL déjà appliquées, les tables et les canaux
+- [x] Préserver les migrations SQL déjà appliquées, les tables et les canaux
   de notification existants. Vérifier la lecture des archives et le retour
   arrière sur une copie de la base d'état.
+- [x] Refaire le retour arrière en démarrant le binaire historique.
 
 **Validation.** Tester installation vierge et mise à jour sur Linux, macOS
 et Windows. Vérifier qu'un poste administré conserve ses restrictions,
@@ -174,17 +185,17 @@ qu'une reconnexion fonctionne et que la révocation atteint toutes les instances
 
 ### 2.1. Extraire `pyle-policy`
 
-- [ ] Capturer les décisions actuelles de `policy/decide.rs` et de
+- [x] Capturer les décisions actuelles de `policy/decide.rs` et de
   `ssh/policy.rs`. Couvrir les rôles implicites, les groupes multiples,
   les demandes en attente, l'expiration et les restrictions de redirection.
 - [x] Isoler un évaluateur sans réseau, SQLx, Tokio ni r2e. Lui fournir
   l'identité, la cible typée, les règles, les droits temporaires et l'heure.
   Garder les contraintes de chaque protocole dans des modules distincts.
   Laisser le chargement, le stockage et le rechargement dans le serveur.
-- [ ] Distinguer accord, demande possible et refus. Produire les motifs à
+- [x] Distinguer accord, demande possible et refus. Produire les motifs à
   partir du même calcul. Limiter les explications visibles selon les droits
   pour éviter de révéler les ressources cachées.
-- [ ] Proposer `pyle explain`, `doctor`, `policy test`, `who-can` et `what-can`.
+- [x] Proposer `pyle explain`, `doctor`, `policy test`, `who-can` et `what-can`.
   Ajouter un diff avant application, un rejeu sur les sessions passées,
   un mode d'observation sans effet sur les accès et des suggestions
   de réduction des droits inutilisés. Signaler les données historiques manquantes.
@@ -220,9 +231,12 @@ session révoquée s'arrête, ses redirections aussi, et son rejeu reste lisible
 - [x] Ajouter une file persistante bornée, la reprise après redémarrage,
   la déduplication et des métriques de retard, saturation et perte. Distinguer
   panne de l'archive distante et impossibilité d'écrire localement.
-- [ ] Signer et chaîner les lots avec des mécanismes éprouvés. Ajouter
+- [x] Signer et chaîner les reçus locaux PostgreSQL. Ajouter
   `pyle audit verify` pour contrôler les signatures, l'ordre et les lacunes.
-  Maintenir S3 Object Lock, la rotation des clés, les exports SIEM et la
+- [x] Transférer les journaux signés par session vers S3 avec Object Lock.
+  Vérifier la rétention et le contenu de la version déposée, y compris à la
+  reprise. La collecte est à planifier séparément du serveur.
+- [ ] Qualifier ensemble la rotation des clés, les exports SIEM et la
   corrélation entre utilisateur, appareil, processus, demande et session.
 - [x] Définir la rétention et le masquage des littéraux SQL, commandes et
   données de terminal. Ne pas archiver les lignes de résultats. Produire
@@ -235,14 +249,17 @@ Mesurer le surcoût des deux modes et vérifier des archives de référence.
 
 ## Lot 4 — Déléguer des droits limités
 
-- [ ] **CI et services.** Accepter les identités OIDC de GitHub Actions,
+- [x] **CI et services.** Accepter les identités OIDC de GitHub Actions,
   GitLab CI et comptes de service Kubernetes. Vérifier les attributs attendus
   du dépôt, de la branche et de l'environnement. Émettre un accès court lié
   au job, utilisable avec `pyle run`, et tracer dépôt, commit et exécution.
-- [ ] **Agents IA.** Dériver une session plus courte du login d'une personne
-  ou d'un service. Inscrire la délégation côté serveur. Un nom d'application
-  déclaré par le client reste informatif. Restreindre les cibles et rôles,
-  journaliser les deux identités et révoquer les sessions dérivées avec le parent.
+- [ ] Qualifier les profils de jobs avec les trois fournisseurs réels.
+- [x] **Agents IA.** Dériver du login humain un certificat plus court pour
+  une seule cible PostgreSQL et un rôle permanent de lecture. Vérifier la
+  portée côté serveur, tracer le parent et le numéro de certificat délégué
+  et propager le verrou du parent. Le nom d’application reste déclaratif.
+- [ ] Ajouter un registre de délégations indépendant du certificat et de
+  l’audit, puis qualifier la délégation de service et le parcours MCP.
 - [ ] **Postes.** Relier cette délégation à l'[agent local](../../usage/agent.md),
   aux exécutables autorisés, au TPM, aux certificats MDM, à la quarantaine
   et aux confirmations Touch ID ou Windows Hello selon la plateforme.
@@ -261,14 +278,14 @@ avec un vrai client MCP et un job CI réel avant d'annoncer leur compatibilité.
 
 ## Lot 5 — Étendre le déploiement aux réseaux privés
 
-- [ ] Prototyper un worker facultatif qui ouvre une connexion sortante vers
+- [x] Prototyper un worker facultatif qui ouvre une connexion sortante vers
   `pyled`. Garder le trajet direct existant. Définir l'enrôlement, la rotation,
   la révocation, la sélection des cibles, la portée des secrets et l'audit.
 - [ ] Tester plusieurs réseaux, la perte d'un worker, la bascule de la base
   d'état, la sauvegarde, la restauration et les mises à jour progressives.
   Compléter les [exercices de reprise](../../deploy/resilience.md) par les
   objectifs internes de 72 h d'endurance et de montée à 10 000 sessions.
-- [ ] Évaluer Helm et Terraform en complément de Docker et Swarm. Distinguer
+- [x] Évaluer Helm et Terraform en complément de Docker et Swarm. Distinguer
   dans la matrice de validation les simulateurs, les déploiements réels,
   les fournisseurs OIDC et les services cloud effectivement essayés.
 
@@ -278,13 +295,19 @@ après reconnexion. Publier les capacités mesurées et les conditions du test.
 
 ## Lot 6 — Gouvernance et nouveaux protocoles
 
-- [ ] **Console.** Garder la lecture seule par défaut. Ajouter par permission
-  les demandes et approbations, l'arrêt de session, le suivi SSH en direct,
-  le rejeu, la recherche d'audit, le simulateur, les tableaux de bord et
-  l'inventaire des ressources découvertes. Partager l'API avec la CLI et Terraform.
-- [ ] **Gouvernance.** Prévoir des revues périodiques des droits et un accès
+- [x] **Console.** Garder la lecture seule par défaut. Ajouter par permission
+  les demandes et approbations, l'arrêt de session, la relecture des
+  segments archivés, la recherche d'audit, le tableau de bord des sessions
+  et les ressources visibles via l’API commune à la CLI.
+- [ ] Ajouter le suivi SSH en direct, le simulateur pour un tiers, l’inventaire
+  des ressources découvertes et une intégration Terraform.
+- [x] **Gouvernance.** Prévoir des revues périodiques des droits et un accès
   d'urgence motivé, limité dans le temps, signalé et revu après usage.
   Soumettre les élargissements de droits à une revue de leur impact.
+  Le dispositif repose sur un rôle temporaire avec approbateur, des alertes
+  à configurer et les contrôles hors ligne `policy review` et
+  `policy diff --require-review`. Le site doit organiser les revues et
+  protéger le registre.
 - [ ] **Compatibilité.** Prioriser MySQL généraliste et Redis/Valkey, puis
   Kubernetes. Réévaluer l'inspection de ClickHouse Native avec la
   [feuille de route multi-moteur](multi-engines.md). Selon la demande,

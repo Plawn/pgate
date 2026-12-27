@@ -42,7 +42,7 @@ impl RequestsController {
         Json(body): Json<AccessRequestBody>,
     ) -> Result<Json<AccessRequest>, HttpError> {
         self.user
-            .check_console(&self.locks, crate::console::Action::Request)?;
+            .check_action(&self.locks, crate::console::Action::Request)?;
         let requester = caller(&self.user, &self.locks)?;
         let new = NewAccessRequest::try_from(body)
             .map_err(|error| HttpError::bad_request(error.to_string()))?;
@@ -81,7 +81,7 @@ impl RequestsController {
     #[guard(ApiRateLimit::spec())]
     async fn approve(&self, Path(id): Path<String>) -> Result<Json<AccessRequest>, HttpError> {
         self.user
-            .check_console(&self.locks, crate::console::Action::Decide)?;
+            .check_action(&self.locks, crate::console::Action::Decide)?;
         let approver = caller(&self.user, &self.locks)?;
         let decided = self
             .requests
@@ -100,7 +100,7 @@ impl RequestsController {
         Json(body): Json<DenyBody>,
     ) -> Result<Json<AccessRequest>, HttpError> {
         self.user
-            .check_console(&self.locks, crate::console::Action::Decide)?;
+            .check_action(&self.locks, crate::console::Action::Decide)?;
         let approver = caller(&self.user, &self.locks)?;
         // A blank reason is a reason left out.
         let note = match body.reason.as_deref().map(str::trim) {

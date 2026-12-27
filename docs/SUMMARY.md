@@ -12,6 +12,7 @@
   - [MDM macOS, certificats machine et `.pkg`](usage/macos-mdm.md)
   - [Démon local `pyle-agent`](usage/agent.md)
   - [`pyle run`](usage/cli-run.md)
+  - [Identités de jobs OIDC](usage/workloads.md)
   - [Sorties JSON](usage/cli-json.md)
   - [Administration](usage/cli-admin.md)
 - [Bastion SSH](usage/ssh.md)

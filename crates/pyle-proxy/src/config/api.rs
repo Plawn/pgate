@@ -9,6 +9,8 @@ use super::unset;
 #[derive(Deserialize, Clone, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuthSettings {
+    /// Dedicated machine-only OIDC deployment. No human fallback.
+    pub workload: Option<crate::security::Workload>,
     /// Expected `iss`: the OIDC issuer URL, exactly as the IdP advertises it.
     pub issuer: String,
     /// JWKS endpoint; defaults to `<issuer>/protocol/openid-connect/certs` (Keycloak).
@@ -40,6 +42,7 @@ pub struct AuthSettings {
 impl Default for AuthSettings {
     fn default() -> Self {
         Self {
+            workload: None,
             issuer: String::new(),
             jwks_url: None,
             audience: "pyle-api".into(),

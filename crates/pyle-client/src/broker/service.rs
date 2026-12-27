@@ -40,15 +40,15 @@ impl FromStr for Grant {
         })
     }
 }
-struct Snapshot {
-    credentials: session::Credentials,
-    databases: Vec<DatabaseAccess>,
+pub(super) struct Snapshot {
+    pub(super) credentials: session::Credentials,
+    pub(super) databases: Vec<DatabaseAccess>,
 }
 impl Snapshot {
-    fn expires(&self) -> u64 {
+    pub(super) fn expires(&self) -> u64 {
         unix_secs(self.credentials.certificate.not_after)
     }
-    fn permitted(&self, db: &DatabaseName, role: &RoleName, protocol: Protocol) -> bool {
+    pub(super) fn permitted(&self, db: &DatabaseName, role: &RoleName, protocol: Protocol) -> bool {
         let now = unix_secs(SystemTime::now());
         self.expires() > now
             && self.databases.iter().any(|d| {
@@ -66,13 +66,13 @@ impl Snapshot {
     }
 }
 type Current = Arc<RwLock<Snapshot>>;
-/// Supplied only by the agent. Existing leases follow certificate rotation.
+/// A scoped in-memory identity. Agent leases also follow certificate rotation.
 pub struct LiveIdentity {
-    current: Current,
-    ca: Option<String>,
-    database: DatabaseName,
-    role: RoleName,
-    protocol: Protocol,
+    pub(super) current: Current,
+    pub(super) ca: Option<String>,
+    pub(super) database: DatabaseName,
+    pub(super) role: RoleName,
+    pub(super) protocol: Protocol,
 }
 impl LiveIdentity {
     pub(crate) fn config(&self) -> Result<ClientConfig> {

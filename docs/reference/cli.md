@@ -885,14 +885,17 @@ Options:
       --profile <PROFILE>
           Profile to use (one per server). Defaults to `PYLE_PROFILE`, then to the server of the project file, then to the last login
 
+      --workload-server <URL>
+          Read one short-lived OIDC token from stdin, with no saved login. Pin the control API URL and specify a role for every database
+
+      --json
+          Output for programs: one JSON document on stdout, errors as JSON on stderr (docs/usage/cli-json.md)
+
       --role <ROLE>
           Role to connect as, with one database. Defaults to PYLE_ROLE, then to the role of the project file
 
       --env <DATABASE=VARIABLE>
           The variable that receives the URL of one database, for this run
-
-      --json
-          Output for programs: one JSON document on stdout, errors as JSON on stderr (docs/usage/cli-json.md)
 
       --env-name <VARIABLE>
           The variable that receives the URL, with one database

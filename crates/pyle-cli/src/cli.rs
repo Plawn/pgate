@@ -95,6 +95,10 @@ pub enum Command {
     /// Run a command with a tunnel to each of its databases, their URLs in
     /// its environment: `pyle run -- npm run dev`.
     Run {
+        /// Read one short-lived OIDC token from stdin, with no saved login.
+        /// Pin the control API URL and specify a role for every database.
+        #[arg(long, value_name = "URL")]
+        workload_server: Option<String>,
         /// Aliases of the project file or database names. Without one, the
         /// database of PYLE_DATABASE, else every database of the project.
         databases: Vec<String>,

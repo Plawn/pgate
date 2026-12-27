@@ -306,3 +306,65 @@ async fn enrolled_subject_must_prove_key_creation(app: TestApp, jwt: TestJwt) {
             .assert_forbidden();
     }
 }
+
+#[r2e::test(app=PyledApp,with=|b| b.override_bean(common::user_ca())
+    .override_bean(common::pg_tls()).override_bean(common::targets()).override_bean(common::store())
+    .override_config_value("pyle.console.enabled",false)
+    .override_config_value("pyle.auth.workload.provider","github")
+    .override_config_value("pyle.auth.workload.repository","org/app")
+    .override_config_value("pyle.auth.workload.repository_id","11")
+    .override_config_value("pyle.auth.workload.environment","prod")
+    .override_config_value("pyle.auth.workload.workflow_ref","release@main")
+    .override_config_value("pyle.auth.workload.branch","main")
+    .override_config_value("pyle.auth.workload.group","db-app-read"))]
+async fn workload_certificate_is_limited_to_the_run(
+    app: TestApp,
+    jwt: TestJwt,
+    #[inject] ca: UserCa,
+) {
+    let build = |branch: &str| {
+        jwt.token_builder("repo:org/app:environment:prod")
+            .claim("iat",now_secs())
+            .claim("repository", "org/app")
+            .claim("repository_id", "11")
+            .claim("environment", "prod")
+            .claim("workflow_ref", "release@main")
+            .claim("ref", branch)
+            .claim("event_name", "push")
+            .claim("sha", "a".repeat(40))
+            .claim("run_id", "20")
+            .claim("run_attempt", "1")
+            .claim("groups", json!(["db-app-write"]))
+            .client_roles("pyle-api", &["pyle-admin"])
+            .build()
+    };
+    let body = json!({"csr":common::csr()});
+    app.post("/api/v1/certs")
+        .bearer(&build("refs/heads/other"))
+        .json(&body)
+        .send()
+        .await
+        .assert_forbidden();
+    let bearer = build("refs/heads/main");
+    app.get("/api/v1/admin/locks")
+        .bearer(&bearer)
+        .send()
+        .await
+        .assert_forbidden();
+    let result = app
+        .post("/api/v1/certs")
+        .bearer(&bearer)
+        .json(&body)
+        .send()
+        .await;
+    result.assert_ok();
+    let issued: CertResponse = result.json();
+    let cert = ca
+        .trust()
+        .verify_pem(&issued.certificate, SystemTime::now())
+        .unwrap();
+    assert_eq!(cert.identity.sub, "gh:11:20:1");
+    assert_eq!(cert.identity.groups, ["db-app-read"]);
+    assert!(!cert.identity.is_admin);
+    assert!(cert.not_after.duration_since(UNIX_EPOCH).unwrap().as_secs() <= now_secs() + 300);
+}

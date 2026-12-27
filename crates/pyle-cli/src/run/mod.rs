@@ -30,6 +30,7 @@ use crate::tunnel::{self, ApplicationName, Listening, Tunnel};
 /// The command line of `pyle run`.
 pub struct Options {
     pub profile: Option<String>,
+    pub workload_server: Option<String>,
     /// Aliases or database names; none for those of the project.
     pub databases: Vec<String>,
     pub role: Option<String>,
@@ -55,25 +56,32 @@ pub fn run(context: &Context, options: Options) -> Result<()> {
     };
     let opened = plan::plan(asked, context.project()).map_err(usage)?;
 
-    // The certificate first: an expired one says so, whatever the databases.
-    let reach = |opened: &Opened| {
-        let profile = options.profile.clone();
-        db::access(profile, opened.database.clone(), opened.role.clone())
-    };
-    let accesses = opened.iter().map(reach).collect::<Result<Vec<Access>>>()?;
-    refuse_closed(options.profile, &opened)?;
-
-    let engines: Vec<_> = accesses.iter().map(|a| a.engine).collect();
-    let users: Vec<String> = accesses.iter().map(|access| access.user.clone()).collect();
-    let remaining = accesses.iter().map(|access| access.remaining).min();
-    let running = Running::default();
-    let runtime = tunnel::runtime()?;
-    let listening = runtime.block_on(async {
-        child::take_signals(&running)
-            .map_err(|e| fail(format!("cannot take the signals of the command: {e}")))?;
-        let mut listening = Vec::new();
-        for access in accesses {
-            let tunnel = Tunnel {
+    let (tunnels, remaining) = if let Some(server) = &options.workload_server {
+        use std::io::IsTerminal;
+        if std::io::stdin().is_terminal() {
+            return Err(usage("pipe one OIDC token into pyle run".into()));
+        }
+        let targets = opened
+            .iter()
+            .map(|o| {
+                let role = o.role.clone().ok_or_else(|| {
+                    usage("workload runs require an explicit role for every database".into())
+                })?;
+                Ok((o.database.clone(), role))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let (tunnels, left) =
+            pyle_client::broker::workload_tunnels(server, std::io::stdin().lock(), targets)?;
+        (tunnels, Some(left))
+    } else {
+        let reach =
+            |o: &Opened| db::access(options.profile.clone(), o.database.clone(), o.role.clone());
+        let accesses = opened.iter().map(reach).collect::<Result<Vec<Access>>>()?;
+        refuse_closed(options.profile, &opened)?;
+        let left = accesses.iter().map(|access| access.remaining).min();
+        let tunnels = accesses
+            .into_iter()
+            .map(|access| Tunnel {
                 protocol: access.engine.default_protocol(),
                 engine: access.engine,
                 profile_server: access.profile.server.clone(),
@@ -85,7 +93,19 @@ pub fn run(context: &Context, options: Options) -> Result<()> {
                 database: access.database.into_string(),
                 user: access.user,
                 application: ApplicationName::cli("run"),
-            };
+            })
+            .collect();
+        (tunnels, left)
+    };
+    let engines: Vec<_> = tunnels.iter().map(|t| t.engine).collect();
+    let users: Vec<String> = tunnels.iter().map(|t| t.user.clone()).collect();
+    let running = Running::default();
+    let runtime = tunnel::runtime()?;
+    let listening = runtime.block_on(async {
+        child::take_signals(&running)
+            .map_err(|e| fail(format!("cannot take the signals of the command: {e}")))?;
+        let mut listening = Vec::new();
+        for tunnel in tunnels {
             let bind = SocketAddr::from(([127, 0, 0, 1], 0));
             listening.push(Listening::open(tunnel, bind).await?);
         }
@@ -116,6 +136,10 @@ pub fn run(context: &Context, options: Options) -> Result<()> {
     let program = options.command.first().cloned().unwrap_or_default();
     let mut command = child::command(&options.command, env::variables(&locals))
         .ok_or_else(|| usage("which command? give it after `--`".to_owned()))?;
+
+    if options.workload_server.is_some() {
+        command.stdin(std::process::Stdio::null());
+    }
 
     // The tunnels and the signals, on their thread until the process ends.
     std::thread::spawn(move || {

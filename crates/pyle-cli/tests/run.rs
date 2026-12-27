@@ -264,3 +264,37 @@ fn the_command_line_and_the_login_are_checked_first() {
     let expired = shell(&home, &["demo"], "true").output().unwrap();
     assert_fails_as(&expired, 3, "expired");
 }
+
+#[test]
+fn workload_run_has_no_saved_profile_or_child_bearer() {
+    use std::io::Write;
+    let stub = Stub::start();
+    let pyled = FakePyled::start(&stub.ca_pem);
+    stub.state().proxy = pyled.advertised();
+    stub.state().databases = json!([{"name":"demo","roles":["demo_ro"]}]);
+    let home = Home::new("run-workload");
+    for role in ["demo_ro", "other"] {
+        let issued = stub.state().issue_tokens();
+        let token = issued["access_token"].as_str().unwrap();
+        let mut child = shell(
+            &home,
+            &["demo", "--role", role, "--workload-server", &stub.url()],
+            "if read line; then exit 90; fi; echo \"$PGDATABASE $PGUSER\"",
+        )
+        .env("PYLE_KEY_STORE", "memory")
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+        writeln!(child.stdin.take().unwrap(), "{token}").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(!text(&output.stderr).contains(token));
+        if role == "demo_ro" {
+            assert_success(&output);
+            assert_eq!(lines(&output), ["demo demo_ro"]);
+        } else {
+            assert!(!output.status.success());
+            assert!(output.stdout.is_empty());
+        }
+        assert!(!home.profile("default").exists());
+    }
+}

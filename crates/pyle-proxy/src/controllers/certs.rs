@@ -57,7 +57,7 @@ impl CertsController {
         headers: HeaderMap,
         Json(body): Json<CertBody>,
     ) -> Result<(StatusCode, Json<Issuance>), HttpError> {
-        self.issue_certificate(self.user.identity(), self.user.issued_at(), peer, headers, body)
+        self.issue_certificate(&self.user, peer, headers, body)
             .await
     }
 
@@ -74,7 +74,7 @@ impl CertsController {
         if body.device.is_none() {
             return Err(HttpError::bad_request("device proof required"));
         }
-        self.issue_certificate(self.user.identity(), self.user.issued_at(), peer, headers, body)
+        self.issue_certificate(&self.user, peer, headers, body)
             .await
     }
 
@@ -135,12 +135,13 @@ fn client_ip(trust_forwarded_for: bool, headers: &HeaderMap, peer: PeerAddr) -> 
 impl CertsController {
     async fn issue_certificate(
         &self,
-        identity: &pyle_common::Identity,
-        token_issued_at: u64,
+        caller: &PyleIdentity,
         peer: PeerAddr,
         headers: HeaderMap,
         body: CertBody,
     ) -> Result<(StatusCode, Json<Issuance>), HttpError> {
+        let identity = caller.identity();
+        let token_issued_at = caller.issued_at();
         let client_ip = client_ip(self.settings.api.trust_forwarded_for, &headers, peer)
             .map(|ip| ip.to_string())
             .unwrap_or_else(|| "unknown".into());
@@ -219,10 +220,24 @@ impl CertsController {
             Some(secs) => Duration::from_secs(secs.get()).min(max_ttl),
         };
 
+        let now = std::time::SystemTime::now();
+        let ttl = if let Some(job) = &caller.job {
+            let seconds = now
+                .duration_since(UNIX_EPOCH)
+                .map_err(|_| HttpError::forbidden("invalid clock"))?
+                .as_secs();
+            let remaining = job.expires.saturating_sub(seconds);
+            if remaining == 0 {
+                return Err(HttpError::forbidden("workload login expired"));
+            }
+            ttl.min(Duration::from_secs(remaining))
+        } else {
+            ttl
+        };
         let issued = self
             .ca
             .authority()
-            .sign_csr(&request.csr, identity, ttl)
+            .sign_csr_at(&request.csr, identity, ttl, now)
             .map_err(|error| match error {
                 CaError::InvalidCsr(_) | CaError::InvalidRequest(_) => {
                     HttpError::bad_request(error.to_string())
@@ -247,6 +262,9 @@ impl CertsController {
         tracing::info!(
             target: "pyle::audit",
             event = "cert_issued",
+            workload_source = caller.job.as_ref().map(|j| j.source.as_str()),
+            workload_commit = caller.job.as_ref().and_then(|j| j.commit.as_deref()),
+            workload_run = caller.job.as_ref().map(|j| j.run.as_str()),
             sub = %identity.sub,
             username = %identity.username,
             device_id=identity.device.as_ref().map(|d|d.id.as_str()),

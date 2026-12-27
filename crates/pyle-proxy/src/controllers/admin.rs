@@ -239,7 +239,7 @@ impl AdminController {
     #[guard(ApiRateLimit::spec())]
     async fn kill(&self, Path(id): Path<String>) -> Result<Json<SessionInfo>, HttpError> {
         self.user
-            .check_console(&self.locks, crate::console::Action::CloseSession)?;
+            .check_action(&self.locks, crate::console::Action::CloseSession)?;
         let author = admin(&self.user, &self.locks)?;
         let all = self.sessions.all().await.map_err(store_error)?;
         let session = all

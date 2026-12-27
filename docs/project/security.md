@@ -211,3 +211,11 @@ cliente, le compte système et la destination d’un transfert sont contrôlés
 séparément. Un tunnel autorisé donne accès au service distant sans inspection
 de son protocole. Les entrées de terminal peuvent contenir des secrets.
 Conserver la capture de saisie désactivée sauf besoin explicite.
+
+## Émetteur de jobs
+
+Le [mode workload](../usage/workloads.md) réserve l'instance à un émetteur
+et à une seule règle d'identité. Le dépôt ou le compte, les droits de
+modification du workflow, le runner et le groupe configuré deviennent une
+frontière de confiance. La fenêtre est liée à l'émission initiale. Il faut
+isoler la CA, les cibles et le stockage de cette instance.

@@ -5,7 +5,9 @@
 //! The identity comes from the token and from nothing else: no handler reads
 //! a user name or a group from the request.
 
+mod workload;
 use std::sync::Arc;
+pub use workload::Workload;
 
 use pyle_common::{Acr, Authentication, Identity};
 use r2e::prelude::*;
@@ -23,6 +25,8 @@ use crate::config::PyleSettings;
 pub struct PyleIdentity {
     identity: Identity,
     #[serde(skip)]
+    pub(crate) job: Option<workload::Job>,
+    #[serde(skip)]
     pub(crate) console: Option<crate::console::Permissions>,
     roles: Vec<String>,
     issued_at: u64,
@@ -36,11 +40,16 @@ pub struct PyleIdentity {
 }
 
 impl PyleIdentity {
-    pub(crate) fn check_console(
+    pub(crate) fn check_action(
         &self,
         locks: &crate::locks::Locks,
         action: crate::console::Action,
     ) -> Result<(), HttpError> {
+        if self.job.is_some() {
+            return Err(HttpError::forbidden(
+                "workloads cannot manage requests or sessions",
+            ));
+        }
         if let Some(permissions) = &self.console {
             permissions.require(self, locks, action)?;
         }
@@ -108,6 +117,9 @@ impl PyleIdentity {
         claims: StandardClaims,
         auth: &crate::config::AuthSettings,
     ) -> Result<Self, HttpError> {
+        if let Some(config) = &auth.workload {
+            return config.authenticate(&claims, workload::now());
+        }
         // Roles of our own client (Keycloak) plus group-based admin mapping (Okta, Entra ID, etc.).
         let mut roles = claims.client_roles(&auth.audience).to_vec();
         let groups = extract_groups(&claims, &auth.groups_claim);
@@ -133,6 +145,7 @@ impl PyleIdentity {
         let identity = Identity::parse(claims.sub, username, groups)
             .map_err(|e| HttpError::unauthorized(format!("unusable token: {e}")))?;
         Ok(Self {
+            job: None,
             console: None,
             identity: identity
                 .with_admin(is_admin)
@@ -217,6 +230,16 @@ pub async fn create_jwt_validator(
     let auth = &settings.auth;
     if auth.issuer.is_empty() {
         return Err("pyle.auth.issuer is not set (the Keycloak realm URL)".into());
+    }
+    if auth.workload.is_some()
+        && (auth.jwks_url.is_none()
+            || !auth.issuer.starts_with("https://")
+            || auth.audience.trim().is_empty()
+            || auth.allow_insecure_jwks_url
+            || settings.ssh.enabled
+            || settings.console.enabled)
+    {
+        return Err("workload mode requires an HTTPS issuer, explicit JWKS URL, audience, disabled SSH and disabled console".into());
     }
     let mut config = SecurityConfig::new(auth.jwks_url(), &auth.issuer, &auth.audience)
         .with_leeway(auth.leeway_secs);

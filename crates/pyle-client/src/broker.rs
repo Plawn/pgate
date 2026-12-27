@@ -2,6 +2,8 @@
 //! the IPC boundary. There is deliberately no sign, export or HTTP pass-through.
 mod ipc;
 mod service;
+mod workload;
+pub use workload::workload_tunnels;
 mod unlock;
 use crate::{Result, fail, store::KeyStore, tunnel::Connection};
 pub(crate) use ipc::Stream;

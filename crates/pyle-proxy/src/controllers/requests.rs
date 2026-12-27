@@ -1,8 +1,8 @@
+use pyle_common::Identity;
 use pyle_common::access::reason;
 use pyle_common::api::{
     AccessRequest, AccessRequestBody, AccessRequestsResponse, DenyBody, NewAccessRequest,
 };
-use pyle_common::Identity;
 use r2e::prelude::*;
 use serde::Deserialize;
 
@@ -41,10 +41,16 @@ impl RequestsController {
         &self,
         Json(body): Json<AccessRequestBody>,
     ) -> Result<Json<AccessRequest>, HttpError> {
+        self.user
+            .check_console(&self.locks, crate::console::Action::Request)?;
         let requester = caller(&self.user, &self.locks)?;
         let new = NewAccessRequest::try_from(body)
             .map_err(|error| HttpError::bad_request(error.to_string()))?;
-        let request = self.requests.create(&requester, new).await.map_err(refusal)?;
+        let request = self
+            .requests
+            .create(&requester, new)
+            .await
+            .map_err(refusal)?;
         Ok(Json(request))
     }
 
@@ -66,11 +72,7 @@ impl RequestsController {
         Query(query): Query<ListQuery>,
     ) -> Result<Json<AccessRequestsResponse>, HttpError> {
         let who = caller(&self.user, &self.locks)?;
-        let requests = self
-            .requests
-            .list(&who, query.all)
-            .await
-            .map_err(refusal)?;
+        let requests = self.requests.list(&who, query.all).await.map_err(refusal)?;
         Ok(Json(AccessRequestsResponse { requests }))
     }
 
@@ -78,6 +80,8 @@ impl RequestsController {
     #[post("/admin/requests/{id}/approve")]
     #[guard(ApiRateLimit::spec())]
     async fn approve(&self, Path(id): Path<String>) -> Result<Json<AccessRequest>, HttpError> {
+        self.user
+            .check_console(&self.locks, crate::console::Action::Decide)?;
         let approver = caller(&self.user, &self.locks)?;
         let decided = self
             .requests
@@ -95,6 +99,8 @@ impl RequestsController {
         Path(id): Path<String>,
         Json(body): Json<DenyBody>,
     ) -> Result<Json<AccessRequest>, HttpError> {
+        self.user
+            .check_console(&self.locks, crate::console::Action::Decide)?;
         let approver = caller(&self.user, &self.locks)?;
         // A blank reason is a reason left out.
         let note = match body.reason.as_deref().map(str::trim) {

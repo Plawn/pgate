@@ -101,9 +101,10 @@ Une session ne survit pas à son certificat : elle est fermée à l'échéance.
 
 Un jeton d'administrateur dans un navigateur est plus exposé que dans le
 trousseau de la CLI. La [console](../observability/console.md) ne reçoit donc que des jetons
-d'un client à elle, que `pyled` refuse sur toute route qui écrit : volé, un
-tel jeton lit ce que lit `pyle admin` jusqu'à son expiration, et ne
-verrouille, ne ferme ni n'approuve rien. La page vient du binaire, sans
+d'un client distinct, limité à la lecture par défaut. Activer une action et
+attribuer son rôle dédié expose aussi cette action au vol du jeton. Les
+contrôles métier restent obligatoires. Les verrous et les certificats restent
+inaccessibles en écriture. La page vient du binaire, sans
 ressource tierce, sous une *Content-Security-Policy* qui interdit le script en
 ligne et l'encadrement. `pyle.console.enabled: false` la retire.
 

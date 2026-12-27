@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type * as Solid from "solid-js";
-import { requestsPath, type RequestFilter } from "../src/api";
+import { resourceId, requestsPath, type RequestFilter } from "../src/api";
 
 // Bun resolves "solid-js" to its SSR build; load the browser runtime explicitly
 // so createResource matches what the console runs in the browser.
@@ -54,4 +54,9 @@ test("the requests filter loads pending on open, refreshes, and switches back fr
     });
   });
   dispose();
+});
+
+test("resource IDs stay within one API path segment", () => {
+  expect(resourceId("a?#")).toEqual("a%3F%23");
+  for (const id of ["", ".", "..", "a/b", "a\\b"]) expect(() => resourceId(id)).toThrow();
 });

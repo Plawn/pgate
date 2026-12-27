@@ -20,7 +20,11 @@ export type Status =
   /** The console is turned off, or pyled cannot be reached. */
   | "error";
 
+type Permission = "request" | "decide" | "close_session";
+export const can = (action: Permission) => opened()?.permissions?.includes(action) ?? false;
+
 export interface Opened {
+  permissions?: Permission[];
   username: string;
   version: string;
 }

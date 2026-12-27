@@ -1,4 +1,4 @@
-//! `pyle.console`: the read-only web console of the administrators.
+//! `pyle.console`: the web console (read-only by default) of the administrators.
 
 use serde::{Deserialize, Deserializer};
 
@@ -7,8 +7,10 @@ use serde::{Deserialize, Deserializer};
 pub struct ConsoleSettings {
     /// Serve the console under `/console`. `false`: the path answers 404.
     pub enabled: bool,
+    /// Opt-in actions. The matching client role and ordinary checks are also required.
+    pub actions: Vec<crate::console::Action>,
     /// Public OIDC client the console logs in with. A token issued to it
-    /// only reads, whether the console is served or not.
+    /// only reads unless explicit actions are enabled and granted.
     #[serde(deserialize_with = "named")]
     pub client_id: String,
 }
@@ -17,6 +19,7 @@ impl Default for ConsoleSettings {
     fn default() -> Self {
         Self {
             enabled: true,
+            actions: Vec::new(),
             client_id: "pyle-console".into(),
         }
     }

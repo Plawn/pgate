@@ -1,6 +1,8 @@
+import { can } from "../auth";
+import { createOperation } from "../components/Operation";
 import { Badge, type TableColumn } from "glass-ui-solid";
-import { createResource, createSignal } from "solid-js";
-import { ApiError, requests, type AccessRequest, type RequestFilter } from "../api";
+import { createResource, createSignal, Show } from "solid-js";
+import { requestAccess, decide, ApiError, requests, type AccessRequest, type RequestFilter } from "../api";
 import { DataTable } from "../components/DataTable";
 import Listing, { RefreshButton } from "../components/Listing";
 import PageHeader from "../components/PageHeader";
@@ -30,6 +32,7 @@ function outcome(request: AccessRequest, now: number): string {
 export default function Requests() {
   const [filter, setFilter] = createSignal<RequestFilter>("pending");
   const [asked, { refetch }] = createResource(filter, requests);
+  const { busy, run, Feedback } = createOperation(() => void refetch());
   const now = () => Math.floor(Date.now() / 1000);
 
   const columns: TableColumn<AccessRequest>[] = [
@@ -57,7 +60,19 @@ export default function Requests() {
         </span>
       ),
     },
-    { key: "id", header: "Request", render: (_, row) => <span class="mono">{row.id}</span> },
+    { key: "id", header: "Request", render: (_, row) => <>
+      <span class="mono">{row.id}</span>
+      <Show when={can("decide") && row.status === "pending"}>
+        <button class="plain-button" disabled={busy()} onClick={() => {
+          if (confirm(`Approve ${row.username} as ${row.role} on ${row.database} for ${duration(row.ttl_secs)}?`))
+            void run(() => decide(row.id, "approve"), "Request approved.");
+        }}>Approve</button>
+        <button class="plain-button" disabled={busy()} onClick={() => {
+          const note = prompt(`Deny ${row.username} as ${row.role} on ${row.database}? Optional reason`);
+          if (note !== null) void run(() => decide(row.id, "deny", note), "Request denied.");
+        }}>Deny</button>
+      </Show>
+    </> },
   ];
 
   return (
@@ -65,7 +80,7 @@ export default function Requests() {
       <PageHeader
         eyebrow="Access on request"
         title="Access requests"
-        description="The requests for a temporary role that wait for an answer. Approving and denying stay in the CLI: `pyle admin approve`, `pyle admin deny`."
+        description="The requests for a temporary role that wait for an answer."
         actions={
           <div class="flex items-center gap-3">
             <label class="flex items-center gap-2 text-sm opacity-70">
@@ -80,6 +95,23 @@ export default function Requests() {
           </div>
         }
       />
+      <Show when={can("request")}>
+        <details>
+          <summary>Request access</summary>
+          <form class="filter-bar" onSubmit={(event) => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            void run(() => requestAccess(data), "Request submitted.");
+          }}>
+            <label class="field">Database<input class="control" required name="database" /></label>
+            <label class="field">Role<input class="control" required name="role" /></label>
+            <label class="field">Duration in seconds<input class="control" type="number" min="1" required name="ttl_secs" /></label>
+            <label class="field">Reason<input class="control" required name="reason" /></label>
+            <button type="submit" class="plain-button" disabled={busy()}>Submit request</button>
+          </form>
+        </details>
+      </Show>
+      <Feedback />
       <Listing
         of={asked}
         explain={(error) =>

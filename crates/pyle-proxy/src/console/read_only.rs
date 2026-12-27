@@ -1,4 +1,4 @@
-//! A token of the console reads and does nothing else.
+//! Default-deny write filter for the console client.
 
 use std::net::SocketAddr;
 
@@ -10,16 +10,18 @@ use r2e::http::{Method, Request, Response};
 use r2e::prelude::*;
 use serde_json::json;
 
-use super::Console;
+use super::{Action, Console};
 
-/// The layer: on `/api/`, anything but a read asked with a token issued to
-/// the client of the console is refused.
+/// Only configured actions reach the usual JWT-protected controllers.
 ///
 /// The token is read before its signature is checked, and only to refuse: a
 /// forged `azp` loses a request that the signature would have lost anyway,
 /// and removing a true one breaks the signature.
 pub async fn refuse_writes(console: Console, request: Request, next: Next) -> Response {
-    let reads = matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    let reads = matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS
+    );
     if reads || !request.uri().path().starts_with("/api/") {
         return next.run(request).await;
     }
@@ -28,7 +30,12 @@ pub async fn refuse_writes(console: Console, request: Request, next: Next) -> Re
             .and_then(authorized_party)
             .is_some_and(|party| party == client_id)
     });
-    if !from_console {
+    let candidate = Action::route(request.method(), request.uri().path());
+    if !from_console
+        || console.configured.get().is_some_and(|c| {
+            c.served.is_some() && candidate.is_some_and(|action| c.actions.contains(&action))
+        })
+    {
         return next.run(request).await;
     }
     let peer = request
@@ -82,7 +89,10 @@ mod tests {
     #[test]
     fn the_client_of_a_token_is_its_azp() {
         let of_console = token(json!({ "sub": "s", "azp": "pyle-console" }));
-        assert_eq!(authorized_party(&of_console).as_deref(), Some("pyle-console"));
+        assert_eq!(
+            authorized_party(&of_console).as_deref(),
+            Some("pyle-console")
+        );
         assert_eq!(authorized_party(&token(json!({ "sub": "s" }))), None);
         assert_eq!(authorized_party(&token(json!({ "azp": 3 }))), None);
         assert_eq!(authorized_party("not a token"), None);

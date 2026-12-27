@@ -25,8 +25,7 @@ export default function Gate(props: { children: JSX.Element }) {
           <h1 class="page-title">pyle console</h1>
           <p class="text-sm leading-6 opacity-60">
             Open sessions, locks, access requests and the audit trail, for the pyle
-            administrators. Read-only: locking, closing a session and answering a request
-            stay in the <code>pyle</code> CLI.
+            administrators. Actions require separate permissions.
           </p>
           <Show when={problem() || failure()}>
             <Alert type="warning">{failure() || problem()}</Alert>

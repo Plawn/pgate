@@ -126,25 +126,27 @@ impl AdminController {
                 let username = self.locks.username_of(&sub);
                 (sub, username)
             }
-            LockTarget::User(user) => match self.locks.find_sub(&user).await.map_err(store_error)? {
-                SubLookup::Found(sub) => (sub, Some(user)),
-                SubLookup::NotFound => {
-                    return Err(HttpError::not_found(format!(
-                        "pyle has never seen a user named \"{user}\": \
+            LockTarget::User(user) => {
+                match self.locks.find_sub(&user).await.map_err(store_error)? {
+                    SubLookup::Found(sub) => (sub, Some(user)),
+                    SubLookup::NotFound => {
+                        return Err(HttpError::not_found(format!(
+                            "pyle has never seen a user named \"{user}\": \
                          lock the identity by its Keycloak id (sub) instead"
-                    )));
-                }
-                SubLookup::Ambiguous(subs) => {
-                    return Err(HttpError::from_status(
-                        StatusCode::CONFLICT,
-                        format!(
-                            "multiple identities were seen under \"{user}\" ({}): \
+                        )));
+                    }
+                    SubLookup::Ambiguous(subs) => {
+                        return Err(HttpError::from_status(
+                            StatusCode::CONFLICT,
+                            format!(
+                                "multiple identities were seen under \"{user}\" ({}): \
                              lock the intended identity by its Keycloak id (sub) instead",
-                            subs.join(", ")
-                        ),
-                    ));
+                                subs.join(", ")
+                            ),
+                        ));
+                    }
                 }
-            },
+            }
         };
         let now = unix_now();
         let lock = LockInfo {
@@ -197,7 +199,8 @@ impl AdminController {
                     0 => return Err(HttpError::not_found(format!("\"{user}\" is not locked"))),
                     1 => by_name.pop().expect("len is 1"),
                     _ => {
-                        let subs: Vec<&str> = by_name.iter().map(|lock| lock.sub.as_str()).collect();
+                        let subs: Vec<&str> =
+                            by_name.iter().map(|lock| lock.sub.as_str()).collect();
                         return Err(HttpError::from_status(
                             StatusCode::CONFLICT,
                             format!(
@@ -235,13 +238,19 @@ impl AdminController {
     #[delete("/sessions/{id}")]
     #[guard(ApiRateLimit::spec())]
     async fn kill(&self, Path(id): Path<String>) -> Result<Json<SessionInfo>, HttpError> {
+        self.user
+            .check_console(&self.locks, crate::console::Action::CloseSession)?;
         let author = admin(&self.user, &self.locks)?;
         let all = self.sessions.all().await.map_err(store_error)?;
         let session = all
             .into_iter()
             .find(|session| session.id == id.as_str())
             .ok_or_else(|| HttpError::not_found(format!("no open session \"{id}\"")))?;
-        let outcome = self.sessions.kill(&id, &author).await.map_err(store_error)?;
+        let outcome = self
+            .sessions
+            .kill(&id, &author)
+            .await
+            .map_err(store_error)?;
         if outcome == KillOutcome::NotFound {
             return Err(HttpError::not_found(format!("no open session \"{id}\"")));
         }
@@ -285,7 +294,9 @@ impl AdminController {
     ) -> Result<Json<crate::store::scim::ExternalIdentityRecord>, HttpError> {
         let author = admin(&self.user, &self.locks)?;
         if !matches!(body.provider.as_str(), "slack" | "teams") {
-            return Err(HttpError::bad_request("provider must be `slack` or `teams`"));
+            return Err(HttpError::bad_request(
+                "provider must be `slack` or `teams`",
+            ));
         }
         for (name, val) in [
             ("tenant_id", body.tenant_id.as_str()),
@@ -349,7 +360,9 @@ impl AdminController {
 pub(super) fn admin(user: &PyleIdentity, locks: &Locks) -> Result<Username, HttpError> {
     let identity = user.identity();
     if !user.is_admin_effective(locks) {
-        return Err(HttpError::forbidden("this needs the pyle administrator role"));
+        return Err(HttpError::forbidden(
+            "this needs the pyle administrator role",
+        ));
     }
     ensure_unlocked(locks, &identity.sub).map_err(|(_, refusal)| refusal)?;
     Ok(identity.username.clone())

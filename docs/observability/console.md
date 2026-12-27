@@ -1,6 +1,6 @@
 # Console web
 
-Une vue en **lecture seule**, pour les administrateurs, de ce que montre
+Une vue en **lecture seule par défaut**, pour les administrateurs, de ce que montre
 `pyle admin` : les sessions ouvertes, les appareils, les verrous, la piste d'audit et les
 demandes d'accès. Elle est servie par `pyled` sous `/console`, sur le port de
 l'API de contrôle, et se connecte par le SSO Keycloak.
@@ -9,9 +9,7 @@ l'API de contrôle, et se connecte par le SSO Keycloak.
 https://pyle.example.com/console/
 ```
 
-Elle ne pose pas de verrou, ne ferme pas de session et ne répond pas à une
-demande : ces gestes restent dans la CLI ([CLI `pyle`](../usage/cli.md)), et `pyled` les
-refuse à un jeton de la console quoi que fasse la page.
+Les actions facultatives se configurent séparément. La pose de verrous reste dans la CLI.
 
 ## Les pages
 
@@ -38,8 +36,12 @@ dont la session se lit ensuite par son filtre. Sans base d'état (`pyle.store.ur
 dit qu'elles sont désactivées, et celle de l'audit que seule la mémoire de
 l'instance est lue.
 
-Rien n'est rafraîchi tout seul : chaque page a son bouton. L'interface est en
-anglais, comme la CLI.
+Cliquez sur l'identifiant de session dans *Sessions* ou *Audit trail* pour
+relire les segments SQL et SSH disponibles en texte JSON. *Follow archived
+segments* interroge l'archive toutes les trois secondes et avance segment par
+segment jusqu'à la fin. Le délai dépend de la publication des segments. Le
+contenu peut être sensible. Les autres vues se rafraîchissent sur demande.
+L'interface est en anglais, comme la CLI.
 
 ## Mettre en service
 
@@ -80,21 +82,26 @@ navigateur). La page demande ensuite `GET /api/v1/admin/console` :
 Les contrôles sont ceux de l'API ([API de contrôle](../reference/api.md)) : la page n'a aucun droit
 à elle, elle présente le jeton de la personne.
 
-## Lecture seule, côté serveur
+## Actions facultatives
 
-La page n'a pas de bouton qui écrit, mais ce n'est pas là qu'est la garantie.
-`pyled` refuse toute requête autre que `GET`, `HEAD` ou `OPTIONS` sous
-`/api/` quand le jeton a été émis pour le client de la console (claim `azp`) :
+Par défaut, le jeton du client de la console (champ `azp`) ne peut utiliser
+que GET, HEAD et OPTIONS sous `/api/`. Pour ouvrir uniquement la fermeture
+de session, configurer `pyle.console.actions: [close_session]` et donner à
+l'administrateur le rôle client correspondant sur l'audience de l'API.
 
-```
-HTTP/1.1 403 Forbidden
-{"error":"the web console is read-only: use the pyle CLI"}
-```
+| Action | Rôle sur `pyle-api` | Effet |
+|---|---|---|
+| `request` | `pyle-console-request` | Demander un rôle temporaire |
+| `decide` | `pyle-console-decide` | Accepter ou refuser une demande |
+| `close_session` | `pyle-console-close-session` | Fermer une session |
 
-Un jeton volé dans un navigateur ne permet donc ni verrou, ni fermeture de
-session, ni approbation, ni émission de certificat (`POST /api/v1/certs`) : il
-lit ce qu'un administrateur lit, jusqu'à son expiration. Chaque refus est
-tracé (`console_write_refused`).
+Le serveur vérifie le jeton, les droits administrateur effectifs et les
+règles habituelles, dont le groupe approbateur et le refus de sa propre
+demande. La console ne peut ni émettre un certificat ni poser un verrou.
+Les événements `console_write_refused`, `console_permission_denied` et
+`console_action_requested` distinguent un blocage de route, une permission
+manquante et une soumission. Le résultat métier est tracé séparément.
+Un jeton volé conserve ses permissions jusqu'à son expiration.
 
 ## Ce que le navigateur reçoit
 
@@ -141,10 +148,6 @@ client de dev.
 
 ## Limites
 
-- **Pas d'action.** Verrouiller, fermer une session, approuver ou refuser une
-  demande : `pyle admin`.
-- **Pas de rejeu des sessions enregistrées** dans la console :
-  `pyle admin replay` ([Enregistrement des sessions](session-recording.md)).
 - **`azp` désigne le client, pas la personne** : un administrateur qui se
   connecte avec la CLI garde tous ses droits. La lecture seule protège contre
   ce qu'un navigateur peut laisser fuir, pas contre un administrateur.

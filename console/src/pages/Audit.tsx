@@ -1,3 +1,4 @@
+import Replay from "../components/Replay";
 import { Alert, type TableColumn } from "glass-ui-solid";
 import { createResource, createSignal, For, Show } from "solid-js";
 import { createStore } from "solid-js/store";
@@ -39,6 +40,7 @@ export default function Audit() {
     search();
   };
 
+  const [replay, setReplay] = createSignal("");
   const columns: TableColumn<AuditEvent>[] = [
     {
       key: "at_ms",
@@ -48,7 +50,9 @@ export default function Audit() {
     { key: "event", header: "Event", render: (_, row) => <span class="mono">{row.event}</span> },
     { key: "username", header: "User", render: (_, row) => row.username ?? "" },
     { key: "database", header: "Database", render: (_, row) => row.database ?? "" },
-    { key: "session", header: "Session", render: (_, row) => <span class="mono">{row.session ?? ""}</span> },
+    { key: "session", header: "Session", render: (_, row) => <>
+      <Show when={row.session}>{(id) => <button class="plain-button mono" title="Replay recording" onClick={() => setReplay(id())}>{id()}</button>}</Show>
+    </> },
     {
       key: "detail",
       header: "Detail",
@@ -92,6 +96,7 @@ export default function Audit() {
       <Show when={invalid()}>
         <Alert type="warning">{invalid()}</Alert>
       </Show>
+      <Show when={replay()} keyed>{(id) => <Replay id={id} dismiss={() => setReplay("")} />}</Show>
       <Listing of={page}>
         {(found) => (
           <>

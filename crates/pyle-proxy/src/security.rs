@@ -22,6 +22,8 @@ use crate::config::PyleSettings;
 #[derive(Clone, Debug, Serialize)]
 pub struct PyleIdentity {
     identity: Identity,
+    #[serde(skip)]
+    pub(crate) console: Option<crate::console::Permissions>,
     roles: Vec<String>,
     issued_at: u64,
     /// True when admin privileges came directly from a client role (not solely
@@ -34,6 +36,17 @@ pub struct PyleIdentity {
 }
 
 impl PyleIdentity {
+    pub(crate) fn check_console(
+        &self,
+        locks: &crate::locks::Locks,
+        action: crate::console::Action,
+    ) -> Result<(), HttpError> {
+        if let Some(permissions) = &self.console {
+            permissions.require(self, locks, action)?;
+        }
+        Ok(())
+    }
+
     pub fn identity(&self) -> &Identity {
         &self.identity
     }
@@ -79,7 +92,14 @@ impl<S: BeanLookup + Send + Sync> FromValidatedJwtClaims<S> for PyleIdentity {
         let settings = state
             .bean_ref::<PyleSettings>()
             .ok_or_else(|| HttpError::internal("configuration unavailable"))?;
-        Self::from_claims_with_settings(claims, &settings.auth)
+        let permissions = crate::console::Permissions::for_client(
+            &settings.console,
+            claims.get("azp").and_then(serde_json::Value::as_str),
+            claims.client_roles(&settings.auth.audience),
+        );
+        let mut user = Self::from_claims_with_settings(claims, &settings.auth)?;
+        user.console = permissions;
+        Ok(user)
     }
 }
 
@@ -113,6 +133,7 @@ impl PyleIdentity {
         let identity = Identity::parse(claims.sub, username, groups)
             .map_err(|e| HttpError::unauthorized(format!("unusable token: {e}")))?;
         Ok(Self {
+            console: None,
             identity: identity
                 .with_admin(is_admin)
                 .with_authentication(authentication),
@@ -197,8 +218,8 @@ pub async fn create_jwt_validator(
     if auth.issuer.is_empty() {
         return Err("pyle.auth.issuer is not set (the Keycloak realm URL)".into());
     }
-    let mut config =
-        SecurityConfig::new(auth.jwks_url(), &auth.issuer, &auth.audience).with_leeway(auth.leeway_secs);
+    let mut config = SecurityConfig::new(auth.jwks_url(), &auth.issuer, &auth.audience)
+        .with_leeway(auth.leeway_secs);
     if auth.allow_insecure_jwks_url {
         config = config.allow_insecure_jwks_url();
     }

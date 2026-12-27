@@ -72,7 +72,7 @@ export default function Layout(props: RouteSectionProps) {
                 transparent
                 brand={
                   <span class="text-sm font-medium opacity-60">
-                    Console · read-only
+                    Console{opened()?.permissions?.length ? "" : " · read-only"}
                     <span class="hidden sm:inline"> · pyled {opened()?.version}</span>
                   </span>
                 }

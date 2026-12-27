@@ -1,6 +1,9 @@
+import Replay from "../components/Replay";
+import { can } from "../auth";
+import { createOperation } from "../components/Operation";
 import { type TableColumn } from "glass-ui-solid";
-import { createResource, createSignal } from "solid-js";
-import { sessions, type SessionInfo } from "../api";
+import { createResource, createSignal, Show } from "solid-js";
+import { closeSession, sessions, type SessionInfo } from "../api";
 import { DataTable } from "../components/DataTable";
 import Listing, { RefreshButton } from "../components/Listing";
 import PageHeader from "../components/PageHeader";
@@ -10,8 +13,10 @@ export default function Sessions() {
   const [open, { refetch }] = createResource(sessions);
   // Read on the page, not by pyled: the rows are all here already.
   const [application, setApplication] = createSignal("");
+  const { busy, run, Feedback } = createOperation(() => void refetch());
   const now = () => Math.floor(Date.now() / 1000);
 
+  const [replay, setReplay] = createSignal("");
   const columns: TableColumn<SessionInfo>[] = [
     { key: "username", header: "User", sortable: true },
     { key: "database", header: "Target", sortable: true },
@@ -52,7 +57,15 @@ export default function Sessions() {
         : "—",
     },
     { key: "instance", header: "Instance" },
-    { key: "id", header: "Session", render: (_, row) => <span class="mono">{row.id}</span> },
+    { key: "id", header: "Session", render: (_, row) => <>
+      <Show when={row.id}>{(id) => <button class="plain-button mono" title="Replay recording" onClick={() => setReplay(id())}>{id()}</button>}</Show>
+      <Show when={can("close_session")}>
+        <button class="plain-button" disabled={busy()} onClick={() => {
+          if (confirm(`Close session ${row.id} of ${row.username} on ${row.database}?`))
+            void run(() => closeSession(row.id), "Session closure requested.");
+        }}>Close session</button>
+      </Show>
+    </> },
   ];
 
   return (
@@ -77,6 +90,8 @@ export default function Sessions() {
           />
         </label>
       </div>
+      <Feedback />
+      <Show when={replay()} keyed>{(id) => <Replay id={id} dismiss={() => setReplay("")} />}</Show>
       <Listing of={open}>
         {(rows) => (
           <div class="table-wrap">

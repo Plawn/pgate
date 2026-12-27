@@ -58,6 +58,12 @@ impl ConsoleController {
             "web console opened"
         );
         Ok(Json(ConsoleSessionResponse {
+            permissions: self
+                .user
+                .console
+                .as_ref()
+                .map(|p| p.list())
+                .unwrap_or_default(),
             username,
             version: env!("CARGO_PKG_VERSION").to_owned(),
         }))

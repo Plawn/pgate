@@ -122,6 +122,8 @@ pub struct ConsoleConfigResponse {
 /// open for.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct ConsoleSessionResponse {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permissions: Vec<String>,
     pub username: Username,
     /// Version of the `pyled` that answers.
     pub version: String,

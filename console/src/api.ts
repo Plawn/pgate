@@ -1,7 +1,3 @@
-// The control API of pyled, as the console uses it: reads only. There is no
-// function here that writes, and pyled refuses the token of the console on
-// every route that does.
-
 import { accessToken, closed } from "./auth";
 
 export interface Device {
@@ -22,7 +18,7 @@ export interface Device {
 }
 
 export const devices = () =>
-  read<{ enabled: boolean; devices: Device[] }>("/api/v1/admin/devices");
+  call<{ enabled: boolean; devices: Device[] }>("/api/v1/admin/devices");
 
 export interface SessionInfo {
   resource_kind?: "database" | "ssh";
@@ -95,30 +91,31 @@ export class ApiError extends Error {
   }
 }
 
-async function read<T>(path: string): Promise<T> {
+async function call<T>(path: string, method = "GET", data?: unknown): Promise<T> {
   const token = await accessToken();
   if (!token) throw new ApiError(401, "Your login has ended: sign in again.");
   const response = await fetch(path, {
-    method: "GET",
-    headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+    method,
+    body: data === undefined ? undefined : JSON.stringify(data),
+    headers: { ...(data === undefined ? {} : { "Content-Type": "application/json" }), Accept: "application/json", Authorization: `Bearer ${token}` },
     cache: "no-store",
   });
   if (response.ok) return (await response.json()) as T;
   const body = (await response.json().catch(() => null)) as { error?: string } | null;
   const reason = body?.error ?? `pyled answered ${response.status}.`;
   if (response.status === 401) await closed("Your login has ended: sign in again.", false);
-  if (response.status === 403) await closed(reason, true);
+  if (method === "GET" && response.status === 403) await closed(reason, true);
   throw new ApiError(response.status, reason);
 }
 
 export const sessions = async () =>
-  (await read<{ sessions: SessionInfo[] }>("/api/v1/admin/sessions")).sessions;
+  (await call<{ sessions: SessionInfo[] }>("/api/v1/admin/sessions")).sessions;
 
-export const locks = async () => (await read<{ locks: LockInfo[] }>("/api/v1/admin/locks")).locks;
+export const locks = async () => (await call<{ locks: LockInfo[] }>("/api/v1/admin/locks")).locks;
 
 /** `query`: what `auditQuery` built. */
 export const audit = (query: string) =>
-  read<AuditPage>(`/api/v1/admin/audit${query ? `?${query}` : ""}`);
+  call<AuditPage>(`/api/v1/admin/audit${query ? `?${query}` : ""}`);
 
 export type RequestFilter = "pending" | "all";
 
@@ -127,4 +124,29 @@ export const requestsPath = (filter: RequestFilter) =>
 
 /** The requests waiting for an answer; `"all"`: the decided ones too. */
 export const requests = async (filter: RequestFilter) =>
-  (await read<{ requests: AccessRequest[] }>(requestsPath(filter))).requests;
+  (await call<{ requests: AccessRequest[] }>(requestsPath(filter))).requests;
+
+export function resourceId(id: string) {
+  if (!id || id === "." || id === ".." || /[/\\]/.test(id)) throw new Error("Invalid resource ID");
+  return encodeURIComponent(id);
+}
+
+export const requestAccess = (form: FormData) =>
+  call<AccessRequest>("/api/v1/requests", "POST", {
+    database: form.get("database"),
+    role: form.get("role"),
+    reason: form.get("reason"),
+    ttl_secs: Number(form.get("ttl_secs")),
+  });
+
+export const decide = (id: string, decision: "approve" | "deny", reason?: string) =>
+  call<AccessRequest>(`/api/v1/admin/requests/${resourceId(id)}/${decision}`, "POST",
+    decision === "deny" ? { reason } : undefined);
+
+export const closeSession = (id: string) =>
+  call(`/api/v1/admin/sessions/${resourceId(id)}`, "DELETE");
+
+export const recording = (session: string, segment: number) =>
+  call<{ segment: number; segments: number; lines: Record<string, unknown>[] }>(
+    `/api/v1/admin/sessions/${resourceId(session)}/recording?segment=${segment}`,
+  );

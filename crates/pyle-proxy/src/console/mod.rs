@@ -1,12 +1,9 @@
-//! The web console: what `pyle admin` shows, in a browser, for the
-//! administrators. See docs/observability/console.md.
-//!
-//! The page is static files embedded in the binary and talks to the control
-//! API with a Keycloak token of its own client. It only reads: the page has
-//! no button that writes, and a token issued to its client is refused on
-//! every route that does ([`read_only`]), so a stolen console token locks
-//! nobody and gets no certificate.
+//! Administrator web console. Read-only by default. Write routes are
+//! individually enabled and require dedicated roles in the validated JWT.
 
+mod actions;
+pub use actions::Action;
+pub(crate) use actions::Permissions;
 mod assets;
 mod read_only;
 
@@ -30,6 +27,7 @@ pub struct Console {
 
 struct Configured {
     client_id: String,
+    actions: Vec<Action>,
     /// `None`: the console is not served.
     served: Option<Served>,
 }
@@ -53,6 +51,7 @@ impl Console {
             false => None,
         };
         let _ = self.configured.set(Configured {
+            actions: console.actions.clone(),
             client_id: console.client_id.clone(),
             served,
         });

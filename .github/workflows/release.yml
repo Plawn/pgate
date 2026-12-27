@@ -197,6 +197,9 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Check distribution names and packaged executables
+        run: python3 scripts/check-release.py dist "$GITHUB_REF_NAME"
+
       - name: Checksums
         run: |
           cp install.sh install.ps1 dist/

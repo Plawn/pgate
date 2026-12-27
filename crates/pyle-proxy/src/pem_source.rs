@@ -70,7 +70,9 @@ mod tests {
     fn describe_hides_inline_pem_and_keeps_paths() {
         assert_eq!(describe(SAMPLE_PEM), "inline PEM");
         assert_eq!(
-            describe("\n  -----BEGIN PRIVATE KEY-----\nsecret\n-----END PRIVATE KEY-----\n"),
+            describe(&format!(
+                "\n  {PEM_PREFIX} PRIVATE KEY-----\nsecret\n-----END PRIVATE KEY-----\n"
+            )),
             "inline PEM"
         );
         assert_eq!(

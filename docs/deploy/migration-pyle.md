@@ -13,6 +13,22 @@ ses clés et ses profils jusqu’à la fin des vérifications.
 | Base d’état | Conserver la même URL, les migrations SQL, les tables et les canaux `pgate_*`. Ne pas remplacer les chaînes dans les scripts SQL déjà appliqués. |
 | Politiques du poste | Pour chaque source, le chemin Pyle prime sur l’ancien. Si le nouveau fichier est absent, l’ancien reste lu. Une erreur de lecture ou de validation bloque le client. Les préférences MDM macOS surchargent ensuite les champs de la politique locale. |
 
+## Contrôler une distribution
+
+Avant de calculer les empreintes, le workflow de publication lance
+`python3 scripts/check-release.py dist "$GITHUB_REF_NAME"` sur les seuls
+artefacts téléchargés. Il exige les archives `pyle-<tag>-<cible>` pour les
+deux architectures Linux et macOS et pour Windows x86_64. Le contrôle
+vérifie la présence de `pyle` et `pyle-agent`, ainsi que `pyle-session`
+sur macOS et Windows. Il refuse les fichiers inattendus. Pour le paquet
+universel macOS, il vérifie uniquement le nom et la présence de données.
+La signature et la notarisation relèvent de la construction du paquet.
+
+Exécuter `python3 scripts/test-release.py` pour vérifier le contrôle avec
+des archives synthétiques. Avant diffusion, essayer une installation vierge
+et une mise à jour sur chaque OS. Ces tests de nommage ne vérifient ni
+la disponibilité d’une marque ni celle d’un nom sur un registre public.
+
 ## Ordre de bascule
 
 1. Vérifier la configuration [OIDC](../identity/oidc-scim.md). Le nouveau

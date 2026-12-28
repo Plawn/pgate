@@ -23,7 +23,7 @@ Chaque événement de sécurité est émis une fois et va à deux endroits :
 | `pg_auth_failed` | une connexion est refusée avant la session | `reason`, `peer`, `role` |
 | `pg_access_denied` | la politique refuse la base ou le rôle | `peer`, `role`, `withdrawn` |
 | `pg_step_up_required` | la base demande un niveau d'authentification ou un login plus récent ([Authentification renforcée par base](../access/step-up.md)) | `reason` (`acr`, `auth_age`), `peer`, `serial`, `role`, `required_acr`, `acr`, `max_auth_age_secs`, `auth_age_secs` |
-| `console_opened`, `console_refused`, `console_write_refused` | un administrateur ouvre la [console web](console.md) ; quelqu'un qui ne peut pas y entrer s'y connecte ; un jeton de la console demande autre chose qu'une lecture | `method`, `path`, `peer` pour le dernier |
+| `console_opened`, `console_refused`, `console_write_refused` | un administrateur ouvre la [console web](console.md) ; quelqu'un qui ne peut pas y entrer s'y connecte ; le serveur bloque une action de la console | `method`, `path`, `peer` pour le dernier |
 | `pg_upstream_failed` | la base cible ne répond pas ou refuse | `peer`, `role`, `error` |
 | `pg_session_start` | une session est ouverte | `peer`, `serial`, `role`, `group`, `request` (la demande approuvée qui a ouvert le rôle, sinon absent), `recorded`, `application_name` |
 | `pg_session_end` | elle se termine | `reason`, `started_at`, `duration_ms`, `bytes_from_client`, `bytes_to_client`, `peer`, `serial`, `role`, `group` |
@@ -68,7 +68,7 @@ par `--session`.
 `reason` de `pg_session_end` : `closed` (un des deux côtés a fermé),
 `connection_lost`, `shutdown` (arrêt de l'instance), `revoked` (verrou),
 `killed`, `membership_changed`, `certificate_expired`, `access_expired`
-(fin d'un accès temporaire).
+(fin d'un accès temporaire), `delegation_ended` ou `operation_denied`.
 
 ### La lire
 
@@ -124,6 +124,8 @@ Désactivé par défaut. Par base :
 pyle:
   databases:
     app:
+      host: pg-app.internal
+      tls_ca: /etc/pyle/app-ca.crt
       log_queries: true
       log_queries_max_bytes: 4096   # au-delà le texte est coupé, truncated=true
 ```
@@ -264,8 +266,8 @@ couperait l'accès de ceux qui pouvaient encore entrer. `/readyz` sert donc
 surtout à l'alerte et aux mises à jour progressives (attendre qu'une
 nouvelle instance soit prête avant d'arrêter la suivante).
 
-Les trois chemins sont sans authentification : ne publier que `/api/` vers
-l'extérieur.
+Les sondes et les métriques sont sans authentification. Les réserver au
+réseau interne du [déploiement](../deploy/deployment.md#répartiteur).
 
 ## File persistante locale et confidentialité
 

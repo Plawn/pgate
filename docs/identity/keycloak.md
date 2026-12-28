@@ -56,14 +56,16 @@ Pour la [console web](../observability/console.md). Comme `pyle-cli`, à ces dif
   `pyle-api/pyle-admin`, mêmes deux mappers (*Audience*, *Group
   Membership*) sur `pyle-console-dedicated`.
 
-C'est un client à part, et non `pyle-cli`, pour que `pyled` reconnaisse ses
-jetons (claim `azp`) et ne leur accorde que des lectures. Sans console
-(`pyle.console.enabled: false`), ne pas le créer.
+`pyled` reconnaît le client de la console par le champ `azp` et limite ses
+jetons à la lecture par défaut. Pour chaque [action facultative](../observability/console.md#actions-facultatives),
+ajouter le rôle dédié à la portée du client, l'attribuer aux administrateurs
+concernés et activer l'action sous `pyle.console.actions`. Sans console
+(`pyle.console.enabled: false`), ce client est inutile.
 
 ## Client `pyle-api`
 
-Bearer-only : aucun flow, aucun secret utile. Il n'existe que pour servir
-d'audience et porter le rôle client `pyle-admin`.
+Bearer-only : aucun flow, aucun secret utile. Il sert d'audience et porte
+`pyle-admin` ainsi que les éventuels rôles de la console.
 
 ## Contenu de l'access token
 

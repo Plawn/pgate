@@ -29,6 +29,8 @@
   - [Signataires CA distants (Vault & AWS KMS)](deploy/kms-signers.md)
   - [Fournisseurs de secrets externes (Infisical & HTTP)](deploy/secrets.md)
 - [Configuration de référence](deploy/configuration.md)
+  - [Bases et instances](deploy/databases.md)
+  - [Variables d'environnement](deploy/environment.md)
 - [Runbook](deploy/runbook.md)
 - [Capacité et reprise après panne](deploy/resilience.md)
 - [Worker PostgreSQL privé](deploy/worker.md)

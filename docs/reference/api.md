@@ -1,8 +1,7 @@
 # API de contrôle
 
-`pyled` expose une API HTTP (port 8080 par défaut) à côté du port PostgreSQL.
-La CLI s'en sert pour échanger un token Keycloak contre un certificat client
-de courte durée.
+`pyled` expose une API HTTP sur le port 8080 par défaut. La CLI l'utilise
+pour échanger un jeton OIDC contre un certificat client de courte durée.
 
 | Route | Authentification | Rôle |
 |---|---|---|
@@ -12,28 +11,35 @@ de courte durée.
 | `POST /api/v1/admin/devices/approve`, `…/revoke` | administrateur | Approuve ou révoque une empreinte. |
 | `POST /api/v1/certs/challenge` | jeton | Produit un défi à usage unique pour une identité inscrite au contrôle TPM. |
 | `POST /api/v1/certs` | jeton | Signe un CSR pour l'identité du token ([plus bas](#post-apiv1certs)). |
+| `GET /api/v1/ssh/ca` | aucune | Clé d'hôte du bastion et clé publique de sa CA d'hôtes si configurée. |
+| `GET /api/v1/ssh/hosts` | jeton | Hôtes, comptes et redirections autorisés sur le [bastion](../usage/ssh.md). |
+| `POST /api/v1/ssh/certs` | jeton | Signe une clé publique OpenSSH. |
+| `GET /api/v1/admin/delegations`, `POST …/delegations/revoke` | administrateur | [Lister et révoquer les certificats délégués](../usage/cli-run.md#consulter-et-révoquer-une-délégation). |
 | `GET /api/v1/databases` | jeton | Bases et rôles ouverts à l'identité du token ([plus bas](#get-apiv1databases)). |
 | `POST`, `GET /api/v1/requests` | jeton | Demander un rôle pour un temps, suivre ses demandes : [Accès temporaire sur demande](../access/access-requests.md#api). |
 | `GET /api/v1/admin/requests`, `POST …/requests/{id}/approve`, `…/deny` | jeton d'un approbateur (lister : ou d'un administrateur) | Répondre aux demandes : [Accès temporaire sur demande](../access/access-requests.md#api). |
-| `GET`, `POST /api/v1/admin/locks`, `DELETE …/locks/{user}` | jeton d'un administrateur (`pyle-admin`) | Verrous : [Révocation](../access/revocation.md). |
+| `GET`, `POST /api/v1/admin/locks`, `DELETE …/locks/{user}` | administrateur | Verrous : [Révocation](../access/revocation.md). |
 | `GET /api/v1/admin/sessions`, `DELETE …/sessions/{id}` | administrateur | Sessions ouvertes, en fermer une : [Révocation](../access/revocation.md). |
 | `GET /api/v1/admin/audit` | administrateur | Piste d'audit ([plus bas](#get-apiv1adminaudit)). |
 | `GET /api/v1/admin/sessions/{id}/recording` | administrateur | Une session enregistrée ([plus bas](#get-apiv1adminsessionsidrecording)). |
+| `GET /api/v1/admin/sessions/{id}/recording/cast` | administrateur | Exporte l'enregistrement SSH au format asciinema v2. |
+| `POST /api/v1/admin/sessions/{id}/live` | administrateur | [Sortie récente](../observability/console.md#simulation-et-suivi-ssh) d'une session SSH enregistrée sur cette instance. |
+| `POST /api/v1/admin/policy/simulate` | administrateur | Simule les droits pour `sub`, `username` et `groups` (128 groupes au plus). |
 | `GET /api/v1/admin/console` | administrateur | Entrée de la console web ([plus bas](#get-apiv1console-get-apiv1adminconsole)). |
 | `POST /api/v1/sync/users` | le secret du webhook | L'annuaire signale un compte modifié : [Webhook de l'annuaire](../identity/sync-webhook.md). |
 | `GET /api/v1/ca` | aucune | CA utilisateurs acceptées : `{ "ca_chain": "<PEM>" }`. |
 | `GET /api/v1/auth` | aucune | Où la CLI doit se connecter : `{ "issuer", "client_id" }`. |
-| `GET /api/v1/proxy` | aucune | Adresse du port PostgreSQL et CA de son certificat ([plus bas](#get-apiv1proxy)). |
+| `GET /api/v1/proxy` | aucune | Adresses SQL, CA et bastion SSH ([plus bas](#get-apiv1proxy)). |
 | `GET /api/v1/console` | aucune | Client et issuer de la console web. |
 | `GET /api/v1/info` | aucune | `{ "name", "version", "pg_listen" }` ; `pg_listen` est l'adresse où le port PostgreSQL écoute, `null` tant qu'il ne sert pas. |
 | `GET /health`, `/healthz`, `/readyz`, `/metrics` | aucune | Sondes et métriques Prometheus ([Audit et observabilité](../observability/audit.md#sondes)). |
 
-« Jeton » : `Authorization: Bearer <access token>` du realm. La console web
+« Jeton » : `Authorization: Bearer <access token>` du fournisseur OIDC. La console web
 (`/console/`) est servie hors de `/api/` ([Console web](../observability/console.md)).
 
-Les routes sans authentification ne servent que ce qu'un client doit savoir
-avant d'avoir un jeton (où se connecter, quelles CA accepter) ; aucune ne
-révèle une base, un rôle ou une identité.
+Les routes publiques sous `/api/v1` fournissent les informations de connexion
+et les clés publiques nécessaires avant le login. Les métriques peuvent
+contenir des noms de bases.
 
 **Exposition.** `pyled` sert cette API en HTTP clair (`0.0.0.0:8080` par
 défaut) : elle ne doit jamais être joignable directement. En production elle
@@ -52,16 +58,17 @@ publiques du realm (JWKS chargé au démarrage puis mis en cache) :
 Un token absent, mal formé, expiré, signé par une autre clé ou émis pour un
 autre service reçoit `401`.
 
-L'identité portée par le certificat vient **uniquement** du token :
+Pour les connexions humaines, `pyled` extrait les champs suivants du jeton.
 
 | Champ | Source dans le token |
 |---|---|
 | `sub` | `sub` |
-| `username` | `preferred_username` (à défaut `sub`) |
-| `groups` | claim `groups` |
-| `admin` | rôle `pyle-admin` dans `resource_access.pyle-api.roles` |
+| `username` | `username_claim`, puis `preferred_username`, `email` et `sub` |
+| `groups` | `groups_claim` (`groups` par défaut) |
+| `admin` | rôle client `admin_role` dans `resource_access.<audience>.roles` ou appartenance à `admin_groups` |
 
-Les rôles de realm ou d'un autre client ne donnent pas le droit admin.
+Voir le [mappage OIDC](../identity/oidc-scim.md) et les règles distinctes
+pour les [identités de jobs](../usage/workloads.md).
 
 ## `POST /api/v1/certs/challenge`
 
@@ -84,7 +91,7 @@ d’API. Un poste en attente ou révoqué reçoit `403`.
 Les inventaires renvoient `{"enabled":true,"devices":[…]}`. Les décisions
 attendent `{"id":"dev_…","reason":"…"}` avec l’empreinte complète et un
 motif de 1 à 500 octets. Une transition impossible ou un identifiant
-inconnu renvoie `409`. Le jeton de la console reste en lecture seule.
+inconnu renvoie `409`. La console ne peut ni approuver ni révoquer un poste.
 
 Quand `pyle.api.tpm_enrollment` est configuré, inclure le champ
 `"attestation":{"attestation":"…","signature":"…"}`. Les deux valeurs sont
@@ -155,7 +162,7 @@ Les mêmes événements sont conservés dans la base d'état et se lisent par
 
 Les sections `pyle.auth` (realm, audience, rôle d'administration), `pyle.api`
 (adresse du client, limites de débit) et `pyle.ca` sont décrites dans
-[Configuration de référence](../deploy/configuration.md#pyleauth--jetons-keycloak).
+[Configuration de référence](../deploy/configuration.md#pyleauth--jetons-oidc).
 
 Une identité verrouillée reçoit `403 this identity is locked: <raison>` sur
 toutes les routes à jeton, celles d'administration comprises ; si la
@@ -190,13 +197,23 @@ défaut). Rien de secret : la route est publique.
 ## `GET /api/v1/proxy`
 
 ```json
-{ "host": null, "port": 6432, "ca": "-----BEGIN CERTIFICATE-----\n…" }
+{
+  "endpoints": {
+    "postgres": { "host": null, "port": 6432, "ca": null },
+    "mysql": { "host": "sql.example.com", "port": 6306, "ca": null }
+  },
+  "host": null, "port": 6432, "ca": null
+}
 ```
 
-Où est le port PostgreSQL et comment le vérifier ; `pyle login` enregistre la
-réponse dans le profil. `host` vaut `pyle.listener.public_host`, ou `null`
-quand c'est l'hôte de cette API. `port` vaut `public_port`, sinon le port
-réellement écouté. `ca` est le contenu de `pyle.listener.tls_ca` (la CA du
+`pyle login` conserve les adresses de `pyled` dans le profil. `endpoints`
+associe chaque [protocole SQL](../connections/multi-engines.md) à son adresse.
+`ssh` est présent quand le bastion est annoncé. Les champs à la racine
+reprennent le port PostgreSQL (`port: 0` en son absence).
+
+Pour chaque protocole, `host` vaut `public_host` ou `null` pour l'hôte
+de l'API. `port` vaut `public_port`, sinon le port
+réellement écouté. `ca` est le contenu de `tls_ca` (la CA du
 certificat **serveur**, rien à voir avec `/api/v1/ca`), ou `null` si les clients
 doivent s'en remettre au magasin de leur système. Publique : elle ne dit rien
 qu'un scan de ports et une poignée de main TLS ne disent déjà.
@@ -213,6 +230,9 @@ Ce que la politique ouvre aux groupes du token, trié par nom de base :
 ```json
 { "databases": [ {
     "name": "demo",
+    "engine": "postgres",
+    "protocols": ["postgres"],
+    "read_only_roles": ["demo_ro"],
     "roles": ["demo_ro", "demo_rw"],
     "temporary": [ { "role": "demo_rw", "expires_at": 1796301920 } ],
     "requestable": [ { "role": "demo_admin", "max_ttl_secs": 3600 } ],
@@ -220,6 +240,9 @@ Ce que la politique ouvre aux groupes du token, trié par nom de base :
 } ] }
 ```
 
+`name` est le nom logique du [catalogue](../deploy/databases.md).
+`engine` désigne le moteur et `protocols` les ports utilisables. Le champ
+facultatif `read_only_roles` liste les rôles disponibles marqués `read_only`.
 `roles` liste tout ce qui est utilisable maintenant ; `temporary` dit
 lesquels de ces rôles sont tenus pour un temps et jusqu'à quand,
 `requestable` ceux qui peuvent être demandés
@@ -233,8 +256,8 @@ Une base sans rôle utilisable ni rôle à demander n'apparaît pas, et rien n'e
 des ports des cibles. La liste vide est une réponse normale (`200`). `401` sans
 token valide, `403` si l'identité est verrouillée. La décision est celle du
 port PostgreSQL (voir [Politique d'accès](../access/policy.md#autorisation)), à ceci près que les
-groupes viennent ici du token, donc de Keycloak à l'instant, et là-bas du
-certificat.
+groupes viennent ici du jeton OIDC et sur le port SQL du certificat.
+Les exigences du poste et du niveau d'authentification restent vérifiées à la connexion.
 
 ## `GET /api/v1/console`, `GET /api/v1/admin/console`
 
@@ -247,13 +270,15 @@ quand elle est éteinte (`pyle.console.enabled: false`).
   "version": "…"}`. Trace `console_opened`, ou `console_refused` avec un 403
   pour qui n'a pas le rôle.
 
-Un jeton émis pour le client de la console (`azp`) reçoit **403** sur toute
-requête autre que `GET`, `HEAD`, `OPTIONS` sous `/api/` : `the web console is
-read-only: use the pyle CLI`.
+Par défaut, le jeton du client de la console (`azp`) est limité à `GET`,
+`HEAD` et `OPTIONS` sous `/api/`. Le champ `permissions` de la réponse
+administrateur liste les [actions activées et accordées](../observability/console.md#actions-facultatives).
+Il est omis quand la liste est vide. Les contrôles propres à chaque route
+restent applicables.
 
 ## `GET /api/v1/admin/audit`
 
-Réservé au rôle `pyle-admin`. La piste d'audit, les événements les plus
+Réservé aux administrateurs. La piste d'audit, les événements les plus
 récents d'abord ([Audit et observabilité](../observability/audit.md)).
 
 | Paramètre | Sens |
@@ -288,7 +313,7 @@ derniers événements. `503` si la base d'état ne répond pas.
 
 ## `GET /api/v1/admin/sessions/{id}/recording`
 
-Réservé au rôle `pyle-admin`. Un segment de l'enregistrement d'une session
+Réservé aux administrateurs. Un segment de l'enregistrement d'une session
 ([Enregistrement des sessions](../observability/session-recording.md)) ; `?segment=N`, `0` par
 défaut. On lit tout en avançant jusqu'à `segments`, relu à chaque réponse :
 l'enregistrement d'une session ouverte grandit.
@@ -321,7 +346,7 @@ laisse un événement `recording_read`.
 | `POST /api/v1/mdm/events` | HMAC-SHA256 (`X-Pyle-Signature` + `X-Pyle-Timestamp`) ou Bearer (`pyle.devices.mdm.webhook_secret`) | [MDM macOS, certificats machine et `.pkg`](../usage/macos-mdm.md) |
 | `/scim/v2/ServiceProviderConfig`, `/scim/v2/Schemas`, `/scim/v2/ResourceTypes`, `/scim/v2/Users`, `/scim/v2/Groups` | Bearer (`pyle.scim.bearer_token`) | [OIDC générique et SCIM 2.0](../identity/oidc-scim.md) |
 | `POST /api/v1/integrations/slack/actions`, `POST /api/v1/integrations/teams/actions` | HMAC Slack `v0=` / secret Teams | [Accès temporaire sur demande](../access/access-requests.md#approbations-interactives-slack-et-microsoft-teams) |
-| `GET / POST / DELETE /api/v1/admin/external-identities` | Jeton OIDC `pyle-admin` | [Accès temporaire sur demande](../access/access-requests.md#approbations-interactives-slack-et-microsoft-teams) |
+| `GET`, `POST /api/v1/admin/external-identities`, `DELETE …/external-identities/{provider}/{tenant_id}/{external_user_id}` | administrateur | [Accès temporaire sur demande](../access/access-requests.md#approbations-interactives-slack-et-microsoft-teams) |
 
 ## `GET /healthz`, `GET /readyz`
 

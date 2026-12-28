@@ -26,7 +26,7 @@ tables au démarrage ; un rôle propriétaire d'une base vide suffit.
 
 | Tag | Contenu |
 |---|---|
-| `0.1.1`, `0.1` | une version (tag git `v0.1.1`) |
+| `0.3.0`, `0.3` | tags construits pour `v0.3.0` |
 | `edge`, `sha-<commit>` | la branche `master` |
 
 Elle contient `pyled`, la glibc et les CA publiques (distroless) : ni shell,
@@ -54,15 +54,18 @@ Trois couches, de la plus générale à la plus précise :
 2. `/etc/pyle/application-site.yaml`, **à monter** : les bases cibles et la
    politique, posées par-dessus le premier clé par clé
    ([exemple](https://github.com/Plawn/pgate/blob/master/deploy/swarm/application-site.yaml)). N'importe quelle clé
-   de `pyle.*` peut y être redéfinie.
+   de `pyle.*` peut y être redéfinie. Utiliser [`pyle.instances`](databases.md)
+   pour regrouper les bases qui partagent les mêmes paramètres.
 3. Les variables d'environnement ci-dessous.
 
 Dans les deux fichiers, `${VAR}` lit une variable, `${VAR:défaut}` avec une
 valeur de repli, et `${file:/chemin}` le contenu d'un fichier (un secret).
 Une variable sans défaut qui manque arrête le démarrage en la nommant.
+[Infisical et HTTP/JSON](secrets.md) permettent aussi de charger les secrets
+et de renouveler les mots de passe des rôles à chaud.
 
-Les variables et leurs défauts, et le détail de chaque clé, sont dans
-[Configuration de référence](configuration.md#variables-denvironnement). Deux
+Les valeurs par défaut figurent dans
+[Variables d'environnement](environment.md). Deux
 variables n'ont pas de défaut dans l'image et doivent être fournies :
 `PYLE_AUTH_ISSUER` (`https://<keycloak>/realms/<realm>`) et
 `PYLE_STORE_URL` (ou `pyle.store.url: ${file:…}` dans le fichier du site).
@@ -93,7 +96,7 @@ pas, et la base cible ne devrait accepter ces rôles que depuis les instances
 Créer la CA des certificats utilisateurs, une fois, sur un poste de confiance :
 
 ```sh
-docker run --rm -u "$(id -u)" -v "$PWD:/out" ghcr.io/plawn/pyled:0.1 \
+docker run --rm -u "$(id -u)" -v "$PWD:/out" ghcr.io/plawn/pyled:0.3.0 \
     ca init --cert /out/user-ca.crt --key /out/user-ca.key
 docker secret create pyle_user_ca_cert user-ca.crt
 docker secret create pyle_user_ca_key user-ca.key
@@ -139,21 +142,26 @@ en clair). En cas d'erreur de lecture ou de démarrage, `pyled` affiche
 
 ## Répartiteur
 
-Deux flux, deux traitements :
+Le déploiement PostgreSQL de base utilise deux flux.
 
 - **API** (`8080`) : HTTP. Le répartiteur termine HTTPS avec un certificat que
-  les postes reconnaissent. Ne publier que `/api/` et, pour la
-  [console web](../observability/console.md), `/console` : `/metrics` et `/health` n'ont pas
-  d'authentification. Sans `/console` publié, la console est injoignable ;
-  autant l'éteindre alors (`PYLE_CONSOLE_ENABLED=false`).
+  les postes reconnaissent. Publier `/api/` et, pour la
+  [console web](../observability/console.md), `/console`. Si [SCIM](../identity/oidc-scim.md)
+  est activé, acheminer aussi `/scim/v2/` depuis l'annuaire. Réserver les
+  sondes et `/metrics` au réseau interne.
 - **Port PostgreSQL** (`6432`) : **TCP brut, sans terminaison TLS**. C'est
   `pyled` qui termine TLS, parce que c'est lui qui vérifie le certificat du
   client ; un répartiteur qui déchiffrerait ferait disparaître l'identité. Un
   client PostgreSQL commence en clair (`SSLRequest`) : il n'y a pas de SNI sur
   lequel router, il faut un port dédié.
 
-N'importe quelle instance peut servir n'importe quelle connexion ; aucune
-affinité n'est nécessaire, y compris pour `Ctrl+C` (voir plus bas).
+Pour les [autres moteurs](../connections/multi-engines.md) et le
+[bastion SSH](../usage/ssh.md), prévoir un port TCP par protocole activé.
+Renseigner `public_host` et `public_port` si l'adresse publiée diffère.
+
+Les connexions PostgreSQL et les annulations (`Ctrl+C`) fonctionnent sans
+affinité. Le [suivi SSH en direct](../observability/console.md#simulation-et-suivi-ssh)
+nécessite de joindre l'instance qui relaie la session.
 
 ### Adresse du client
 
@@ -248,7 +256,10 @@ une mise à jour progressive ordinaire : voir
 
 [`deploy/swarm/stack.yml`](https://github.com/Plawn/pgate/blob/master/deploy/swarm/stack.yml) assemble ce qui
 précède : deux instances, Traefik devant les deux ports, secrets, délai de
-grâce, mise à jour une à une.
+grâce, mise à jour une à une. Avant le déploiement, vérifier le tag
+`image` du service `pyled`. L'exemple Swarm référence encore `0.1`.
+Choisir une image `0.3.0` ou ultérieure pour `pyle.instances` et les
+fournisseurs de secrets externes.
 
 ```sh
 # Secrets (une fois)

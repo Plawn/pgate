@@ -1,8 +1,8 @@
 # Guide utilisateur
 
 Atteindre une base PostgreSQL à travers pyle, de l'installation à la
-première requête. La référence complète de la CLI est dans
-[CLI `pyle`](cli.md).
+première requête. Voir aussi les [autres moteurs](../connections/multi-engines.md)
+et la [référence des commandes](../reference/cli.md).
 
 En bref : `pyle login` vous identifie auprès du SSO de l'entreprise et pose
 sur votre poste un certificat valable quelques heures. Tant qu'il est
@@ -23,13 +23,13 @@ curl -fsSL https://github.com/Plawn/pgate/releases/latest/download/install.sh | 
 irm https://github.com/Plawn/pgate/releases/latest/download/install.ps1 | iex
 ```
 
-Le script télécharge le binaire de votre système, vérifie sa somme SHA-256 et
-l'installe dans `~/.local/bin` (Windows : `%LOCALAPPDATA%\pyle\bin`, ajouté
+Le script vérifie la somme SHA-256 de l'archive et installe `pyle`,
+`pyle-agent` et, lorsqu'il est fourni, `pyle-session` dans `~/.local/bin` (Windows : `%LOCALAPPDATA%\pyle\bin`, ajouté
 au `PATH`). Relancer la même commande met à jour.
 
 | Variable | |
 |---|---|
-| `PYLE_VERSION` | une version précise (`v0.1.0`) au lieu de la dernière |
+| `PYLE_VERSION` | une version précise (`v0.3.0`) au lieu de la dernière |
 | `PYLE_INSTALL_DIR` | un autre répertoire d'installation |
 | `PYLE_REPO` | un autre dépôt GitHub (`propriétaire/nom`), pour un fork |
 
@@ -48,10 +48,10 @@ sous Rosetta. Les Mac Intel ne sont pas pris en charge.
 
 ```console
 $ pyle --version
-pyle 0.2.0
+pyle 0.3.0
 ```
 
-Pour `pyle db connect`, il faut aussi `psql` (paquet `postgresql-client`,
+Pour `pyle db connect` sur PostgreSQL, il faut aussi `psql` (paquet `postgresql-client`,
 `brew install libpq`). Les autres façons de se connecter n'en ont pas besoin.
 
 ## 2. Se connecter
@@ -79,14 +79,14 @@ Logged in to https://pyle.example.com as alice. Certificate valid for 8h 00m.
 
 ```console
 $ pyle db ls
-DATABASE  ROLES
-app       app_ro, app_rw
-metrics   metrics_ro
+DATABASE  ROLES       ON REQUEST
+app       app_ro      app_rw (1h 00m at most)
+metrics   metrics_ro  -
 ```
 
-Chaque ligne est une base que vos groupes vous ouvrent, avec les rôles
-PostgreSQL que vous pouvez y prendre. Une base absente de la liste : il vous
-manque un groupe, à demander à qui gère les accès.
+Chaque ligne correspond à une base. `ROLES` indique les rôles disponibles
+immédiatement. Si une base manque, vérifier le profil actif avec `pyle status`
+puis demander à l'administrateur de vérifier les accès.
 
 Une colonne `ON REQUEST` liste les rôles que vous pouvez obtenir pour un
 temps, après accord d'un approbateur :
@@ -96,7 +96,7 @@ pyle request create --database app --role app_rw --ttl 1h --reason "pourquoi"
 pyle request ls        # où en est la demande
 ```
 
-Une fois approuvée, le rôle apparaît dans `pyle db ls` avec le temps qui
+Une fois la demande approuvée, le rôle apparaît dans `pyle db ls` avec le temps qui
 reste ; à son terme, les sessions ouvertes avec lui sont fermées.
 
 ## 4. Ouvrir une base
@@ -104,9 +104,9 @@ reste ; à son terme, les sessions ouvertes avec lui sont fermées.
 ### Avec `psql`
 
 ```sh
-pyle db connect app                 # votre seul rôle, ou
+pyle db connect metrics             # un seul rôle disponible
 pyle db connect app --role app_ro   # un rôle précis s'il y en a plusieurs
-pyle db connect app -- -c 'select now()'
+pyle db connect app --role app_ro -- -c 'select now()'
 ```
 
 ### Avec DBeaver, DataGrip, pgAdmin
@@ -115,10 +115,14 @@ Ouvrir un tunnel, et le laisser tourner :
 
 ```console
 $ pyle db proxy app --role app_ro --port 5433
-Tunnel open on 127.0.0.1:5433: database app as alice, through pyle.example.com:6432.
+Tunnel open on 127.0.0.1:5433: database app as app_ro, through pyle.example.com:6432.
+Certificate valid for 7h 58m; after a `pyle login` the tunnel uses the new one.
 
-  URL   postgresql://alice@127.0.0.1:5433/app?sslmode=disable
-  JDBC  jdbc:postgresql://127.0.0.1:5433/app?user=alice&sslmode=disable
+  URL   postgresql://app_ro@127.0.0.1:5433/app?sslmode=disable
+  JDBC  jdbc:postgresql://127.0.0.1:5433/app?user=app_ro&sslmode=disable
+
+Local password: <mot de passe temporaire>
+Ctrl-C closes it.
 ```
 
 Dans DBeaver : *Nouvelle connexion → PostgreSQL*.
@@ -128,26 +132,28 @@ Dans DBeaver : *Nouvelle connexion → PostgreSQL*.
 | Host | `127.0.0.1` |
 | Port | `5433` (celui du tunnel) |
 | Database | `app` |
-| Username | votre nom (n'importe quelle valeur convient) |
-| Password | vide |
+| Username | `app_ro` (valeur affichée par le tunnel) |
+| Password | la valeur affichée après `Local password:` |
 | Onglet SSL | désactivé |
 
-Le chiffrement et l'authentification sont faits par le tunnel, entre votre
-poste et pyle : il n'y a rien d'autre à régler. La base et le rôle sont ceux
-de la commande `pyle db proxy`, quoi qu'indique le client ; pour une autre
-base ou un autre rôle, un autre tunnel sur un autre port.
+La connexion locale sur `127.0.0.1` est en clair. Le tunnel utilise mTLS
+jusqu'à `pyled` et impose la base et le rôle indiqués à son lancement.
+Pour changer de rôle ou de base, ouvrir un autre tunnel sur un port libre.
+Chaque nouveau tunnel génère son propre mot de passe.
 
-Après un `pyle login`, le tunnel utilise le nouveau certificat sans être
-relancé.
+Après `pyle login`, le tunnel utilise le nouveau certificat pour les
+prochaines connexions. Les sessions PostgreSQL en cours restent liées
+à leur certificat initial.
 
 ### Depuis une application ou un script
 
 En local, pendant le développement, `pyle run` lance la commande avec un
 tunnel et `DATABASE_URL` (ou la variable que le fichier projet donne à la
-base) dans son environnement, sans `.env` ni secret :
+base) dans son environnement. L'URL contient le mot de passe temporaire
+du tunnel. Éviter de la journaliser.
 
 ```sh
-pyle run app -- ./mon-application
+pyle run app --role app_ro -- ./mon-application
 pyle run -- npx prisma migrate dev     # dans un dépôt doté d'un .pyle.toml
 pyle run -- npx drizzle-kit push
 pyle run -- cargo sqlx migrate run
@@ -156,22 +162,22 @@ pyle run -- cargo sqlx migrate run
 Le tunnel disparaît avec la commande. Variables, plusieurs bases, codes de
 sortie : [`pyle run`](cli-run.md).
 
-Pour les outils PostgreSQL (`pg_dump`, `pgbench`, un script `psql`), sans
-tunnel :
+Pour les outils PostgreSQL comme `pg_dump`, `pgbench` et `psql`, la commande
+reçoit aussi les variables de connexion libpq.
 
 ```sh
-eval "$(pyle db env app --role app_ro)"
-pg_dump --schema-only > schema.sql
+pyle run app --role app_ro -- pg_dump --schema-only > schema.sql
 ```
 
-pyle donne accès à des **personnes**. Une application déployée ne doit pas
-passer par le certificat de quelqu'un : elle a son propre compte sur la base.
+Un [accès direct avec `pyle db env`](cli.md#pyle-db-env--mtls-direct-sur-demande)
+exige un profil créé et utilisé avec `PYLE_KEY_STORE=file`. Pour les tâches
+automatisées, voir les [identités de jobs OIDC](workloads.md).
 
 ### Dans un dépôt
 
 Si un fichier `.pyle.toml` est présent à la racine du dépôt, le serveur, la
 base et le rôle y sont déjà renseignés : `pyle login`, `pyle status`,
-`pyle db connect`, `pyle db env`, `pyle db proxy` et `pyle run`
+`pyle db connect`, `pyle db proxy` et `pyle run`
 fonctionnent alors sans argument. Voir [Fichier projet `.pyle.toml`](project-file.md).
 
 Un agent de code (Claude Code…) lit vos bases par `pyle mcp`, en lecture
@@ -195,23 +201,23 @@ plugin `pyle` lui apprend en plus à lancer l'application par `pyle run` et
 | `cannot reach https://…` | pyle ou le SSO est injoignable (VPN ?) | vérifier le réseau |
 | `psql was not found in your PATH` | `db connect` a besoin de `psql` | l'installer, ou utiliser `db proxy` |
 | `127.0.0.1:5433 is already in use: pick another port with --port` | un autre tunnel ou un PostgreSQL local | `--port` avec un autre port |
-| Le client demande un mot de passe | il n'est pas connecté au tunnel, ou le tunnel est arrêté | vérifier l'hôte `127.0.0.1`, le port, et que `pyle db proxy` tourne |
+| Le client demande un mot de passe | le tunnel authentifie les connexions locales | vérifier l'adresse `127.0.0.1` et le port, puis saisir le `Local password` du tunnel en cours |
 | Le client échoue en `sslmode=require` | le tunnel ne parle pas TLS côté poste | SSL désactivé dans le client |
 
 ## Bon à savoir
 
-- **Votre certificat est personnel.** Il est dans `~/.pyle`, avec sa clé :
-  qui copie ce répertoire agit en votre nom jusqu'à son expiration. Poste
-  perdu ou volé : prévenir tout de suite un administrateur, qui verrouille
-  vos accès en une commande.
-- **Tout programme de votre machine peut utiliser un tunnel ouvert**, sans
-  mot de passe et avec vos droits. Le fermer (Ctrl-C) quand vous n'en avez
-  plus besoin.
-- **Une session ne dépasse pas son certificat** : une connexion ouverte est
-  fermée à son expiration. Pour un traitement long, faire `pyle login`
-  juste avant.
-- Vos connexions sont journalisées (qui, quelle base, quel rôle, quand,
-  d'où) ; les requêtes elles-mêmes ne le sont pas par pyle.
+- **Votre certificat est personnel.** Par défaut, la clé privée reste dans
+  la Secure Enclave sur macOS ou en mémoire sur les autres systèmes.
+  Le [profil](cli.md#ce-qui-est-stocké) conserve le certificat dans `~/.pyle`.
+  En cas de perte du poste, prévenir immédiatement un administrateur.
+- **Garder le mot de passe du tunnel confidentiel.** Toute application qui
+  le connaît et peut joindre le port peut utiliser vos droits. Fermer le
+  tunnel avec Ctrl-C après usage.
+- Une session PostgreSQL se termine au plus tard à l'expiration de son
+  certificat. Pour un traitement long, faire `pyle login` juste avant.
+- Les connexions sont journalisées. Selon la configuration de la base,
+  le texte des requêtes peut aussi être [journalisé](../observability/audit.md)
+  ou [enregistré](../observability/session-recording.md).
 - Plusieurs environnements (production, recette) : un `pyle login --server`
   par adresse crée un profil pour chacune ; `--profile <nom>` choisit
   ([CLI `pyle`](cli.md#profils)).

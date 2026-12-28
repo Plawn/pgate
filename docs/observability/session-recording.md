@@ -57,6 +57,8 @@ pyle:
     retention_days: 365
   databases:
     app:
+      host: pg-app.internal
+      tls_ca: /etc/pyle/app-ca.crt
       record_sessions: true           # false par défaut
 ```
 
@@ -138,8 +140,8 @@ compression) ou toutes les `flush_secs` (10 s), et le dernier à la fin de la
 session. Chaque segment est du JSON Lines compressé en gzip, lisible sans
 `pyled` :
 
-```json
-{"type":"start","session":"8235ee99bb58","sub":"8f1c…","username":"alice","database":"app","role":"app_rw","client_addr":"10.0.3.17:51324","started_at_ms":1796289242000,"instance":"pyled-1"}
+```jsonl
+{"type":"start","resource_kind":"database","engine":"postgres","protocol":"postgres","session":"8235ee99bb58","sub":"8f1c…","username":"alice","database":"app","role":"app_rw","client_addr":"10.0.3.17:51324","started_at_ms":1796289242000,"instance":"pyled-1"}
 {"type":"statement","seq":1,"at_ms":1796289245120,"duration_ms":3,"kind":"query","statement":"select id, state from orders where state = 'late'","status":"ok","tag":"SELECT 12","rows":12}
 {"type":"statement","seq":3,"at_ms":1796289280004,"duration_ms":1,"kind":"query","statement":"select * from order","status":"error","code":"42P01","message":"relation \"order\" does not exist"}
 {"type":"lost","at_ms":1796289290000,"statements":4,"reason":"queue_full"}

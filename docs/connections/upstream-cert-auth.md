@@ -24,8 +24,8 @@ configuration ne suffit plus — il faut la clé de la CA bases.
 
 Si c'était la même, tout certificat utilisateur dont le nom commun tombe sur
 un rôle serait un accès direct à la base, sans passer par `pyled`. `pyled`
-refuse de démarrer quand `pyle.database_ca.cert` est le certificat de
-`pyle.ca.cert`.
+refuse de démarrer si la CA bases partage sa clé publique avec `pyle.ca.cert`
+ou l'une des CA de `pyle.ca.trusted`.
 
 Le certificat d'une session porte : nom commun = le rôle, usage
 `clientAuth`, une clé P-256 générée pour lui et jamais écrite, une validité
@@ -96,9 +96,7 @@ pyle:
       tls: verify-full
       tls_ca: /etc/pyle/app-ca.crt
       auth: cert            # scram par défaut
-      roles:
-        app_read: {}
-        app_write: {}
+      roles: [app_read, app_write]
 ```
 
 Les défauts de ces clés sont dans

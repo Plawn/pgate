@@ -12,7 +12,7 @@ tient.
 | liaison | comportement | réglage |
 |---|---|---|
 | clients → port PostgreSQL de `pyled` | selon la politique | `pyle.listener.tls_key_exchange` |
-| `pyled` → base cible | selon la politique | `pyle.databases.<nom>.tls_key_exchange` |
+| `pyled` → base cible | selon la politique | `pyle.databases.<nom>.tls_key_exchange` ou `pyle.instances.<nom>.tls_key_exchange` |
 | `pyle db proxy`, `db query`, `run`, `mcp` → `pyled` | hybride proposé en premier | aucun : le port décide |
 | `pyle` → API de `pyled`, Keycloak | hybride proposé en premier | aucun |
 | `pyled` → Keycloak, webhook, S3, AWS, base du store | hybride proposé en premier | aucun |
@@ -51,6 +51,8 @@ pyle:
     tls_key_exchange: require-pq
   databases:
     demo:
+      host: pg-demo.internal
+      tls_ca: /etc/pyle/demo-ca.crt
       tls: verify-full
       tls_key_exchange: prefer-pq
 ```

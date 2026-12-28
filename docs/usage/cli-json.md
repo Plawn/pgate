@@ -23,15 +23,15 @@ Avec `support-bundle --output FICHIER --json`, stdout contient `version`,
 - Chaque document commence par `"version": 1`. La version ne monte que si un
   champ change de sens ou disparaît ; un champ **ajouté** ne la change pas :
   un lecteur ignore ce qu'il ne connaît pas.
-- Toutes les clés décrites ici sont toujours présentes, à `null` (ou `[]`)
-  quand il n'y a rien. Les noms sont ceux de l'API de contrôle
+- Les champs comme `step_up` et `temporary` conservent `null` ou `[]` en
+  l'absence de valeur. D'autres, comme `device` dans `status`, sont facultatifs. Les noms sont ceux de l'API de contrôle
   ([API de contrôle](../reference/api.md)).
 - Les dates de l'API sont en secondes Unix (`expires_at`, `started_at`…),
   celles de la piste d'audit en millisecondes (`at_ms`).
 - Sans `--json`, la sortie est faite pour être lue par une personne et peut
   changer d'une version à l'autre.
 
-Commandes concernées : `status`, `db ls`, `db query`, `db schema`,
+Commandes décrites ici : `status`, `db ls`, `db query`, `db schema`,
 `request ls`, `request create`, `admin locks`, `admin sessions`,
 `admin requests`, `admin audit`. `admin replay --json` garde son format
 propre, une ligne JSON par ligne d'enregistrement
@@ -89,7 +89,8 @@ Un `role` choisi a la forme de `database` : `{"name":"demo_ro","source":{…}}`.
 
 ```json
 {"version":1,"databases":[
-  {"name":"demo","roles":["demo_ro"],
+  {"name":"demo","engine":"postgres","protocols":["postgres"],
+   "roles":["demo_ro","demo_rw"],
    "temporary":[{"role":"demo_rw","expires_at":1767225600}],
    "requestable":[{"role":"demo_admin","max_ttl_secs":3600}],
    "step_up":{"acr":["2"],"max_auth_age_secs":300}}]}
@@ -184,8 +185,12 @@ qu'ils n'ont pas de sens.
 ```json
 {"version":1,"locks":[{"sub":"…","username":"alice","reason":"…","author":"carol",
                        "created_at":1767225600,"expires_at":null}]}
+```
+
+```json
 {"version":1,"sessions":[{"id":"…","sub":"…","username":"alice","database":"demo",
-  "role":"demo_ro","client_addr":"10.0.0.5:51234","application_name":"pyle-cli/query",
+  "engine":"postgres","protocol":"postgres","role":"demo_ro",
+  "client_addr":"10.0.0.5:51234","application_name":"pyle-cli/query",
   "started_at":1767225600,"expires_at":1767254400,"instance":"pyled-0"}]}
 ```
 

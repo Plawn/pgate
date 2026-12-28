@@ -81,10 +81,9 @@ realm de dev.
 Le login est celui de Keycloak (Authorization Code + PKCE, dans le
 navigateur). La page demande ensuite `GET /api/v1/admin/console` :
 
-- un administrateur (rôle `pyle-admin`, non verrouillé) entre, et l'ouverture
+- un administrateur non verrouillé entre, et l'ouverture
   est tracée (`console_opened`) ;
-- un autre utilisateur voit qu'il n'a pas le rôle, et rien d'autre : les
-  quatre lectures sont de toute façon refusées par l'API (`console_refused`).
+- un autre utilisateur reçoit un refus d'ouverture (`console_refused`).
 
 Les contrôles sont ceux de l'API ([API de contrôle](../reference/api.md)) : la page n'a aucun droit
 à elle, elle présente le jeton de la personne.
@@ -149,14 +148,14 @@ Utiliser l’archive pour la relecture complète.
 |---|---|---|
 | `console_opened` | un administrateur ouvre la console | `username`, `sub` |
 | `console_refused` | quelqu'un qui n'est pas administrateur s'y connecte, ou un administrateur verrouillé, ou les verrous ne peuvent pas être lus | `username`, `sub` |
-| `console_write_refused` | un jeton de la console demande autre chose qu'une lecture | `method`, `path`, `peer` |
+| `console_write_refused` | un jeton de la console tente une action bloquée par le serveur | `method`, `path`, `peer` |
 
 ```sh
 pyle admin audit --event console_opened --since 7d
 ```
 
-Les lectures elles-mêmes ne sont pas tracées, pas plus que celles de
-`pyle admin`.
+La consultation d'un enregistrement laisse une trace `recording_read`.
+Le suivi SSH en direct produit `ssh_live_read`.
 
 ## Construire
 

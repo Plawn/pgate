@@ -1,6 +1,6 @@
 [book]
 title = "pyle"
-description = "Proxy d'accès PostgreSQL, ClickHouse et Apache Doris avec SSO OIDC, SCIM 2.0, certificats courts et confiance matérielle MDM/TPM"
+description = "Proxy d'accès PostgreSQL, MySQL, ClickHouse, Apache Doris et SSH avec SSO OIDC, SCIM 2.0, certificats courts et confiance matérielle MDM/TPM"
 language = "fr"
 src = "docs"
 

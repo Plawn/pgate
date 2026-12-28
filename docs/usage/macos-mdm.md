@@ -76,14 +76,14 @@ Les événements en doublon (`event_id`) ou plus anciens (`observed_at` / `versi
 ## Construire un `.pkg` macOS signé et notarisé
 
 Le paquet macOS cible les Mac Apple Silicon. Extrayez l’archive
-`pyle-v0.2.0-aarch64-apple-darwin.tar.gz` dans `./arm64`. Le script
+`pyle-v0.3.0-aarch64-apple-darwin.tar.gz` dans `./arm64`. Le script
 `scripts/build-macos-pkg.sh` vérifie l’architecture des trois exécutables
 et installe `pyle`, `pyle-agent` et `pyle-session` dans `/usr/local/bin/`.
 Les signatures optionnelles pour `trusted_signers` sont générées après `codesign`.
 
 ```sh
 # Dry-run non signé en local
-sh scripts/build-macos-pkg.sh --unsigned 0.2.0 ./arm64 ./dist/pyle-unsigned.pkg
+sh scripts/build-macos-pkg.sh --unsigned 0.3.0 ./arm64 ./dist/pyle-unsigned.pkg
 
 # Signature Developer ID + notarisation Apple (pour déploiement MDM)
 APPLE_DEVELOPER_ID_APP="Developer ID Application: Acme Corp (TEAMID)" \
@@ -91,7 +91,7 @@ APPLE_DEVELOPER_ID_INSTALLER="Developer ID Installer: Acme Corp (TEAMID)" \
 APPLE_NOTARY_KEY_PATH="./AuthKey_XXXX.p8" \
 APPLE_NOTARY_KEY_ID="XXXX" \
 APPLE_NOTARY_ISSUER_ID="00000000-0000-0000-0000-000000000000" \
-sh scripts/build-macos-pkg.sh 0.2.0 ./arm64 ./dist/pyle.pkg
+sh scripts/build-macos-pkg.sh 0.3.0 ./arm64 ./dist/pyle.pkg
 ```
 
 Le job `macos-pkg` de `.github/workflows/release.yml` signe et notarise

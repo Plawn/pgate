@@ -1,13 +1,15 @@
 # Administration avec `pyle admin`
 
 `pyle admin lock / unlock / locks / sessions` verrouillent une identité et
-ferment des sessions ; réservé au rôle `pyle-admin`. Voir
+ferment des sessions ; réservé aux [administrateurs](../deploy/configuration.md#pyleauth--jetons-oidc). Voir
 [Révocation](../access/revocation.md).
 
 | Commande | Effet |
 |---|---|
 | `pyle admin lock <nom> --reason "…" [--ttl 8h] [--sub]` | verrouille ; `--reason` est obligatoire, `--ttl` (`30m`, `8h`, `7d`) lève le verrou tout seul, `--sub` dit que `<nom>` est un identifiant Keycloak, pour quelqu'un que pyle n'a jamais vu |
 | `pyle admin unlock <nom ou sub>` | lève le verrou |
+| `pyle admin delegations` | liste les [certificats délégués actifs](cli-run.md#consulter-et-révoquer-une-délégation) |
+| `pyle admin delegations --revoke <série> --reason "…"` | révoque la délégation et conserve les droits du parent |
 | `pyle admin devices` | inventaire des [appareils](devices.md) |
 | `pyle admin devices approve <id> [--reason "…"]` | approuve une inscription après vérification |
 | `pyle admin devices revoke <id> --reason "…"` | révoque définitivement l’empreinte et ferme ses sessions |
@@ -40,3 +42,6 @@ d'option ici. `--json` écrit un seul document, et non plus une ligne JSON par
 exécuté, dans l'ordre, avec la durée et le résultat de chaque requête ;
 `--json` donne une ligne JSON par ligne d'enregistrement. Voir
 [Enregistrement des sessions](../observability/session-recording.md#relire).
+
+Pour exporter le terminal d'une session SSH enregistrée au format asciinema v2,
+utiliser `pyle admin replay --session <id> --export-cast session.cast`.

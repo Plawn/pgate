@@ -19,6 +19,8 @@ prod=>
 pyle:
   databases:
     prod:
+      host: pg-prod.internal
+      tls_ca: /etc/pyle/prod-ca.crt
       require_acr: 2             # ou gold, ou [gold, platinum]
       max_auth_age_secs: 3600    # login d'il y a une heure au plus
 ```

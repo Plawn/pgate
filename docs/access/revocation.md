@@ -166,8 +166,9 @@ Les verrous posés par la synchronisation Keycloak ont
 
 ## Limites connues
 
-- Pas de révocation d'un certificat précis (par numéro de série) : le verrou
-  porte sur l'identité entière.
+- Le verrou porte sur toute l'identité. Pour cibler un seul accès, révoquer
+  [un poste](../usage/devices.md) ou [une délégation par numéro de série](../usage/cli-run.md#consulter-et-révoquer-une-délégation).
+  La révocation par numéro de série est réservée aux certificats délégués.
 - Le verrou n'agit pas sur Keycloak : désactiver le compte là-bas reste
   nécessaire pour les autres applications. L'inverse est automatique
   ([Suivi de Keycloak](../identity/keycloak-sync.md)).

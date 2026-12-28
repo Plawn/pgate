@@ -4,7 +4,7 @@ Comment `pyled` est construit et ce qui se passe entre `pyle login` et la
 première requête. Les raisons des choix sont dans
 [l'ADR 0001](adr/0001-socle-r2e.md).
 
-## Vue d'ensemble
+## Vue d'ensemble du parcours PostgreSQL
 
 ```text
  poste de l'utilisateur                     serveur                         dépendances
@@ -12,8 +12,8 @@ première requête. Les raisons des choix sont dans
 │ navigateur ──────────┼── OIDC ──┼──────────────────────────►│ Keycloak
 │   console web ───────┼─ HTTPS ─►│         pyled            │   ▲ JWKS, suivi des comptes
 │ pyle (CLI) ─────────┼─ HTTPS ─►│ API de contrôle  :8080 ───┼───┘
-│   ~/.pyle           │  jeton   │   certificats, admin,     │
-│   clé + certificat   │          │   demandes, /console      ├──► base d'état (PostgreSQL)
+│   ~/.pyle            │  jeton   │   certificats, admin,     │
+│   profil, certificat │          │   demandes, /console      ├──► base d'état (PostgreSQL)
 │                      │          │   CA · politique ·        │    verrous, sessions, audit,
 │ psql, DBeaver, ──────┼─ mTLS ──►│   verrous · sessions      │    demandes, limites de débit
 │ application, agent   │ certif.  │                           │
@@ -33,8 +33,8 @@ première requête. Les raisons des choix sont dans
 | `crates/pyle-audit` | — | Signature et vérification de reçus PostgreSQL |
 | `crates/pyle-testkit` | — | Coupures TCP déterministes dans les tests |
 | `crates/pyle-ca` | — | CA interne et format des certificats |
-| `crates/pyle-proxy` | `pyled` | port PostgreSQL et API de contrôle |
-| `crates/pyle-cli` | `pyle` | login, `db`, `run`, `mcp`, `request`, `admin` ([CLI `pyle`](../usage/cli.md)) |
+| `crates/pyle-proxy` | `pyled` | ports SQL, bastion SSH et API de contrôle |
+| `crates/pyle-cli` | `pyle`, `pyle-agent` | [CLI](../usage/cli.md) et [démon local](../usage/agent.md) |
 
 Hors des crates : `console/`, la console web (SolidJS), construite avec Bun
 et embarquée dans `pyled` à la compilation ([Console web](../observability/console.md)) ;
@@ -43,16 +43,20 @@ et embarquée dans `pyled` à la compilation ([Console web](../observability/con
 
 ## Un processus et plusieurs ports
 
-`pyled` est une seule application r2e qui écoute deux ports :
+`pyled` sert l'API et les protocoles configurés dans une application r2e.
 
-| Port | Protocole | Authentification | TLS terminé par |
+| Port | Protocole | Authentification | Terminaison du chiffrement |
 |---|---|---|---|
-| API de contrôle (`server.port`, 8080) | HTTP | jeton d'accès Keycloak (`Authorization: Bearer`) | le reverse proxy placé devant |
+| API de contrôle (`server.port`, 8080) | HTTP | jeton d'accès OIDC (`Authorization: Bearer`) | le reverse proxy placé devant |
 | Port PostgreSQL (`pyle.listener.listen`, 6432) | PostgreSQL | certificat client court | `pyled` lui-même |
+| `pyle.listeners.mysql` (6306) | MySQL et Doris | certificat client court | `pyled` |
+| `pyle.listeners.clickhouse_http` (8443) | ClickHouse HTTPS | certificat client court | `pyled` |
+| `pyle.listeners.clickhouse_native` (9440) | ClickHouse Native | certificat client court | `pyled` |
+| `pyle.ssh.listener.listen` (2222) | SSH | certificat OpenSSH | `pyled` |
 
-Un seul processus, parce que les deux faces partagent le même état vivant.
-Verrouiller une identité par l'API ferme ses sessions PostgreSQL dans le même
-espace mémoire, sans bus entre deux services.
+Les [ports SQL](../connections/multi-engines.md) et le [bastion SSH](../usage/ssh.md)
+partagent l'état du processus avec l'API. Une révocation peut ainsi fermer
+les sessions locales sans passer par un autre service.
 
 Il n'y a pas de mTLS côté API : c'est elle qui émet le certificat. Le port
 PostgreSQL ne peut pas être déchiffré par un répartiteur : c'est `pyled` qui
@@ -72,27 +76,25 @@ le démarrage.
 | `Sessions` | le registre des sessions ouvertes sur cette instance | [Révocation](../access/revocation.md) |
 | `UserCa` | la CA qui signe, et les CA acceptées en vérification | [Certificats et CA](../reference/certificates.md) |
 | `PgTls` | le certificat serveur du port PostgreSQL | [Configuration de référence](../deploy/configuration.md#pylelistener--port-postgresql) |
-| `Targets` | le catalogue des bases cibles et la façon de s'y authentifier | [Port PostgreSQL](../reference/proxy.md#connexion-à-la-base-cible) |
+| `Targets` | le catalogue commun à `pyle.databases` et `pyle.instances`, avec les identifiants des rôles | [Bases et instances](../deploy/databases.md) |
 | `Policy` | les règles *groupe → (base, rôles)* et les rôles ouverts sur demande | [Politique d'accès](../access/policy.md) |
 | `Grants`, `AccessRequests` | les accès temporaires en cours et les demandes | [Accès temporaire sur demande](../access/access-requests.md) |
 | Limiteurs de débit | les budgets de l'API | [Limites de débit](../access/rate-limits.md) |
-| `Audit` | l'émission des événements, vers les logs et la base d'état | [Audit et observabilité](../observability/audit.md) |
+| `Audit` | les événements vers les logs, la base d'état et les [collecteurs SIEM](../observability/siem.md) | [Audit et observabilité](../observability/audit.md) |
 | `Recordings` | l'archive S3 des sessions enregistrées | [Enregistrement des sessions](../observability/session-recording.md) |
 | `Console` | le client de la console web et ce que son jeton peut lire | [Console web](../observability/console.md) |
 | `Readiness` | l'état de la base d'état et de Keycloak pour `/readyz` | [Audit et observabilité](../observability/audit.md#sondes) |
 
-Autour d'eux, deux plugins : `PgListener`, qui sert le port PostgreSQL, et
-`DirectorySyncPlugin`, qui interroge l'annuaire (Keycloak) à intervalle régulier
-([Suivi de Keycloak](../identity/keycloak-sync.md)). L'API est faite de contrôleurs :
-certificats, bases, adresse du port, administration, console, enregistrements,
-demandes d'accès, webhook de l'annuaire ([Webhook de l'annuaire](../identity/sync-webhook.md)),
-santé, information ([API de contrôle](../reference/api.md)). La console elle-même est servie sous
-`/console`, hors de `/api/`.
+`PgListener` sert les protocoles SQL et `SshListener` le bastion.
+`DirectorySyncPlugin` assure le [suivi de Keycloak](../identity/keycloak-sync.md)
+et `MdmSyncPlugin` vérifie la [conformité des postes](../usage/macos-mdm.md).
+Les contrôleurs exposent l'[API de contrôle](../reference/api.md), y compris
+les routes de provisionnement [SCIM](../identity/oidc-scim.md).
+La console est servie sous `/console`.
 
-Les sessions PostgreSQL tournent sur leur propre pool, de taille
-`pyle.listener.max_sessions` et sans file d'attente : une session vit des
-heures et ne doit pas affamer les tâches de fond ; une connexion qui ne peut
-pas démarrer est refusée tout de suite.
+Chaque port SQL possède son propre pool sans file d'attente.
+`max_sessions` limite les sessions authentifiées. Des places supplémentaires
+sont réservées aux connexions en cours d'authentification.
 
 ## La base d'état
 
@@ -118,12 +120,12 @@ Sans base d'état, tout reste en mémoire : une seule instance, pour le
 développement. Quand elle tombe, `pyled` échoue fermé
 ([Révocation](../access/revocation.md#si-la-base-détat-tombe)).
 
-## Le chemin d'une session
+## Le chemin d'une session PostgreSQL
 
 ### 1. `pyle login`
 
 1. La CLI demande à `pyled` où se connecter (`GET /api/v1/auth`).
-2. Elle ouvre le navigateur sur Keycloak (Authorization Code + PKCE).
+2. Elle ouvre le navigateur sur le fournisseur OIDC (Authorization Code + PKCE).
 3. Elle génère une paire de clés et envoie un CSR à `POST /api/v1/certs` avec
    le jeton d'accès.
 4. `pyled` valide le jeton, vérifie que l'identité n'est pas verrouillée,
@@ -140,16 +142,17 @@ client ── TLS + certificat ──► pyled
                                  2. refuse une identité verrouillée
                                  3. politique : groupes → (base, rôle),
                                     ou un accès temporaire approuvé
-                                 4. niveau et âge du login, si la base en demande
+                                 4. niveau et âge du login, exigences sur le poste
                                  5. ouvre une connexion à la cible sous le rôle accordé
-                                 6. relaie les octets dans les deux sens,
-                                    et les enregistre si la base le demande
+                                 6. relaie les échanges et, si configuré, enregistre
+                                    les requêtes et leur issue
 client ◄────────────────────── pyled ◄──── TLS ; SCRAM, certificat ou jeton IAM ──── base cible
 ```
 
-Le client est `psql` lancé par `pyle db connect`, le tunnel de
-`pyle db proxy`, de `pyle run`, de `pyle db query` ou de `pyle mcp`, ou
-tout client qui présente lui-même le certificat. Chaque
+Par défaut, `pyle db connect` lance `psql` derrière un tunnel local
+authentifié. Le tunnel présente le certificat à `pyled`. Avec un
+[profil fichier](../usage/cli.md#ce-qui-est-stocké), un pilote compatible
+peut aussi présenter lui-même le certificat. Chaque
 étape est détaillée dans [Port PostgreSQL](../reference/proxy.md). Une session cliente fait une
 connexion à la cible : il n'y a pas de mise en commun.
 
@@ -165,7 +168,8 @@ dans la piste d'audit.
 
 | Donnée | Lue |
 |---|---|
-| Configuration, catalogue des bases, CA, certificat serveur, mots de passe des rôles | au démarrage |
+| Configuration, catalogue des bases, CA, certificat serveur | au démarrage |
+| Mots de passe des rôles | au démarrage, avec [rotation à chaud](../deploy/secrets.md) possible pour Infisical et HTTP/JSON |
 | Fichier de politique (`pyle.policy.file`) | au démarrage, puis sur `SIGHUP` |
 | Verrous, groupes retirés | en continu, depuis la base d'état |
 | Groupes d'un utilisateur | dans son certificat, corrigés par le suivi de Keycloak |

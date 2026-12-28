@@ -27,6 +27,8 @@ Ajouter le bloc suivant à la définition existante de la base.
 pyle:
   databases:
     billing:
+      host: pg-billing.internal
+      tls_ca: /etc/pyle/billing-ca.crt
       strict_audit:
         directory: /var/lib/pyle/audit
         signing_key_file: /run/secrets/audit.der

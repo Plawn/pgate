@@ -98,7 +98,7 @@ Cette empreinte ne garantit donc pas l’unicité physique d’une machine.
 La clé mTLS reste distincte. L’agent conserve les clés de connexion et
 continue de fournir des tunnels locaux aux applications autorisées. Le SDK
 expose `Session::device()` et `Session::devices().await`. Le protocole SQL
-reste identique sur PostgreSQL, Apache Doris, ClickHouse HTTP et Native.
+reste identique sur PostgreSQL, MySQL, Apache Doris, ClickHouse HTTP et Native.
 
 | Mode | Admission d’une nouvelle empreinte |
 |---|---|
@@ -106,6 +106,7 @@ reste identique sur PostgreSQL, Apache Doris, ClickHouse HTTP et Native.
 | `manual` | En attente sauf préapprobation explicite. |
 | `automatic` | Accord automatique après SSO et preuve de clé. Une nouvelle clé peut donc se réinscrire après révocation. |
 | `preapproved` | Seuls les couples sujet et empreinte configurés sont admis. |
+| `managed` | Inscription automatique avec [certificat machine MDM](macos-mdm.md) vérifié à chaque émission. |
 | `attested` | Inscription automatique avec preuve TPM validée à chaque émission. |
 
 Les postes en attente et approuvés comptent pour `max_per_user`.
@@ -127,7 +128,8 @@ pyle:
           demo_rw: attested
 ```
 
-`approved` impose un poste approuvé. `attested` ajoute une
+`approved` impose un poste approuvé. `managed` exige en plus un certificat
+machine vérifié avec `pyle.devices.mdm.ca_certs`. `attested` ajoute une
 [preuve TPM Linux](enterprise.md#exiger-une-preuve-tpm-côté-serveur)
 sur la **clé mTLS du certificat présenté**. La clé Ed25519 du poste reste
 dans le trousseau. Un mode de stockage déclaré `tpm` ne vaut aucune preuve.
@@ -140,6 +142,7 @@ et d’accès temporaire continuent de s’appliquer.
 Pour une migration progressive, `optional` autorise les certificats sans
 appareil sur les ressources concernées. Ces accès échappent à la révocation
 par appareil. Les clients récents continuent de négocier l’enrôlement.
-Le mode `attested` impose la preuve partout. En cas de retour à
+Les exigences MDM et TPM se cumulent. Par exemple, avec le mode global
+`managed` et un rôle `attested`, ce rôle exige les deux preuves. En cas de retour à
 `disabled`, retirer aussi les règles et renouveler les certificats liés
 à un appareil, qui restent refusés sans registre actif.

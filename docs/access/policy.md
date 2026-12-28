@@ -1,9 +1,9 @@
 # Politique d'accès
 
-Qui peut ouvrir quelle base, sous quel rôle. La politique associe un groupe
-Keycloak à des rôles PostgreSQL d'une base ; elle est consultée par le port
-PostgreSQL à chaque connexion ([Port PostgreSQL](../reference/proxy.md)) et par
-`GET /api/v1/databases` ([API de contrôle](../reference/api.md)).
+Une règle associe un groupe OIDC à des rôles sur une ou plusieurs bases
+logiques. La politique alimente `GET /api/v1/databases` et contrôle les
+connexions [PostgreSQL](../reference/proxy.md), [MySQL, Doris et ClickHouse](../connections/multi-engines.md).
+Les messages de refus ci-dessous concernent PostgreSQL.
 
 ## Autorisation
 
@@ -51,12 +51,17 @@ pyle:
         roles: [demo_ro]
 ```
 
-Le fichier a la même forme (une liste `rules:`) ; ses règles s'ajoutent à
-celles de la configuration. Au chargement, tout est vérifié et toutes les
-erreurs sont rapportées ensemble : base absente de `pyle.databases`, rôle non
-déclaré dans `pyle.databases.<base>.roles`, groupe vide, liste de rôles vide,
-couple (groupe, base) répété, clé inconnue. `pyled` ne démarre pas sur une politique
-invalide.
+Le fichier externe place `rules` et `requestable` à la racine. Ses règles
+s'ajoutent à celles de la configuration. Dans les deux listes, indiquer
+soit `database`, soit `databases` avec une liste non vide et sans doublon.
+Chaque base de la liste produit une règle distincte.
+
+`pyled` vérifie les noms dans le catalogue issu de `pyle.databases` et de
+`pyle.instances`, après héritage des rôles. Chaque rôle cité doit exister
+sur **chaque base** de la règle. Un couple (groupe, base) ne peut apparaître
+qu'une fois par liste, fichier externe compris. Une politique invalide
+empêche le démarrage. Pour la tester localement, voir la [revue de
+politique](policy-review.md).
 
 Une liste `requestable:`, à côté de `rules:`, dit quels rôles un groupe peut
 demander pour un temps et qui approuve :
@@ -74,13 +79,14 @@ illisible ou invalide ne change rien : la politique précédente reste en place
 et l'audit reçoit `policy_reload_failed` avec la raison (`policy_reloaded` et
 le nombre de règles sinon). Les sessions ouvertes ne sont pas touchées : la
 politique n'est consultée qu'à la connexion. Le catalogue
-(`pyle.databases`) et les règles écrites dans la configuration ne sont lus
+(`pyle.databases` et `pyle.instances`) et les règles écrites dans la configuration ne sont lus
 qu'au démarrage.
 
 ## Côté base cible
 
-`pyled` se connecte sous des rôles partagés ; ce qu'ils peuvent faire se règle
-dans PostgreSQL, pas dans pyle. Exemple pour une lecture seule et une
+`pyled` se connecte sous des rôles partagés. Définir leurs privilèges dans
+PostgreSQL, y compris pour les [opérations soumises à approbation](policy-review.md#approuver-une-opération-postgresql).
+Exemple pour une lecture seule et une
 lecture-écriture (voir aussi `dev/postgres-target/init/01-demo.sql`) :
 
 ```sql
@@ -104,10 +110,9 @@ le mot de passe partagé suffit à contourner le proxy.
 
 Il n'y a qu'un port PostgreSQL, quel que soit le nombre de bases : c'est le
 paramètre `database` du message de démarrage qui choisit la cible, parmi les
-bases déclarées dans `pyle.databases` ou `pyle.instances`. Pour plusieurs bases
-logiques sur une même instance physique, utilisez `pyle.instances` (voir
-[Configuration de référence](../deploy/configuration.md#pyleinstancesnom--plusieurs-bases-sur-une-même-instance))
-et `databases: [...]` dans les règles :
+bases déclarées dans `pyle.databases` ou `pyle.instances`. Cet extrait partage
+[une instance](../deploy/databases.md#partager-une-instance) entre deux
+bases. Il suppose une [CA bases](../connections/upstream-cert-auth.md) configurée.
 
 ```yaml
 pyle:
@@ -121,18 +126,24 @@ pyle:
   policy:
     rules:
       - { group: db-app-read, databases: [demo, billing], roles: [app_ro] }
-      - { group: finance,     database: billing,          roles: [app_rw] }
+    requestable:
+      - group: db-app-read
+        databases: [demo, billing]
+        roles: [app_rw]
+        approvers: [db-app-leads]
+        max_ttl_secs: 3600
 ```
 
-Le certificat de `pyle login` porte l'identité et les groupes, pas une base :
-le même sert pour toutes, et l'autorisation est rejouée à chaque connexion,
-base par base. Un utilisateur des deux groupes voit les deux bases dans
-`pyle db ls` et ouvre autant de sessions qu'il veut, en parallèle :
+Un membre de `db-app-read` peut lire les deux bases et demander le rôle
+`app_rw` sur chacune pour une heure au maximum. Une approbation sur
+`billing` ne donne aucun droit sur `demo`. Le même certificat permet
+d'ouvrir plusieurs connexions, chacune autorisée séparément.
 
 ```sh
-pyle db connect demo                 # un psql par base
-pyle db proxy demo    --port 5433    # un tunnel par base, ports locaux distincts
-pyle db proxy billing --port 5434
+pyle db connect demo --role app_ro
+# Un terminal par tunnel
+pyle db proxy demo --role app_ro --port 5433
+pyle db proxy billing --role app_ro --port 5434
 ```
 
 Un client qui présente lui-même le certificat (voir
@@ -144,9 +155,9 @@ comprise).
 
 ## Limites connues
 
-- Seul le fichier de politique se recharge à chaud ; ajouter une base au
-  catalogue demande un redémarrage.
-- Un changement de politique ne coupe pas les sessions déjà ouvertes.
+- `SIGHUP` recharge le fichier de politique. Modifier le catalogue exige
+  un redémarrage. La [rotation des secrets](../deploy/secrets.md) est indépendante.
+- Le rechargement du fichier laisse les sessions existantes ouvertes.
 - Une règle donne un rôle sans limite de durée ; pour un rôle tenu une heure
   et approuvé par quelqu'un, voir [Accès temporaire sur demande](access-requests.md).
 - Les groupes sont ceux du certificat : sans le suivi de Keycloak

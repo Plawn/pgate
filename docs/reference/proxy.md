@@ -2,7 +2,8 @@
 
 `pyled` écoute le protocole PostgreSQL sur `pyle.listener.listen` (6432 par
 défaut). Un client s'y authentifie avec le certificat court obtenu par
-`pyle login` : aucun mot de passe ne circule côté client.
+`pyle login`. Le mot de passe temporaire du [tunnel local](../usage/cli.md#pyle-db-proxy--dbeaver-datagrip-applications)
+sert uniquement entre le client et le tunnel.
 
 Cette page suit une connexion, de l'accept TCP au relais. La politique
 d'accès est dans [Politique d'accès](../access/policy.md), les clés de configuration dans
@@ -85,8 +86,8 @@ avec la commande à lancer, et l'audit
 `pg_step_up_required` ([Authentification renforcée par base](../access/step-up.md)).
 
 Il n'y a qu'un port, quel que soit le nombre de bases : c'est le paramètre
-`database` du message de démarrage qui choisit la cible, parmi les clés de
-`pyle.databases`.
+`database` du message de démarrage qui choisit la cible, dans le [catalogue commun](../deploy/databases.md)
+de `pyle.databases` et `pyle.instances`.
 
 Les règles, le rôle par défaut, le rechargement à chaud et les droits à
 donner côté base cible sont dans [Politique d'accès](../access/policy.md).
@@ -97,12 +98,12 @@ donner côté base cible sont dans [Politique d'accès](../access/policy.md).
 pooling), sous le rôle PostgreSQL accordé :
 
 - **TLS** (`tls: verify-full`, le défaut) : `SSLRequest`, puis vérification du
-  certificat de la cible contre `tls_ca` et du nom d'hôte contre `host`.
+  certificat de la cible contre `tls_ca` et du nom contre `tls_server_name` ou, à défaut, `host`.
   `tls_ca` est obligatoire dans ce mode : sans lui `pyled` refuse de démarrer.
   `tls: disable` n'a de sens que pour une base sur la même machine.
 - **Authentification** (`auth: scram`, le défaut) : SCRAM-SHA-256 avec le mot
   de passe du rôle (`roles.<rôle>.password`, à fournir par variable
-  d'environnement ou secret monté). Une cible qui demande le mot de passe en
+  d'environnement, secret monté ou [coffre externe](../deploy/secrets.md)). Une cible qui demande le mot de passe en
   clair ou en MD5 est refusée : `pyled` ne l'envoie pas. Avec `auth: cert`,
   `pyled` présente à la place un certificat signé pour la session, sans mot
   de passe : voir [Authentification vers la base par certificat](../connections/upstream-cert-auth.md). Avec
@@ -117,11 +118,13 @@ pooling), sous le rôle PostgreSQL accordé :
 - Le tout dans `connect_timeout_secs` (10 s par défaut).
 
 Le client reçoit ensuite `AuthenticationOk`, les `ParameterStatus` de la cible,
-un `BackendKeyData` **propre au proxy** et `ReadyForQuery`. À partir de là
-`pyled` ne lit plus le protocole : les octets passent dans les deux sens sans
-être modifiés ni mis en tampon au-delà d'un bloc, donc requêtes simples et
-étendues, `COPY`, `LISTEN`/`NOTIFY` et gros résultats fonctionnent comme en
-direct.
+un `BackendKeyData` **propre au proxy** et `ReadyForQuery`. Le relais normal prend en
+charge les requêtes simples et étendues, `COPY`, `LISTEN`/`NOTIFY` et les
+gros résultats. Selon les options de la base, `pyled` peut [journaliser les
+requêtes](../observability/audit.md#journal-des-requêtes), [enregistrer la
+session](../observability/session-recording.md) ou [contrôler chaque appel
+de procédure](../access/policy-review.md#approuver-une-opération-postgresql)
+avant transmission.
 
 ### Annulation (Ctrl+C)
 
@@ -177,14 +180,13 @@ logs de `pyled` (`pg_upstream_failed`), jamais au client.
 `pg_session_start` (avec le rôle accordé, `group`, le groupe dont la règle
 l'a ouvert, et `application_name`, ce que le client dit être, sans preuve) suivi de `pg_session_end` (`reason` : `closed`,
 `connection_lost`, `shutdown`, `revoked`, `killed`, `membership_changed`,
-`certificate_expired` ou `access_expired` ;
+`certificate_expired`, `access_expired`, `delegation_ended` ou `operation_denied` ;
 octets dans chaque sens ; durée).
 
 ## Configuration
 
-Les clés de `pyle.listener` (adresse, certificat serveur, limites, arrêt) et
-de `pyle.databases.<nom>` (hôte, TLS, authentification, rôles) sont dans
-[Configuration de référence](../deploy/configuration.md#pylelistener--port-postgresql).
+Voir les réglages du [port PostgreSQL](../deploy/configuration.md#pylelistener--port-postgresql)
+et des [bases et instances](../deploy/databases.md).
 
 En développement, `dev/gen-certs.sh` crée un certificat serveur auto-signé
 (`dev/certs/pyled.{crt,key}`, SAN `localhost`, `127.0.0.1`, `::1`).

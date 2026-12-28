@@ -1,8 +1,8 @@
 # Configuration de référence
 
-Toutes les clés de `pyled` et toutes les variables d'environnement. Les
-autres pages expliquent à quoi servent les réglages ; celle-ci dit lesquels
-existent et ce qu'ils valent par défaut.
+Cette page présente les sections de `pyled` et leurs valeurs par défaut.
+Deux pages détaillent les [bases et instances](databases.md) et les
+[variables d'environnement](environment.md).
 
 ## Fichiers et variables
 
@@ -17,8 +17,6 @@ existent et ce qu'ils valent par défaut.
 Dans l'image, `/etc/pyle/application-site.yaml` est posé par-dessus, clé par
 clé (profil `site`) : c'est là que vont les bases et la politique d'un site.
 Les couches sont décrites dans [Déploiement](deployment.md#configuration).
-La démo ([Démarrage rapide en local](quickstart.md#sans-rust--la-démo-en-conteneur)) en
-est l'exemple le plus court qui démarre.
 
 Dans ces fichiers :
 
@@ -30,18 +28,16 @@ Dans ces fichiers :
 | `${infisical:<clé>}` | un secret Infisical (voir [Fournisseurs de secrets externes](secrets.md)) |
 | `${http:<clé>}` | un secret via le fournisseur HTTP/JSON générique (Vault KV, API interne… — voir [Fournisseurs de secrets externes](secrets.md)) |
 
-Toutes les clés qui désignent un certificat ou une clé PEM
+Les réglages PEM suivants
 (`listener.tls_cert`, `listener.tls_key`, `listener.tls_ca`, `ca.cert`,
 `ca.key`, `ca.trusted[]`, `database_ca.cert`, `database_ca.key`,
-`databases.<nom>.tls_ca`) acceptent soit un chemin de fichier, soit le PEM
+`databases.<nom>.tls_ca`, `instances.<nom>.tls_ca`) acceptent soit un chemin de fichier, soit le PEM
 en ligne : une valeur qui commence par `-----BEGIN` (espaces de tête ignorés,
 typiquement un bloc YAML `|`) est lue comme le PEM lui-même, sinon comme un
 chemin. Une valeur en ligne n'est jamais recopiée dans les messages d'erreur
 (`inline PEM` apparaît à la place du chemin).
 
-Toutes les sections sont sous `pyle:`. Une clé inconnue arrête le démarrage :
-une faute de frappe ne passe pas inaperçue. La colonne « Défaut » donne la
-valeur prise quand la clé est absente du fichier.
+Une clé inconnue sous `pyle:` arrête le démarrage.
 
 ## `pyle.devices` — gestion des postes
 
@@ -50,13 +46,14 @@ requiert `pyle.store.url`.
 
 | Clé | Défaut | Rôle |
 |---|---|---|
-| `mode` | `disabled` | `manual`, `automatic`, `preapproved` ou `attested`. |
-| `default` | `approved` | Niveau minimal parmi `optional`, `approved` et `attested`. |
+| `mode` | `disabled` | `manual`, `automatic`, `preapproved`, `managed` ou `attested`. |
+| `default` | `approved` | Niveau minimal parmi `optional`, `approved`, `managed` et `attested`. |
 | `databases.<base>.require` | Hérité | Remplace le niveau par défaut sur cette base. |
 | `databases.<base>.roles.<rôle>` | Hérité | Renforce la règle de la base pour ce rôle. |
 | `preapproved` | Vide | Table des sujets Keycloak et listes d’empreintes autorisées. |
 | `max_per_user` | Sans limite | Entier positif, appareils approuvés ou en attente. |
-| `tpm_enrollment` | Absent | Fichier JSON des clés TPM pour un parc mixte. |
+| `tpm_enrollment` | Absent | Fichier JSON des clés TPM pour un parc mixte. Incompatible avec `api.tpm_enrollment`. |
+| `mdm` | Inactif | [CA des postes gérés et suivi de conformité](../usage/macos-mdm.md). `managed` exige `mdm.ca_certs`. |
 
 ## `pyle.listener` — port PostgreSQL
 
@@ -79,26 +76,51 @@ n'a aucun lien avec la CA des certificats utilisateurs. En plus des
 main ; au-delà, la connexion TCP est fermée sans message. L'arrêt est décrit
 dans [Déploiement](deployment.md#arrêt-et-mise-à-jour).
 
-## `pyle.auth` — jetons Keycloak
+## `pyle.listeners` — ports par protocole
+
+Déclarer un port pour chaque protocole utilisé (`postgres`, `mysql`,
+`clickhouse_http`, `clickhouse_native`). PostgreSQL utilise `listener`
+en l'absence de `listeners.postgres`. Voir les [ports et les règles
+d'héritage TLS](../connections/multi-engines.md#configuration).
+
+## `pyle.ssh` — bastion
+
+`enabled` vaut `false`. Le [bastion SSH](../usage/ssh.md) utilise `listener`
+(port 2222 par défaut), `user_ca`, `upstream_ca`, `host_ca` et `hosts`.
+Les droits se définissent dans `pyle.policy.ssh_rules` et `ssh_requestable`.
+
+<a id="pyleauth--jetons-keycloak"></a>
+
+## `pyle.auth` — jetons OIDC
 
 | Clé | Défaut | Rôle |
 |---|---|---|
-| `issuer` | — | URL du realm (`https://<keycloak>/realms/<realm>`) ; doit égaler le `iss` des jetons. |
-| `jwks_url` | `<issuer>/protocol/openid-connect/certs` | À surcharger si `pyled` joint Keycloak par une autre adresse. |
+| `issuer` | — | URL de l'émetteur, identique au `iss` des jetons. |
+| `jwks_url` | `<issuer>/protocol/openid-connect/certs` | Indiquer l'URL exacte du JWKS si elle diffère de celle de Keycloak. |
 | `audience` | `pyle-api` | Audience exigée, et client qui porte le rôle d'administration. |
 | `admin_role` | `pyle-admin` | Rôle client qui ouvre `/api/v1/admin/*`. |
+| `admin_groups` | liste vide | Groupes OIDC qui donnent également les droits d'administration. |
+| `groups_claim` | `groups` | Chemin du champ portant les groupes, par exemple `realm_access.roles`. |
+| `username_claim` | `preferred_username` | Champ portant le nom d'utilisateur. |
+| `workload` | absent | [Émetteur réservé aux jobs](../usage/workloads.md), sans connexion humaine. |
 | `cli_client_id` | `pyle-cli` | Client public annoncé à la CLI par `GET /api/v1/auth`. |
 | `leeway_secs` | 30 | Tolérance d'horloge. |
 | `allow_insecure_jwks_url` | `false` | `true` dans le fichier de développement (Keycloak en HTTP). Jamais en production. |
 
-Ce que Keycloak doit contenir : [Keycloak](../identity/keycloak.md).
+Voir les exemples [Keycloak](../identity/keycloak.md) et [OIDC générique](../identity/oidc-scim.md).
+
+## `pyle.scim` — provisionnement
+
+`bearer_token` active [SCIM 2.0](../identity/oidc-scim.md) avec `pyle.store.url`.
+Par défaut, `allow_username_as_sub: false` exige le sujet OIDC dans `externalId`.
 
 ## `pyle.console` — console web
 
 | Clé | Défaut | Rôle |
 |---|---|---|
-| `enabled` | `true` | La vue en lecture seule des administrateurs, sous `/console` ([Console web](../observability/console.md)). `false` : rien n'y est servi. |
-| `client_id` | `pyle-console` | Client public Keycloak de la page. `pyled` refuse ses jetons sur toute route qui écrit. |
+| `enabled` | `true` | La vue des administrateurs, sous `/console` ([Console web](../observability/console.md)). `false` : rien n'y est servi. |
+| `client_id` | `pyle-console` | Client public OIDC de la page, identifié par `azp`. |
+| `actions` | liste vide | Lecture seule par défaut. Chaque [action facultative](../observability/console.md#actions-facultatives) exige aussi le rôle client associé. |
 
 ## `pyle.api` — API de contrôle
 
@@ -121,6 +143,7 @@ du serveur HTTP : voir [Hors de `pyle`](#hors-de-pyle).
 |---|---|---|
 | `cert` | — | Certificat de la CA qui signe. `pyled` refuse de démarrer sans elle. |
 | `key` | — | Sa clé privée (chemin, secret monté ou PEM en ligne). |
+| `signer` | absent | [Vault Transit ou AWS KMS](kms-signers.md) à la place de `key`. |
 | `trusted` | liste vide | Certificats d'autres CA encore acceptés en vérification : l'ancienne CA pendant une rotation ([Rotation de la CA utilisateurs](ca-rotation.md)). |
 | `cert_ttl_secs` | 28800 (8 h) | Durée de vie d'un certificat utilisateur, et plafond de ce qu'un client peut demander. Jamais `0` : `pyled` refuse de démarrer. |
 
@@ -130,74 +153,32 @@ Créer la CA et le format des certificats : [Certificats et CA](../reference/cer
 
 Seulement pour les bases en `auth: cert`
 ([Authentification vers la base par certificat](../connections/upstream-cert-auth.md)). Jamais la CA utilisateurs :
-`pyled` refuse de démarrer si c'est le même certificat.
+`pyled` refuse une clé publique commune avec `ca.cert` ou `ca.trusted`.
 
 | Clé | Défaut | Rôle |
 |---|---|---|
-| `cert`, `key` | — | CA (PEM) des certificats que `pyled` présente aux bases. Obligatoires dès qu'une base est en `auth: cert`. |
+| `cert` | — | Certificat PEM obligatoire dès qu'une base utilise `auth: cert`. |
+| `key` ou `signer` | — | Clé privée ou [signataire distant](kms-signers.md) de cette CA. |
 | `cert_ttl_secs` | 300 | Validité du certificat d'une session. Jamais `0` : `pyled` refuse de démarrer. |
 
 ## `pyle.databases.<nom>` — bases cibles
 
-Le nom de l'entrée est celui que les clients demandent (`dbname`) et celui que
-la politique cite. Lu au démarrage seulement.
-
-| Clé | Défaut | Rôle |
-|---|---|---|
-| `host` | — (obligatoire) | Hôte de la cible. |
-| `port` | 5432 | |
-| `dbname` | le nom de l'entrée | Base sur la cible. |
-| `tls` | `verify-full` | `verify-full` ou `disable`. `disable` n'a de sens que pour une base sur la même machine. |
-| `tls_ca` | — | Bundle PEM des CA de la cible ; obligatoire en `verify-full`. |
-| `tls_server_name` | `host` | Nom DNS ou IP contre lequel vérifier le certificat de la cible (et envoyé en SNI si c'est un nom DNS) à la place de `host`. Utile pour un read replica ou un tunnel dont l'adresse de connexion ne figure pas dans le SAN du certificat. |
-| `tls_key_exchange` | `prefer-pq` | Échange de clés TLS vers la cible, mêmes valeurs que sur le port ([Échange de clés post-quantique](../connections/post-quantum.md)). `require-pq` demande `tls: verify-full` et une cible qui connaît l'hybride. |
-| `auth` | `scram` | `scram` (mot de passe par rôle), `cert` (certificat signé par `pyled` à chaque session, [Authentification vers la base par certificat](../connections/upstream-cert-auth.md)) ou `rds-iam` (jeton IAM signé à chaque session pour Amazon RDS et Aurora, [Jeton IAM vers Amazon RDS et Aurora](../connections/upstream-rds-iam.md)). Vaut pour tous les rôles de la base. `cert` et `rds-iam` demandent `tls: verify-full`. |
-| `aws_region` | la région de l'environnement (`AWS_REGION`…) | Région AWS de l'instance, pour `auth: rds-iam` seulement ; refusée avec une autre méthode. Sans région nulle part, `pyled` ne démarre pas. Les identifiants AWS viennent de la chaîne standard, jamais de ce fichier. |
-| `roles` | vide | Map `<rôle>: { read_only, password }` ou liste courte `[rôle1, rôle2]` (utile en `auth: cert` ou `auth: rds-iam`). `password` est interdit en `auth: cert` et `auth: rds-iam`. |
-| `connect_timeout_secs` | 10 | Budget pour joindre la cible et s'y authentifier. |
-| `strict_audit` | absent | [Audit préalable PostgreSQL](../observability/strict.md) avec `directory`, `signing_key_file` et `max_session_bytes`. |
-| `log_queries` | `false` | `true` : chaque requête va dans la piste d'audit ([Audit et observabilité](../observability/audit.md#journal-des-requêtes)). |
-| `log_queries_max_bytes` | 4096 | Au-delà, le texte journalisé est coupé. |
-| `require_acr` | — | Niveau d'authentification demandé pour ouvrir la base : un nombre, un nom, ou la liste des niveaux acceptés ([Authentification renforcée par base](../access/step-up.md)). Un niveau numérique accepte les niveaux supérieurs. |
-| `max_auth_age_secs` | — | Âge maximal du login chez Keycloak à l'ouverture d'une session. `0` est refusé. |
-| `record_sessions` | `false` | `true` : ce que chaque session exécute et la réponse de la base vont dans l'archive de `pyle.recording` ([Enregistrement des sessions](../observability/session-recording.md)). Refusé au démarrage sans `recording.bucket`. |
-
-La connexion à la cible est décrite dans
-[Port PostgreSQL](../reference/proxy.md#connexion-à-la-base-cible).
+Voir les [réglages par cible](databases.md) pour le moteur, le port, l'authentification et l'audit.
 
 ## `pyle.instances.<nom>` — plusieurs bases sur une même instance
 
-Quand une instance physique héberge plusieurs bases logiques, `pyle.instances`
-factorise les paramètres de connexion, d'authentification, d'observabilité et
-les rôles partagés. Chaque base logique déclarée sous `databases` est exposée
-comme une entrée de `pyle.databases` (les collisions de noms sont refusées au
-démarrage).
-
-```yaml
-pyle:
-  instances:
-    pg_prod:
-      host: pg-prod-1.internal
-      tls_ca: /run/secrets/pg_prod_ca
-      auth: cert
-      log_queries: true
-      roles: [dba_ro, app_rw]
-      databases: [billing, users, orders]
-```
-
-`databases` accepte soit une liste de noms (`[billing, users]`), soit une map
-de surcharges par base (`billing:` ou `billing: {}` héritent de tout). Clés
-surchargeables par base : `dbname`, `inherit_roles` (`true` par défaut),
-`roles` (fusionné avec ceux de l'instance), `operations`, `strict_audit`,
-`connect_timeout_secs`, `log_queries`, `log_queries_max_bytes`,
-`record_sessions`, `require_acr`, `max_auth_age_secs`.
+Déclarer les réglages partagés une seule fois, puis les bases dans `databases`.
+Les deux sections alimentent le même catalogue. Voir les [exemples d'héritage
+et de surcharge](databases.md#partager-une-instance).
 
 ## `pyle.policy` — politique d'accès
 
 | Clé | Défaut | Rôle |
 |---|---|---|
-| `rules` | liste vide | Règles `{ group, database | databases, roles }`, fixes pour la vie du processus. |
-| `requestable` | liste vide | Ce qui peut être demandé pour un temps : `{ group, database | databases, roles, approvers, max_ttl_secs }`. |
+| `rules` | liste vide | Droits permanents par `group`, `database` ou `databases` et `roles`. |
+| `requestable` | liste vide | Droits temporaires avec les mêmes champs, plus `approvers` et `max_ttl_secs`. |
+| `observe` | absent | [Politique SQL candidate](../access/policy-review.md#observer-une-politique-en-ligne) évaluée pour l'audit. |
+| `ssh_rules`, `ssh_requestable` | listes vides | Comptes SSH accessibles en permanence ou sur demande. |
 | `file` | — | Fichier YAML de même forme (`rules:`, `requestable:`), relu sur `SIGHUP` ; ses règles s'ajoutent aux précédentes. |
 
 Écrire et recharger la politique : [Politique d'accès](../access/policy.md).
@@ -207,6 +188,8 @@ surchargeables par base : `dbname`, `inherit_roles` (`true` par défaut),
 | Clé | Défaut | Rôle |
 |---|---|---|
 | `webhook_url` | — | Où poster chaque nouvelle demande (`{"text": …}`, format d'un webhook entrant Slack). Vide : personne n'est prévenu. À traiter comme un secret. |
+| `webhook_format` | `generic` | `generic`, `slack_blocks` ou `teams_adaptive_card`. |
+| `slack_signing_secret`, `teams_webhook_secret` | absents | Vérification des [approbations interactives](../access/access-requests.md#approbations-interactives-slack-et-microsoft-teams). |
 | `webhook_timeout_secs` | 5 | Délai de cet envoi, qui ne retient jamais la demande. |
 
 La fonction demande `pyle.store.url` ; sans base d'état les routes
@@ -250,7 +233,10 @@ Voir [Webhook de l'annuaire](../identity/sync-webhook.md).
 
 | Clé | Défaut | Rôle |
 |---|---|---|
-| `store` | `true` | Écrit aussi les événements dans la base d'état (`pyle admin audit`). `false` : logs seulement. |
+| `store` | `true` | Écrit aussi les événements dans la base d'état (`pyle admin audit`). `false` désactive l'écriture en base. |
+| `redact_content` | `false` | Masque le contenu SQL et SSH des nouveaux événements et enregistrements. |
+| `spool` | absent | File locale pour les lots destinés à la base d'état (`directory`, `max_bytes`). |
+| `siem` | liste vide | [Collecteurs externes](../observability/siem.md). |
 | `retention_days` | 90 | Durée de conservation ; `0` garde tout. |
 
 Voir [Audit et observabilité](../observability/audit.md).
@@ -264,6 +250,7 @@ fichier.
 | Clé | Défaut | Rôle |
 |---|---|---|
 | `bucket` | vide | Le bucket. Vide : pas d'archive, `record_sessions` est refusé et la relecture répond `501`. |
+| `live_ssh` | `false` | [Suivi de la sortie SSH](../observability/console.md#simulation-et-suivi-ssh) des sessions enregistrées sur cette instance. |
 | `prefix` | vide | Mis devant chaque clé (`prod/`). Lettres, chiffres, `-`, `_`, `.`, `/`. |
 | `region` | la région de l'environnement (`AWS_REGION`…) | Région du bucket. Sans région nulle part ni `endpoint`, `pyled` ne démarre pas. |
 | `endpoint` | vide | Adresse d'un service compatible S3 (MinIO…), le bucket dans le chemin. Vide : Amazon S3. |
@@ -278,13 +265,14 @@ Voir [Enregistrement des sessions](../observability/session-recording.md).
 
 Sont refusées à la lecture, avec la clé en cause : une valeur nulle pour une
 durée de vie de certificat, `max_auth_age_secs`, `webhook_timeout_secs`,
-`retention_days`, `queue_statements`, `segment_bytes` ou `flush_secs` ; un
+`recording.retention_days`, `queue_statements`, `segment_bytes` ou `flush_secs` ; un
 `console.client_id` vide ; `require_acr: []`. `resync_secs`,
 `interval_secs` et `timeout_secs` à `0` valent `1`.
 
 ## Hors de `pyle`
 
-Clés du socle r2e, dans les mêmes fichiers :
+Les [fournisseurs de secrets](secrets.md) utilisent les sections racine
+`infisical` et `http`. Les autres clés du socle r2e figurent ci-dessous.
 
 | Clé | Valeur livrée | Rôle |
 |---|---|---|
@@ -295,74 +283,18 @@ Clés du socle r2e, dans les mêmes fichiers :
 
 ## Variables d'environnement
 
-Les variables n'existent que par les `${…}` des deux fichiers livrés, sauf
-`R2E_SERVER_PORT`, que le socle r2e lit lui-même par-dessus `server.port`. La
-colonne « Image » donne le défaut de `deploy/application.yaml`, la colonne
-« Développement » celui de `crates/pyle-proxy/application.yaml`.
-
-| Variable | Clé | Image | Développement |
-|---|---|---|---|
-| `PYLE_AUTH_ISSUER` | `auth.issuer` | — (obligatoire) | `http://localhost:8081/realms/pyle` |
-| `PYLE_AUTH_JWKS_URL` | `auth.jwks_url` | vide | vide |
-| `PYLE_CONSOLE_ENABLED` | `console.enabled` | `true` | `true` |
-| `PYLE_STORE_URL` | `store.url` | — (obligatoire) | `postgres://pyle:pyle@localhost:5442/pyle` |
-| `PYLE_PG_LISTEN` | `listener.listen` | `0.0.0.0:6432` | `0.0.0.0:6432` |
-| `PYLE_PG_TLS_CERT` | `listener.tls_cert` | `/run/secrets/pyle_pg_tls_cert` | `../../dev/certs/pyled.crt` |
-| `PYLE_PG_TLS_KEY` | `listener.tls_key` | `/run/secrets/pyle_pg_tls_key` | `../../dev/certs/pyled.key` |
-| `PYLE_PG_TLS_CA` | `listener.tls_ca` | vide | `../../dev/certs/pyled.crt` |
-| `PYLE_PG_PUBLIC_HOST` | `listener.public_host` | vide | vide |
-| `PYLE_PG_PROXY_PROTOCOL` | `listener.proxy_protocol` | `false` | `false` |
-| `PYLE_PG_DRAIN_TIMEOUT_SECS` | `listener.drain_timeout_secs` | `30` | `30` |
-| `PYLE_API_TRUST_FORWARDED_FOR` | `api.trust_forwarded_for` | `false` | (pas de variable) |
-| `PYLE_CA_CERT` | `ca.cert` | `/run/secrets/pyle_user_ca_cert` | `../../dev/certs/user-ca.crt` |
-| `PYLE_CA_KEY` | `ca.key` | `/run/secrets/pyle_user_ca_key` | `../../dev/certs/user-ca.key` |
-| `PYLE_DATABASE_CA_CERT` | `database_ca.cert` | vide | vide |
-| `PYLE_DATABASE_CA_KEY` | `database_ca.key` | vide | vide |
-| `PYLE_POLICY_FILE` | `policy.file` | vide | vide |
-| `PYLE_KEYCLOAK_SYNC_CLIENT_ID` | `keycloak_sync.client_id` | `pyle-sync` | (pas de variable) |
-| `PYLE_KEYCLOAK_SYNC_SECRET` | `keycloak_sync.client_secret` | vide | `pyle-sync-dev-secret` |
-| `PYLE_KEYCLOAK_ADMIN_URL` | `keycloak_sync.admin_url` | vide | vide |
-| `PYLE_SYNC_WEBHOOK_SECRET` | `sync_webhook.secret` | vide | `pyle-webhook-dev-secret` |
-| `PYLE_ACCESS_WEBHOOK_URL` | `access_requests.webhook_url` | vide | vide |
-| `PYLE_RECORDING_BUCKET` | `recording.bucket` | vide | vide |
-| `PYLE_RECORDING_PREFIX` | `recording.prefix` | vide | vide |
-| `PYLE_RECORDING_REGION` | `recording.region` | vide | vide |
-| `PYLE_RECORDING_ENDPOINT` | `recording.endpoint` | vide | vide |
-| `PYLE_LOG_FORMAT` | `tracing.format` | `json` | `pretty` |
-| `R2E_SERVER_PORT` | `server.port` | `8080` | `8080` |
-
-Variables du seul fichier de développement, pour la base `demo` :
-
-| Variable | Clé (`databases.demo.…`) | Défaut |
-|---|---|---|
-| `PYLE_DEMO_HOST` | `host` | `localhost` |
-| `PYLE_DEMO_TLS_CA` | `tls_ca` | `../../dev/certs/target-ca.crt` |
-| `PYLE_DEMO_LOG_QUERIES` | `strict_audit` | absent | [Audit préalable PostgreSQL](../observability/strict.md) avec `directory`, `signing_key_file` et `max_session_bytes`. |
-| `log_queries` | `false` |
-| `PYLE_DEMO_RECORD_SESSIONS` | `record_sessions` | `false` |
-| `PYLE_DEMO_RO_PASSWORD` | `roles.demo_ro.password` | `demo_ro` |
-| `PYLE_DEMO_RW_PASSWORD` | `roles.demo_rw.password` | `demo_rw` |
-
-Une clé sans variable se règle dans `application-site.yaml`, où l'on peut
-aussi écrire ses propres `${…}`.
+Le [tableau des variables](environment.md) compare les valeurs fournies dans
+l'image et en développement, y compris les réglages de la base `demo`.
 
 ## Contrat de configuration
 
-Les tests `config_schema` chargent les valeurs absentes, vides et invalides
-avec les types Rust réellement utilisés. Le test
-`dev_configuration_matches_the_schema` passe aussi par le chargement r2e.
-Une dérivation automatique avec `schemars` demanderait des descriptions
-spécifiques pour les clés vides transformées en absence, les niveaux ACR
-sous forme scalaire ou liste, les secrets et la substitution des variables
-d'environnement. Le [schéma JSON publié](../reference/pyle.schema.json) décrit la section
-`pyle` après substitution des variables, selon JSON Schema 2020-12.
-Extraire cette section pour la valider. Les contraintes entre champs, les
-adresses de socket, les fichiers de certificats et les privilèges des rôles
-restent à vérifier au chargement du serveur. La désérialisation accepte
-des noms de moteurs du SDK que le serveur peut ensuite refuser.
+Le [schéma JSON](../reference/pyle.schema.json) décrit la section `pyle`
+après substitution des variables et secrets (JSON Schema 2020-12).
+Valider cette section seule. Le serveur vérifie aussi la compatibilité des
+moteurs et des méthodes d'authentification, les fichiers et les dépendances
+entre sections. Pour `serial_source` du MDM, le JSON `{"oid":"1.2.3"}`
+correspond au tag YAML `!oid '1.2.3'`.
 
 Avec `jsonschema==4.25.1`, lancer `python3 scripts/check-config-schema.py`
 puis `cargo test -p pyle-proxy --locked --test config_schema`. Les deux
-contrôles partagent les cas de `tests/contracts/configuration.json`. Le test
-Rust vérifie également les valeurs par défaut publiées. Pour le champ MDM
-`serial_source`, le JSON `{"oid":"1.2.3"}` correspond au tag YAML `!oid '1.2.3'`.
+contrôles partagent les cas de `tests/contracts/configuration.json`.

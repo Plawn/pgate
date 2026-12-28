@@ -2,6 +2,11 @@
 
 Par défaut, `pyled` lit la clé privée de la CA utilisateurs (`pyle.ca.key`) et de la CA bases (`pyle.database_ca.key`) depuis un fichier ou un secret monté PEM. En environnement exigeant (SOC 2, ISO 27001, PCI-DSS), il est possible de déléguer la signature X.509 à un **KMS distant** afin que la clé privée de la CA ne quitte jamais le coffre.
 
+Définir `cert` et choisir entre `key` et `signer` pour chaque CA.
+Dans l'image, `pyle.ca.key` a un chemin par défaut. Pour utiliser un
+signataire distant, ajouter `key: ""` dans le bloc `ca` du fichier de site
+afin d'effacer cette valeur héritée.
+
 ## Garanties communes
 
 - **HTTPS obligatoire** : `addr` (Vault) et `endpoint_url` (AWS KMS) doivent utiliser `https://` (`http://` est toléré uniquement sur loopback en développement local).
@@ -15,6 +20,7 @@ Par défaut, `pyled` lit la clé privée de la CA utilisateurs (`pyle.ca.key`) e
 pyle:
   ca:
     cert: /etc/pyled/user-ca.crt
+    key: ""
     signer:
       type: vault
       addr: "https://vault.internal:8200"
@@ -34,6 +40,7 @@ Algorithmes supportés : ECDSA P-256 (`sha2-256`), ECDSA P-384 (`sha2-384`) et E
 pyle:
   ca:
     cert: /etc/pyled/user-ca.crt
+    key: ""
     signer:
       type: aws_kms
       key_id: "arn:aws:kms:eu-west-1:123456789012:key/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"

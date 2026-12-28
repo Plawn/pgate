@@ -64,9 +64,7 @@ pyle:
       tls_ca: /etc/pyle/aws-rds-global-bundle.pem
       auth: rds-iam          # scram par défaut
       aws_region: eu-west-3  # sinon la région de l'environnement de pyled
-      roles:
-        app_ro: {}           # plus de mot de passe
-        app_rw: {}
+      roles: [app_ro, app_rw]
 ```
 
 - `auth` vaut pour tous les rôles de la base, comme `cert`.

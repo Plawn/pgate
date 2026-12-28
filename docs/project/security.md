@@ -6,7 +6,7 @@ sont dans le [runbook](../deploy/runbook.md#incident-de-sécurité).
 
 ## Le principe
 
-- L'identité vient de Keycloak. `pyled` ne connaît aucun mot de passe
+- L'identité vient du [fournisseur OIDC](../identity/oidc-scim.md). `pyled` ne connaît aucun mot de passe
   d'utilisateur.
 - Elle est portée par un certificat client court (8 h par défaut), signé par
   une CA interne à partir d'un jeton validé. La clé privée est générée sur le
@@ -26,10 +26,10 @@ sont dans le [runbook](../deploy/runbook.md#incident-de-sécurité).
 
 | Secret | Qui d'autre le connaît | Ce qu'il protège | Si il fuit |
 |---|---|---|---|
-| Clé de la CA utilisateurs | personne | l'identité de tous les utilisateurs | n'importe qui se fabrique une identité : [rotation d'urgence](../deploy/runbook.md#la-clé-de-la-ca-a-fui) |
-| Clé de la CA bases (`auth: cert`) | personne | l'accès de `pyled` aux bases en `cert` | un certificat au nom de n'importe quel rôle, pour qui peut joindre la base ([Authentification vers la base par certificat](../connections/upstream-cert-auth.md)) |
+| Clé de la CA utilisateurs | `pyled` ou le [KMS](../deploy/kms-signers.md) | l'identité de tous les utilisateurs | n'importe qui se fabrique une identité : [rotation d'urgence](../deploy/runbook.md#la-clé-de-la-ca-a-fui) |
+| Clé de la CA bases (`auth: cert`) | `pyled` ou le KMS | l'accès de `pyled` aux bases en `cert` | un certificat au nom de n'importe quel rôle, pour qui peut joindre la base ([Authentification vers la base par certificat](../connections/upstream-cert-auth.md)) |
 | Identité AWS de `pyled` (`auth: rds-iam`) | AWS | l'accès de `pyled` aux bases en `rds-iam` | un jeton au nom de tout rôle que sa politique IAM liste, pour qui peut joindre la base ; se retire dans IAM ([Jeton IAM vers Amazon RDS et Aurora](../connections/upstream-rds-iam.md)) |
-| Mots de passe des rôles partagés (`auth: scram`) | la base cible | l'accès de `pyled` aux bases en `scram` | accès direct à la base, sans pyle, pour qui peut la joindre |
+| Mots de passe des rôles partagés | la cible et le [coffre éventuel](../deploy/secrets.md) | l'accès de `pyled` aux bases en `scram` ou `password` | accès direct à la base, sans pyle, pour qui peut la joindre |
 | URL de la base d'état | la base d'état | verrous, sessions, piste d'audit | lever des verrous, fermer des sessions |
 | Secret du client `pyle-sync` | Keycloak | le compte de service qui suit Keycloak | lecture des utilisateurs du realm |
 | Secret du webhook de l'annuaire | l'annuaire | `POST /api/v1/sync/users` | faire vérifier un compte tout de suite : rien n'est verrouillé que Keycloak ne confirme ([Webhook de l'annuaire](../identity/sync-webhook.md)) |
@@ -136,24 +136,27 @@ aucune appartenance dans l’annuaire.
 
 ## Ce que pyle ne fait pas
 
-- **Il ne limite pas ce qu'un rôle fait dans la base.** Les droits se règlent
-  dans PostgreSQL ; pyle choisit seulement sous quel rôle on entre.
+- **Les privilèges du rôle dépendent du moteur.** Les [opérations PostgreSQL
+  soumises à approbation](../access/policy-review.md#approuver-une-opération-postgresql)
+  ajoutent un contrôle pour les rôles dédiés à une procédure.
 - **Il n'isole pas les utilisateurs côté base.** Les rôles sont partagés : la
   base voit le rôle, pas la personne. L'identité est dans la piste d'audit de
   `pyled`.
-- **Il ne révoque pas un certificat précis.** Pas de révocation par numéro de
-  série : le verrou porte sur l'identité entière.
+- **La révocation par numéro de série est réservée aux [délégations](../usage/cli-run.md#consulter-et-révoquer-une-délégation).**
+  Pour les autres certificats, révoquer le [poste](../usage/devices.md)
+  ou verrouiller l'identité entière.
 - **Il ne ferme pas les sessions sur un changement de politique.** Le
   fichier de politique n'est consulté qu'à la connexion. Ce qui ferme une
   session ouverte : un verrou, un groupe retiré dans Keycloak, la fin d'un
   accès temporaire, l'expiration du certificat.
 - **Il ne suit pas Keycloak sans le client `pyle-sync`.** Secret vide : un
-  compte désactivé garde ses accès jusqu'à l'expiration de son certificat.
+  compte désactivé peut garder ses accès jusqu'à l'expiration de son
+  certificat, sauf révocation par [SCIM](../identity/oidc-scim.md) ou verrou manuel.
 - **Il ne protège pas une base joignable sans lui.** Le mot de passe partagé
   suffit alors à le contourner : c'est `pg_hba.conf` et le réseau qui
   l'empêchent.
 - **Il n'authentifie ni `/metrics` ni `/health`.** Ces routes restent sur le
-  réseau interne ; seuls `/api/` et `/console` sont publiés
+  réseau interne. Publier uniquement les routes utiles aux clients et à l’annuaire
   ([Déploiement](../deploy/deployment.md#répartiteur)).
 - **Il ne chiffre pas l'API.** Elle est servie en HTTP : TLS se termine sur
   le reverse proxy placé devant.

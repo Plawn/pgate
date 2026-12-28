@@ -17,10 +17,13 @@ et les noms qualifiés. Utiliser des comptes distincts si deux bases doivent
 ## Configuration
 
 Extrait à fusionner avec les paramètres habituels de CA, OIDC et de stockage.
-Les certificats des listeners sont hérités de `listener` si la paire est omise.
+Si `tls_cert` et `tls_key` sont tous deux absents, le port reprend la paire
+de `listeners.postgres` ou, à défaut, de `listener`. Il hérite alors aussi
+de `tls_ca` si elle est absente.
 Déclarer `public_host` et `public_port` sur chaque listener publié à une autre
 adresse. La configuration historique `listener` reste celle de PostgreSQL.
-Une cible sans `engine` est PostgreSQL.
+Une cible sans `engine` est PostgreSQL. Les mêmes réglages s'appliquent aux
+[bases déclarées dans une instance](../deploy/databases.md).
 
 ```yaml
 pyle:

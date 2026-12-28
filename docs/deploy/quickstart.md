@@ -56,8 +56,11 @@ cargo run -p pyle-cli -- login --server http://localhost:8080   # alice / alice
 cargo run -p pyle-cli -- status
 cargo run -p pyle-cli -- db ls
 cargo run -p pyle-cli -- db connect demo                # psql à travers pyled
-cargo run -p pyle-cli -- db proxy demo --port 5433      # tunnel local, sans TLS ni mot de passe
+cargo run -p pyle-cli -- db proxy demo --port 5433      # tunnel local avec mot de passe temporaire
 ```
+
+Dans un client graphique, utiliser `127.0.0.1:5433`, la base `demo` et
+le mot de passe affiché par le tunnel. Voir le [guide utilisateur](../usage/user-guide.md#avec-dbeaver-datagrip-pgadmin).
 
 La politique de développement :
 

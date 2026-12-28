@@ -1,11 +1,9 @@
 # Fournisseurs de secrets externes (Infisical & HTTP générique)
 
-`pyled` peut résoudre ses secrets depuis un coffre externe via les placeholders
-`${infisical:<clé>}` et `${http:<clé>}` (fournis par `r2e-secrets`). Ils
-fonctionnent partout dans `application.yaml` (y compris en interpolation comme
-`postgres://pyle:${infisical:STORE_PASS}@db:5432/pyle`, ou pour des PEM en ligne)
-et supportent la **rotation à chaud sans redémarrage** pour les mots de passe des
-rôles de bases cibles (`pyle.databases.<base>.roles.<rôle>.password`).
+`pyled` résout `${infisical:<clé>}` et `${http:<clé>}` dans la configuration
+au démarrage. On peut les utiliser seuls (par exemple pour un PEM en ligne)
+ou dans une chaîne comme l'URL de la base d'état. Seuls les **mots de passe
+des rôles des bases cibles** sont relus à chaud.
 
 Les deux fournisseurs sont **optionnels** : si la section `infisical:` ou `http:`
 est absente de `application.yaml`, le fournisseur reste inactif et n’effectue
@@ -69,12 +67,26 @@ pyle:
           password: "${infisical:PROD_DB_RO_PASSWORD}"
 ```
 
-- **Au démarrage** : tous les secrets référencés sont résolus avant l’ouverture
-  des ports (échec immédiat si un secret manque, sauf valeur par défaut
-  `${infisical:CLE:defaut}`).
-- **À chaud (bases cibles)** :
-  - si `poll-interval` est défini, les mots de passe des rôles sont rafraîchis en
-    arrière-plan ;
-  - sur PostgreSQL, si la cible refuse le mot de passe (`28P01` / `28000`) avant
-    le prochain cycle de polling, `pyled` déclenche un rafraîchissement à la
-    demande (borné par un cooldown de 5 s) et retente une fois la connexion.
+Un secret manquant sans valeur de repli empêche le démarrage. Dans une
+URL, utiliser un mot de passe déjà encodé pour cette partie de l'URL.
+
+### Quel mot de passe est actualisé ?
+
+| Déclaration du rôle | Chemin suivi par `pyled` |
+|---|---|
+| Base indépendante | `pyle.databases.<base>.roles.<rôle>.password` |
+| Rôle commun à une [instance](databases.md#partager-une-instance) | `pyle.instances.<instance>.roles.<rôle>.password` |
+| Rôle ajouté ou remplacé pour une base | `pyle.instances.<instance>.databases.<base>.roles.<rôle>.password` |
+
+Les bases qui héritent d'un rôle utilisent la même référence. Si une base
+redéfinit ce rôle, préciser à nouveau son `password` dans la définition locale.
+
+Avec `poll-interval`, le fournisseur actualise les secrets en arrière-plan.
+Les nouvelles connexions utilisent la valeur actualisée. Les sessions déjà
+authentifiées restent ouvertes.
+
+Sur PostgreSQL, si la cible refuse l'authentification avec `28P01` ou `28000`,
+`pyled` demande une actualisation, au plus une fois toutes les cinq secondes
+par référence. Il retente la connexion **une seule fois et seulement si la
+valeur a changé**. Ce mécanisme est indépendant du rechargement de la
+[politique par `SIGHUP`](../access/policy.md#rechargement-à-chaud).

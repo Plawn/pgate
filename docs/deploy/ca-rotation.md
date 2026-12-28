@@ -23,7 +23,7 @@ précédente.
 
 ```sh
 # Nouvelle CA, sur un poste de confiance.
-docker run --rm -u "$(id -u)" -v "$PWD:/out" ghcr.io/plawn/pyled:0.1 \
+docker run --rm -u "$(id -u)" -v "$PWD:/out" ghcr.io/plawn/pyled:0.3.0 \
     ca init --cert /out/user-ca-2.crt --key /out/user-ca-2.key
 docker secret create pyle_user_ca_cert_2 user-ca-2.crt
 docker secret create pyle_user_ca_key_2 user-ca-2.key
@@ -31,22 +31,30 @@ shred -u user-ca-2.key
 ```
 
 Un secret Swarm ne se modifie pas : chaque phase change les secrets attachés
-au service et le fichier du site.
+au service et le fichier du site. Remplacer le bloc `pyle.ca` dans
+`application-site.yaml` à chaque phase.
+
+**Phase 1**
 
 ```yaml
-# Phase 1 — application-site.yaml
 pyle:
   ca:
     trusted: [/run/secrets/pyle_user_ca_cert_2]
+```
 
-# Phase 2
+**Phase 2**
+
+```yaml
 pyle:
   ca:
     cert: /run/secrets/pyle_user_ca_cert_2
     key: /run/secrets/pyle_user_ca_key_2
     trusted: [/run/secrets/pyle_user_ca_cert]
+```
 
-# Phase 3
+**Phase 3**
+
+```yaml
 pyle:
   ca:
     cert: /run/secrets/pyle_user_ca_cert_2

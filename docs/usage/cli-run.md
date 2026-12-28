@@ -146,8 +146,8 @@ codes 2 à 7 de [`pyle`](cli.md#codes-de-sortie) ne sortent
 qu'avant le lancement : une fois la commande partie, le code est le sien. Un
 `Ctrl-C` reçu avant le lancement : 130.
 
-`pyle run` donne accès à des **personnes**, sur leur poste. Une application
-déployée a son propre compte sur la base.
+Pour une tâche automatisée, utiliser une [identité de job OIDC](workloads.md)
+dédiée. Réserver les profils personnels au poste de l'utilisateur.
 
 ## Déléguer un seul rôle PostgreSQL
 

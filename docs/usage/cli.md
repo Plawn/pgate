@@ -10,9 +10,9 @@ durée pour cette clé.
 pyle login --server https://pyle.example.com
 ```
 
-1. La CLI demande à `pyled` où se connecter (`GET /api/v1/auth` : realm
-   Keycloak et client public).
-2. Elle ouvre le navigateur sur la page de login Keycloak (Authorization Code
+1. La CLI demande à `pyled` où se connecter (`GET /api/v1/auth` donne
+   l’émetteur OIDC et le client public).
+2. Elle ouvre le navigateur sur la page de connexion du fournisseur OIDC (Authorization Code
    + PKCE S256). Le retour se fait sur `http://127.0.0.1:<port>/callback`, un
    port libre choisi à chaque login ; seule la redirection portant le `state`
    de ce login est acceptée.
@@ -34,7 +34,7 @@ sur disque.
 
 Tant que la session SSO est valide, `pyle login` renouvelle le certificat
 sans rouvrir le navigateur (refresh token). Quand elle a expiré ou a été
-fermée côté Keycloak, le login repasse par le SSO.
+fermée côté fournisseur, le login repasse par le SSO.
 
 ## État et déconnexion
 
@@ -150,11 +150,11 @@ DATABASE  ROLES
 demo      demo_ro, demo_rw
 ```
 
-La liste est demandée à `pyled` avec un access token frais (obtenu par le
-refresh token, sans navigateur) : elle reflète vos groupes Keycloak du moment
-et la politique en vigueur, pas le contenu du certificat local. Si une base
-ouverte ici refuse la connexion, votre certificat date d'avant un changement
-de groupes : `pyle login` en émet un nouveau.
+`pyle db ls` interroge `pyled` avec un jeton OIDC renouvelé et la politique
+en vigueur. La colonne `ENGINE` apparaît dès qu'une cible utilise un moteur
+autre que PostgreSQL. Après un changement de groupes, `pyle login` actualise
+le certificat utilisé à la connexion. Les exigences de la base et du poste
+restent applicables.
 
 Avec un seul rôle sur une base, inutile de le nommer : le proxy le prend par
 défaut.
@@ -193,17 +193,17 @@ base, et refuse en listant les rôles possibles s'il y en a plusieurs.
 $ pyle db connect demo
 psql (17.1)
 demo=>
-$ pyle db connect demo --role demo_ro -- -c 'select count(*) from orders'
+$ pyle db connect demo --role demo_ro -- -c 'select count(*) from widgets'
 ```
 
 `pyle` ouvre un tunnel sur un port libre de `127.0.0.1` puis lance `psql`
 avec un mot de passe local temporaire. Il transmet à `psql` les arguments
-après `--`. Le tunnel se ferme à la fin de la commande. Doris utilise `mysql`
+après `--`. Le tunnel se ferme à la fin de la commande. MySQL et Doris utilisent `mysql`
 et ClickHouse ouvre un tunnel HTTP. En mode fichier explicite, `psql` et
 `mysql` se connectent directement en mTLS.
 
 Si la base demande un niveau d'authentification ou un login plus récent que
-celui du profil, `db connect` repasse d'abord par Keycloak, comme
+celui du profil, `db connect` repasse d'abord par le SSO, comme
 `pyle login --step-up <base>` ; seulement dans un terminal interactif
 ([Authentification renforcée par base](../access/step-up.md#côté-utilisateur)).
 
@@ -243,7 +243,8 @@ une fuite dans un journal, la commande refuse une sortie redirigée sauf avec
   terminal le renouvelle sans relancer le tunnel. Une fois expiré, les
   nouvelles connexions reçoivent une erreur PostgreSQL en clair
   (`your pyle certificate has expired: run \`pyle login\` (the tunnel can
-  stay open)`) ; les sessions déjà ouvertes continuent.
+  stay open)`). Le serveur ferme chaque session PostgreSQL à l'expiration
+  du certificat présenté à son ouverture.
 - L'annulation de requête (Ctrl-C dans psql, « Cancel » d'un IDE, JDBC
   `Statement.cancel()`) traverse le tunnel.
 - `--port 0` prend un port libre et l'affiche.
@@ -270,7 +271,7 @@ avec un mot de passe temporaire par tunnel. Voir [`pyle run`](cli-run.md).
 
 ```console
 $ pyle db query demo 'select id, name from widgets order by id'   # un tableau
-$ pyle --json db query 'select count(*) from orders'      # base du contexte
+$ pyle --json db query 'select count(*) from widgets'      # base du contexte
 $ pyle db query demo "update orders set paid = true where id = 42" --role demo_rw --write
 $ pyle db schema demo            # tables, vues, colonnes, index, clés
 $ pyle db schema demo public.orders --json

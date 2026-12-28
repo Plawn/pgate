@@ -2,7 +2,8 @@
 
 Que faire quand quelque chose casse ou qu'un accès doit être coupé. Chaque
 entrée dit ce que voient les utilisateurs, comment confirmer, quoi faire.
-Les commandes `pyle admin` demandent le rôle `pyle-admin`
+Les commandes de verrouillage et de consultation de l'audit exigent les
+[droits d'administration](configuration.md#pyleauth--jetons-oidc)
 ([Révocation](../access/revocation.md), [Administration](../usage/cli-admin.md)) ;
 l'architecture est dans [Architecture](../project/architecture.md), le déploiement
 dans [Déploiement](deployment.md).
@@ -18,6 +19,7 @@ sur des services jetables, voir [Capacité et reprise](resilience.md).
 | Un poste, un compte ou un mot de passe est compromis | [Incident de sécurité](#incident-de-sécurité) |
 | `pyle login` échoue pour tout le monde, les sessions tiennent | [Keycloak est en panne](#keycloak-est-en-panne) |
 | `57P03 pyle cannot check revocations right now` | [La base d'état est en panne](#la-base-détat-est-en-panne) |
+| `08004 pyle could not log in to database "…"` | [Authentification auprès de la cible](#une-base-cible-est-en-panne) |
 | `08006 pyle could not reach database "…"` | [Une base cible est en panne](#une-base-cible-est-en-panne) |
 | Connexions coupées pendant une mise à jour | [Une instance s'arrête](#une-instance-sarrête-ou-disparaît) |
 | `/readyz` répond `503` | le champ `checks` dit quoi : [Keycloak](#keycloak-est-en-panne) ou [base d'état](#la-base-détat-est-en-panne) |
@@ -29,8 +31,10 @@ sur des services jetables, voir [Capacité et reprise](resilience.md).
 
 ### Un poste ou un compte est compromis
 
-Le certificat et sa clé sont sur le poste (`~/.pyle`) : qui a le poste a les
-accès de la personne jusqu'à l'expiration du certificat (8 h au plus).
+Le [mode de stockage](../usage/cli.md#ce-qui-est-stocké) détermine où se
+trouve la clé. Si seule une machine inscrite est perdue, on peut [révoquer
+son empreinte](../usage/devices.md#perte-ou-remplacement). En cas de doute
+sur le compte ou le jeton de renouvellement, traiter l'identité entière.
 
 1. **Verrouiller l'identité.** Effet en moins d'une seconde sur toutes les
    instances : sessions fermées, certificats refusés, plus de nouveau
@@ -91,10 +95,14 @@ Il permet d'atteindre la base **sans** pyle, pour qui peut la joindre.
 
 1. Changer le mot de passe sur la base cible
    (`ALTER ROLE app_rw PASSWORD '…'`). Les sessions ouvertes à travers pyle
-   continuent ; les nouvelles échouent (`08006`) jusqu'à l'étape 3.
+   continuent. Tant que les mots de passe diffèrent, les nouvelles
+   connexions PostgreSQL peuvent échouer avec `08004`.
 2. Fermer les connexions qui ne viennent pas des instances :
    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'app_rw' AND client_addr NOT IN (…)`.
-3. Mettre le nouveau mot de passe dans le secret et redémarrer les instances
+3. Mettre à jour le secret à l'endroit où le rôle est défini, sur la
+   [base ou l'instance](databases.md#personnaliser-une-base). Avec
+   [Infisical ou HTTP/JSON](secrets.md), vérifier la rotation sur une
+   nouvelle connexion. Pour un secret statique, redémarrer les instances
    une à une.
 4. Vérifier que `pg_hba.conf` n'accepte ces rôles que depuis les instances
    ([Politique d'accès](../access/policy.md#côté-base-cible)) : c'est ce qui rend une telle
@@ -203,7 +211,7 @@ doit répondre sur `host:port` avec un certificat que `tls_ca` vérifie.
 | Cause dans `pg_upstream_failed` | Quoi faire |
 |---|---|
 | connexion refusée, délai dépassé | la base, le réseau ou un pare-feu entre les instances et elle |
-| certificat invalide | le certificat de la cible a été renouvelé par une autre CA, ou son nom ne correspond plus à `host` : mettre à jour `tls_ca` |
+| certificat invalide | vérifier la chaîne avec `tls_ca` et le nom attendu (`tls_server_name` ou `host`) |
 | authentification refusée | le mot de passe du rôle partagé a changé sur la cible sans le secret (ou l'inverse), ou `pg_hba.conf` n'accepte pas l'instance |
 | `rds-iam: no AWS credentials`, `PAM authentication failed` | base en `auth: rds-iam` : identité AWS de l'instance ou politique IAM, voir [Jeton IAM vers Amazon RDS et Aurora](../connections/upstream-rds-iam.md#quand-ça-ne-marche-pas) |
 | `too many connections` côté cible | chaque session pyle est une connexion sur la cible : relever `max_connections` ou la limite du rôle, ou baisser `max_sessions` |

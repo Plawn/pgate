@@ -16,3 +16,6 @@ mod syslog;
 pub use config::SiemSinkConfig;
 pub use fanout::SiemFanout;
 pub use format::{format_otlp_logs, format_rfc5424, format_splunk_hec};
+
+#[cfg(test)]
+mod tests;

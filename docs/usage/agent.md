@@ -39,6 +39,47 @@ temporaire. `proxy` affiche dans le terminal privé le port local choisi
 et le mot de passe. `--native` sélectionne ClickHouse Native si la cible le
 permet. La fermeture du client libère son tunnel.
 
+## Déléguer un rôle en lecture seule
+
+Lancer l’agent avec `--delegate` pour limiter chaque tunnel à un rôle
+PostgreSQL permanent marqué `read_only: true`. Accorder uniquement les
+privilèges de lecture nécessaires à ce rôle dans PostgreSQL.
+
+```sh
+pyle-agent --server https://pyle.example.com --delegate \
+  --allow "$(command -v pyle)=demo:demo_ro"
+```
+
+Dans un autre terminal, vérifier que `delegated` vaut `true` puis lancer la commande.
+
+```sh
+pyle agent ls --json
+pyle agent run demo --role demo_ro -- psql -c 'select current_user'
+```
+
+L’agent filtre les droits de l’exécutable avant de demander un certificat.
+Il exclut les autres moteurs, les droits temporaires et les rôles absents
+de la liste de lecture seule. La passerelle contrôle le rôle et les
+exigences du poste à l’émission puis à la connexion SQL. L’agent vérifie
+le sujet, le poste, la base et le rôle du certificat reçu. Si une ancienne
+passerelle ignore la demande de délégation, l’ouverture échoue.
+
+Chaque tunnel utilise une clé et un certificat distincts. Plusieurs
+connexions peuvent emprunter ce tunnel. Après cinq minutes au plus, ou
+plus tôt si le certificat expire, l’agent ferme le port et les connexions.
+À l’expiration, `pyle agent proxy` quitte avec un diagnostic. Le processus
+lancé par `pyle agent run` peut continuer sans accès à la base. Relancer
+la commande pour obtenir un nouveau tunnel. Le champ `expires`
+de `agent ls` décrit le certificat de l’agent. La durée d’une délégation
+reste indépendante du renouvellement de ce certificat. Pour interrompre
+une délégation précise, [révoquer son numéro de série](cli-run.md#consulter-et-révoquer-une-délégation).
+
+Sur macOS ou Windows, ajouter `--require-user-verification` pour confirmer
+la connexion initiale et chaque ouverture de tunnel délégué. Installer
+`pyle-session` de la même version. La demande précise l’application, la
+base et le rôle. Un refus, une absence de réponse ou une seconde demande
+simultanée pendant la confirmation bloque l’ouverture concernée.
+
 ## Hodl et autres hôtes du SDK
 
 Autoriser le **binaire** de Hodl, par exemple sur macOS en remplaçant le
@@ -78,6 +119,12 @@ let lease = access.connect(&database, &role, None).await?;
   les accès accordés. Pour réserver l'accès à Hodl, autoriser uniquement son
   exécutable. Le contrôle par chemin ne garantit ni l'intégrité de toute
   l'application ni celle de ses extensions. Il suppose un poste de confiance.
+- Avec `pyle agent run`, l’exécutable contrôlé est `pyle`. Le processus
+  enfant reçoit les paramètres du tunnel et peut les partager. Un programme
+  qui peut lire le profil principal, utiliser le trousseau ou relancer le SSO
+  peut obtenir des droits indépendants de la délégation. Pour un programme
+  non fiable, isoler son compte système et ses accès aux profils, au
+  trousseau et au navigateur du parent.
 - L'interface locale permet seulement de lister les droits accordés et
   d'ouvrir un tunnel sur une cible autorisée. Chaque port de données exige
   son propre mot de passe. La liaison de boucle locale reste en clair.

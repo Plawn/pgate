@@ -273,6 +273,16 @@ Les [certificats délégués](../usage/cli-run.md) portent le sujet du parent
 et un périmètre signé. La restriction couvre le certificat et son tunnel.
 Isoler l'agent du profil parent reste une responsabilité du système hôte.
 
+En [mode délégué](../usage/agent.md#déléguer-un-rôle-en-lecture-seule),
+`pyle-agent` garde en mémoire le jeton d’accès OIDC courant pour demander
+les certificats des tunnels. Il le remplace au renouvellement. Le tunnel
+reçoit uniquement sa propre identité TLS. Le canal local livre un port
+et un mot de passe temporaire au client autorisé. L’agent vérifie à nouveau
+l’exécutable après la confirmation et après l’émission. Le serveur connaît
+la portée signée et les preuves du poste. Le libellé de l’application et
+la confirmation locale ne constituent pas une attestation du processus
+auprès du serveur.
+
 ## Worker privé
 
 Le [worker PostgreSQL](../deploy/worker.md) ouvre uniquement des connexions

@@ -47,8 +47,14 @@ Exemple pour macOS et Windows avec une durée maximale d’une heure.
   Windows et Linux. Toute demande de clé logicielle échoue. Pour les profils
   persistants, prévoir aussi un trousseau système disponible dans la session.
   L’agent garde le jeton en mémoire.
+- `require_agent_delegation: true` impose le [mode délégué](agent.md#déléguer-un-rôle-en-lecture-seule)
+  même si le lanceur omet `--delegate`. Le SDK refuse alors un agent qui
+  n’annonce pas ce mode. Déployer ensemble l’agent, les clients et le
+  compagnon de session avant d’activer cette clé. Elle est désactivée par
+  défaut pour conserver les tunnels existants.
 - `require_user_verification` exige Touch ID ou Windows Hello au lancement
-  de l’agent, avant le navigateur. Hello peut utiliser le PIN selon la
+  de l’agent, avant le navigateur, puis pour chaque tunnel en mode délégué.
+  Hello peut utiliser le PIN selon la
   configuration du poste. Sous Linux, omettre cette option ou la mettre
   à `false`. L’activer sur Linux bloque le démarrage.
 - `stop_on_lock` ferme l’agent et les tunnels à la perte de la session ou du
@@ -67,6 +73,21 @@ fourni dans l’archive à côté de `pyle-agent`. Vérifier sur un poste pilote
 le refus utilisateur, la veille, le verrouillage pendant le SSO et la
 fermeture d’une connexion SQL active. Ne pas déployer sur un bureau qui ne
 signale pas correctement le verrouillage.
+
+En mode délégué, la clé du tunnel suit la même politique matérielle que
+celle de l’agent. Chaque demande exécute à nouveau les preuves configurées.
+Sous Linux, l’attestation TPM côté serveur demande une clé d’attestation
+enrôlée. Sur macOS, `require_mdm_cert` exige le certificat machine du
+trousseau. La génération locale d’une clé matérielle et la vérification
+de cette clé par la passerelle sont deux contrôles distincts.
+
+Pour tester la politique sur un poste pilote, ajouter
+`"require_agent_delegation": true` au JSON et redémarrer l’agent sans
+`--delegate`. Avec un exécutable autorisé, vérifier que
+`pyle agent ls --json` indique `"delegated": true`. Si la confirmation est
+activée, refuser une demande puis en accepter une nouvelle. Seule la seconde
+doit ouvrir un tunnel. Vérifier son numéro de série dans
+`pyle --json admin delegations` depuis un compte administrateur.
 
 ## Autoriser des binaires signés
 

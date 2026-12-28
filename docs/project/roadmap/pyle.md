@@ -1,39 +1,48 @@
 # Pyle — feuille de route technique et produit
 
-## Priorité actuelle — Sécurité du poste
+## Sécurité du poste
 
-- [ ] Relier les accès délégués à l’[agent local](../../usage/agent.md)
-  et aux exécutables autorisés. Appliquer les contrôles du
-  [poste administré](../../usage/enterprise.md) selon la plateforme
-  (TPM, certificats MDM, quarantaine, confirmation par Touch ID ou Windows Hello).
-  Documenter les situations où un programme peut réutiliser la session
-  principale de l’utilisateur.
+- [x] Relier les accès délégués à l’[agent local](../../usage/agent.md#déléguer-un-rôle-en-lecture-seule)
+  et aux exécutables autorisés. L’option `pyle-agent --delegate` et la
+  [politique du poste](../../usage/enterprise.md) imposent un certificat par
+  tunnel PostgreSQL. Chaque nouvelle clé suit les règles matérielles du
+  poste. La passerelle vérifie les exigences TPM et MDM du rôle avant
+  l’émission. Le [modèle de sécurité](../security.md) décrit les limites
+  d’isolation du compte parent.
 
-Pour valider ce point, vérifier qu’un exécutable autorisé n’obtient que
-les droits délégués et qu’un exécutable non autorisé ou un poste en
-quarantaine ne peut pas ouvrir de session déléguée. Vérifier également
-le refus d’accès si l’utilisateur décline une confirmation requise.
+Les tests vérifient le certificat présenté en mTLS, le refus d’un autre
+exécutable, l’expiration du tunnel et le refus d’une confirmation locale.
+Sur PostgreSQL, une autorité MDM de test permet de vérifier le refus sans
+état de conformité récent, la fermeture à la mise en quarantaine et le
+blocage des reconnexions et des nouvelles émissions.
+
+Le moniteur macOS a été compilé. Les réponses aux demandes de confirmation
+ont été simulées. Les essais physiques sur TPM, Secure Enclave, Touch ID
+et Windows Hello ainsi que le déploiement MDM réel restent à valider sur
+les postes concernés.
 
 ## État de l’implémentation
 
-Le 28 décembre 2026, la sécurité du poste devient le seul objectif actif.
-Les huit autres points ouverts sont reportés. Les sections suivantes
-conservent les 47 points validés du [plan initial](#historique-des-lots)
-et les limites des essais locaux.
+Au 28 décembre 2026, les 48 points retenus sont implémentés. Les huit
+autres points restent reportés. L’[historique des lots](#historique-des-lots)
+conserve les critères du plan initial.
 
 | Lot | Livré et testé localement |
 |---|---|
 | 1. Qualité | [Migration Pyle](../../deploy/migration-pyle.md), 43 tests d’intégration du proxy, secrets serveur et client, CI, SSO Chrome, contrats, [schéma JSON](../../reference/pyle.schema.json) et [référence Clap](../../reference/cli.md). |
 | 2. Politiques et SSH | Évaluateurs SQL et SSH, tests génératifs, [simulation, diff, rejeu, explication et observation](../../access/policy-review.md). [Client et serveur OpenSSH](../../usage/ssh.md), PTY, révocation, SCP classique, rsync, Git et export asciinema depuis MinIO. |
 | 3. Audit | [Reçus PostgreSQL signés](../../observability/strict.md) avant transfert, rapport de vérification signé, [file persistante](../../observability/audit.md) avec reprise, déduplication et métriques, masquage SQL et terminal, export S3 avec Object Lock testé sur MinIO et rotation de clé vérifiée avec un collecteur HTTP local. |
-| 4. Délégation | [Identités de jobs](../../usage/workloads.md), [registre et révocation individuelle](../../usage/cli-run.md), [approbation d’une procédure PostgreSQL](../../access/policy-review.md). |
+| 4. Délégation | [Identités de jobs](../../usage/workloads.md), [tunnels délégués par exécutable](../../usage/agent.md), [registre et révocation individuelle](../../usage/cli-run.md), [approbation d’une procédure PostgreSQL](../../access/policy-review.md). |
 | 5. Réseaux privés | [Prototype de worker PostgreSQL](../../deploy/worker.md) en TLS mutuel, tests de déconnexion et [restauration de la base d’état](../../deploy/resilience.md). |
 | 6. Gouvernance et protocoles | [Console](../../observability/console.md) avec suivi SSH et simulation pour un tiers, [revue des droits](../../access/policy-review.md), contrôle Terraform et [MySQL 8.0](../../usage/compatibility.md#mysql-80). |
 
 ### Résultats locaux sur macOS
 
-- Le workspace Rust compte 612 tests réussis et 50 ignorés au passage
-  standard. Les 43 tests d’intégration réservés du proxy sont passés
+- Le workspace Rust compte 614 tests réussis et 50 ignorés au passage
+  standard. Le 28 décembre, trois tests supplémentaires ont été rejoués
+  sur PostgreSQL isolé pour la quarantaine, le registre des délégations
+  et la consommation concurrente du challenge TPM.
+- Le 27 décembre, les 43 tests d’intégration réservés du proxy sont passés
   séparément, ainsi que les deux tests serveur sur base isolée (consommation
   concurrente d’un challenge et reprise après perte d’un accusé de réception).
   Ces deux tests sont compilés chacun dans deux cibles. Restent deux tests

@@ -175,16 +175,17 @@ impl Recordings {
 /// is wrong with them is said at boot and again with each segment lost.
 #[producer]
 pub async fn load_recordings(settings: PyleSettings) -> Result<Recordings, BootError> {
-    let recorded: Vec<&str> = settings
-        .databases
+    let databases = settings.resolved_databases()?;
+    let recorded: Vec<String> = databases
         .iter()
-        .filter(|(_, database)| database.record_sessions)
-        .map(|(name, _)| name.as_str())
+        .filter(|(_, database)| database.settings.record_sessions)
+        .map(|(name, _)| name.to_string())
         .collect();
     let Some(bucket) = &settings.recording.bucket else {
         if let Some(database) = recorded.first() {
+            let source = &databases[database.as_str()].source;
             Err(format!(
-                "databases.{database}: record_sessions needs pyle.recording.bucket"
+                "{source}: record_sessions needs pyle.recording.bucket"
             ))?;
         }
         return Ok(Recordings::none());

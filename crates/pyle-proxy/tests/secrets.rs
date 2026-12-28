@@ -153,3 +153,82 @@ pyle:
         "from-http-vault"
     );
 }
+
+#[tokio::test]
+async fn instance_and_database_role_passwords_rotate_live() {
+    let infisical =
+        InMemorySecretSource::from([("SHARED_RO", "shared-v1"), ("BILLING_RW", "billing-v1")]);
+    let yaml = write_temp_yaml(
+        r#"
+pyle:
+  instances:
+    pg_prod:
+      host: 127.0.0.1
+      port: 5432
+      tls: disable
+      roles:
+        dba_ro:
+          read_only: true
+          password: "${infisical:SHARED_RO}"
+      databases:
+        billing:
+          roles:
+            billing_rw:
+              password: "${infisical:BILLING_RW}"
+        users: {}
+"#,
+    );
+    let path = yaml.path().to_path_buf();
+    let handle = infisical.clone();
+
+    let app = TestApp::boot_with::<PyledApp>(move |b| {
+        b.with_config_file(&path)
+            .override_secret_source("infisical", handle)
+            .with_secret_refresh_cooldown(Duration::ZERO)
+            .override_bean(common::user_ca())
+            .override_bean(common::pg_tls())
+            .override_bean(common::store())
+    })
+    .await;
+    let targets = app.bean::<Targets>();
+
+    let billing = targets.get("billing").expect("billing target");
+    let users = targets.get("users").expect("users target");
+
+    let UpstreamAuth::Password(shared_src) = billing.role("dba_ro").expect("dba_ro") else {
+        panic!("expected password auth");
+    };
+    let UpstreamAuth::Password(users_src) = users.role("dba_ro").expect("dba_ro") else {
+        panic!("expected password auth");
+    };
+    let UpstreamAuth::Password(billing_src) = billing.role("billing_rw").expect("billing_rw")
+    else {
+        panic!("expected password auth");
+    };
+
+    let shared_v1 = shared_src.current().unwrap();
+    let billing_v1 = billing_src.current().unwrap();
+    assert_eq!(shared_v1.expose_secret(), "shared-v1");
+    assert_eq!(users_src.current().unwrap().expose_secret(), "shared-v1");
+    assert_eq!(billing_v1.expose_secret(), "billing-v1");
+
+    infisical.set("SHARED_RO", "shared-v2");
+    infisical.set("BILLING_RW", "billing-v2");
+
+    assert_eq!(
+        shared_src
+            .refresh_if_changed(&shared_v1)
+            .await
+            .unwrap()
+            .expose_secret(),
+        "shared-v2"
+    );
+    assert_eq!(
+        billing_src
+            .refresh_if_changed(&billing_v1)
+            .await
+            .unwrap()
+            .expose_secret(),
+        "billing-v2"
+    );
+}

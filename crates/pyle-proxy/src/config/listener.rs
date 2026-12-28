@@ -113,12 +113,12 @@ use std::collections::{BTreeMap, BTreeSet};
 impl super::PyleSettings {
     pub fn ports(&self) -> Result<BTreeMap<Protocol, ListenerSettings>, String> {
         let mut ports = self.listeners.clone();
-        let mut needed: BTreeSet<_> = self
-            .databases
+        let databases = self.resolved_databases()?;
+        let mut needed: BTreeSet<_> = databases
             .values()
-            .map(|d| d.engine.default_protocol())
+            .map(|d| d.settings.engine.default_protocol())
             .collect();
-        if self.databases.values().any(|d| d.native_port.is_some()) {
+        if databases.values().any(|d| d.settings.native_port.is_some()) {
             needed.insert(Protocol::ClickhouseNative);
         }
         if needed.contains(&Protocol::Postgres) || ports.is_empty() {

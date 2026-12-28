@@ -322,10 +322,15 @@ fn schema_defaults_match_the_server() {
     let doc: serde_json::Value =
         serde_json::from_str(include_str!("../../../docs/reference/pyle.schema.json")).unwrap();
     let props = |name: &str| &doc["$defs"][name]["properties"];
-    let config =
-        read("databases: { demo: { host: db } }\nssh: { hosts: { demo: { address: ssh } } }")
-            .unwrap();
+    let config = read(
+        "databases: { demo: { host: db } }\n\
+         instances: { pg: { host: db, databases: { app: {} } } }\n\
+         ssh: { hosts: { demo: { address: ssh } } }",
+    )
+    .unwrap();
     let db = &config.databases["demo"];
+    let inst = &config.instances["pg"];
+    let inst_db = &inst.databases.0["app"];
     let mut checked = 0;
     macro_rules! defaults {
         ($name:literal,$item:expr,$($field:ident),+) => {{
@@ -347,6 +352,21 @@ fn schema_defaults_match_the_server() {
     );
     assert_eq!(props("DatabaseSettings")["tls"]["default"], "verify-full");
     assert_eq!(db.tls, pyle_proxy::config::UpstreamTls::VerifyFull);
+    defaults!(
+        "InstanceSettings",
+        inst,
+        port,
+        engine,
+        connect_timeout_secs,
+        log_queries_max_bytes
+    );
+    assert_eq!(
+        props("InstanceSettings")["tls_key_exchange"]["default"],
+        inst.tls_key_exchange.as_str()
+    );
+    assert_eq!(props("InstanceSettings")["tls"]["default"], "verify-full");
+    assert_eq!(inst.tls, pyle_proxy::config::UpstreamTls::VerifyFull);
+    defaults!("InstanceDatabaseSettings", inst_db, inherit_roles);
     defaults!("ListenerSettings", config.listener, listen, max_sessions);
     defaults!("CaSettings", config.ca, cert_ttl_secs);
     defaults!("SshHostSettings", config.ssh.hosts["demo"], port);
@@ -374,7 +394,7 @@ fn schema_defaults_match_the_server() {
         pyle_proxy::pg::operation::Mode::Observe
     );
     assert_eq!(
-        checked + 4,
+        checked + 6,
         doc["$defs"]
             .as_object()
             .unwrap()

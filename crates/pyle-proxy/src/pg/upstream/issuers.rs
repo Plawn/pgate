@@ -21,8 +21,9 @@ impl Issuers {
     /// database asks for one.
     pub async fn from_settings(settings: &PyleSettings) -> Result<Self, String> {
         let database_ca = DatabaseCa::from_settings_async(settings).await?;
+        let databases = settings.resolved_databases()?;
         let by_iam = |database: &DatabaseSettings| database.auth == UpstreamAuthMethod::RdsIam;
-        let aws = if settings.databases.values().any(by_iam) {
+        let aws = if databases.values().any(|d| by_iam(&d.settings)) {
             let identity = AwsIdentity::from_environment().await?;
             // Credentials that are missing now may be there at the first
             // session (an instance role being attached): worth a line, not a

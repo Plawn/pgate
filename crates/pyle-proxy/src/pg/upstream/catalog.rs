@@ -38,18 +38,25 @@ pub async fn load_targets(
     settings: PyleSettings,
     live: r2e::config::LiveConfigRegistry,
 ) -> Result<Targets, BootError> {
+    let databases = settings.resolved_databases()?;
     let issuers = Issuers::from_settings(&settings).await?;
     let mut targets = Vec::new();
-    for (name, database) in &settings.databases {
-        let ca = match (&database.tls, &database.tls_ca) {
-            (UpstreamTls::VerifyFull, Some(source)) => Some(pem_source::read(
-                source,
-                &format!("pyle.databases.{name}.tls_ca"),
-            )?),
+    for (name, resolved) in &databases {
+        let ca = match (&resolved.settings.tls, &resolved.settings.tls_ca) {
+            (UpstreamTls::VerifyFull, Some(source)) => {
+                Some(pem_source::read(source, &resolved.tls_ca_source)?)
+            }
             _ => None,
         };
-        let target = Target::with_live_issuers(name, database, ca.as_deref(), &issuers, Some(&live))
-            .map_err(|e| format!("pyle.databases.{name}: {e}"))?;
+        let target = Target::with_live_issuers(
+            name,
+            &resolved.settings,
+            ca.as_deref(),
+            &issuers,
+            Some(&live),
+            Some(&resolved.role_password_keys),
+        )
+        .map_err(|e| format!("{}: {e}", resolved.source))?;
         targets.push(target);
     }
     Ok(Targets::new(targets))

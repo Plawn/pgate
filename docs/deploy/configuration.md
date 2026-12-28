@@ -153,7 +153,7 @@ la politique cite. Lu au démarrage seulement.
 | `tls_key_exchange` | `prefer-pq` | Échange de clés TLS vers la cible, mêmes valeurs que sur le port ([Échange de clés post-quantique](../connections/post-quantum.md)). `require-pq` demande `tls: verify-full` et une cible qui connaît l'hybride. |
 | `auth` | `scram` | `scram` (mot de passe par rôle), `cert` (certificat signé par `pyled` à chaque session, [Authentification vers la base par certificat](../connections/upstream-cert-auth.md)) ou `rds-iam` (jeton IAM signé à chaque session pour Amazon RDS et Aurora, [Jeton IAM vers Amazon RDS et Aurora](../connections/upstream-rds-iam.md)). Vaut pour tous les rôles de la base. `cert` et `rds-iam` demandent `tls: verify-full`. |
 | `aws_region` | la région de l'environnement (`AWS_REGION`…) | Région AWS de l'instance, pour `auth: rds-iam` seulement ; refusée avec une autre méthode. Sans région nulle part, `pyled` ne démarre pas. Les identifiants AWS viennent de la chaîne standard, jamais de ce fichier. |
-| `roles.<rôle>.password` | — | Mot de passe SCRAM du rôle partagé (`auth: scram`). Interdit en `auth: cert` et en `auth: rds-iam`. |
+| `roles` | vide | Map `<rôle>: { read_only, password }` ou liste courte `[rôle1, rôle2]` (utile en `auth: cert` ou `auth: rds-iam`). `password` est interdit en `auth: cert` et `auth: rds-iam`. |
 | `connect_timeout_secs` | 10 | Budget pour joindre la cible et s'y authentifier. |
 | `strict_audit` | absent | [Audit préalable PostgreSQL](../observability/strict.md) avec `directory`, `signing_key_file` et `max_session_bytes`. |
 | `log_queries` | `false` | `true` : chaque requête va dans la piste d'audit ([Audit et observabilité](../observability/audit.md#journal-des-requêtes)). |
@@ -165,12 +165,39 @@ la politique cite. Lu au démarrage seulement.
 La connexion à la cible est décrite dans
 [Port PostgreSQL](../reference/proxy.md#connexion-à-la-base-cible).
 
+## `pyle.instances.<nom>` — plusieurs bases sur une même instance
+
+Quand une instance physique héberge plusieurs bases logiques, `pyle.instances`
+factorise les paramètres de connexion, d'authentification, d'observabilité et
+les rôles partagés. Chaque base logique déclarée sous `databases` est exposée
+comme une entrée de `pyle.databases` (les collisions de noms sont refusées au
+démarrage).
+
+```yaml
+pyle:
+  instances:
+    pg_prod:
+      host: pg-prod-1.internal
+      tls_ca: /run/secrets/pg_prod_ca
+      auth: cert
+      log_queries: true
+      roles: [dba_ro, app_rw]
+      databases: [billing, users, orders]
+```
+
+`databases` accepte soit une liste de noms (`[billing, users]`), soit une map
+de surcharges par base (`billing:` ou `billing: {}` héritent de tout). Clés
+surchargeables par base : `dbname`, `inherit_roles` (`true` par défaut),
+`roles` (fusionné avec ceux de l'instance), `operations`, `strict_audit`,
+`connect_timeout_secs`, `log_queries`, `log_queries_max_bytes`,
+`record_sessions`, `require_acr`, `max_auth_age_secs`.
+
 ## `pyle.policy` — politique d'accès
 
 | Clé | Défaut | Rôle |
 |---|---|---|
-| `rules` | liste vide | Règles `{ group, database, roles }`, fixes pour la vie du processus. |
-| `requestable` | liste vide | Ce qui peut être demandé pour un temps : `{ group, database, roles, approvers, max_ttl_secs }`. |
+| `rules` | liste vide | Règles `{ group, database | databases, roles }`, fixes pour la vie du processus. |
+| `requestable` | liste vide | Ce qui peut être demandé pour un temps : `{ group, database | databases, roles, approvers, max_ttl_secs }`. |
 | `file` | — | Fichier YAML de même forme (`rules:`, `requestable:`), relu sur `SIGHUP` ; ses règles s'ajoutent aux précédentes. |
 
 Écrire et recharger la politique : [Politique d'accès](../access/policy.md).

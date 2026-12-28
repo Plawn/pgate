@@ -30,7 +30,7 @@ pub use ssh::*;
 pub use state::*;
 pub use upstream_auth::{DatabaseCaSettings, UpstreamAuthMethod};
 
-use pyle_common::DatabaseName;
+use pyle_common::{DatabaseName, InstanceName};
 use r2e::prelude::*;
 use serde::Deserialize;
 
@@ -69,6 +69,9 @@ pub struct PyleSettings {
     pub database_ca: DatabaseCaSettings,
     /// Target databases, keyed by the name users type (`pyle db connect <name>`).
     pub databases: BTreeMap<DatabaseName, DatabaseSettings>,
+    /// Physical database instances hosting multiple logical databases that
+    /// inherit connection, auth, observability and role settings.
+    pub instances: BTreeMap<InstanceName, InstanceSettings>,
     /// Optional native SSH bastion configuration.
     pub ssh: SshSettings,
     pub policy: PolicySettings,
@@ -188,8 +191,10 @@ impl AuditSettings {
 pub struct PolicySettings {
     /// Complete candidate database policy. Evaluated for audit only.
     pub observe: Option<pyle_policy::Rules>,
+    #[serde(deserialize_with = "pyle_policy::deserialize_rules")]
     pub rules: Vec<PolicyRule>,
     /// What can be held for a time, on request (docs/access/access-requests.md).
+    #[serde(deserialize_with = "pyle_policy::deserialize_requestable")]
     pub requestable: Vec<RequestableRule>,
     /// SSH bastion access rules: Keycloak groups → (host, OS logins).
     pub ssh_rules: Vec<SshPolicyRule>,

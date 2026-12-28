@@ -104,18 +104,24 @@ le mot de passe partagé suffit à contourner le proxy.
 
 Il n'y a qu'un port PostgreSQL, quel que soit le nombre de bases : c'est le
 paramètre `database` du message de démarrage qui choisit la cible, parmi les
-clés de `pyle.databases`. Chaque entrée a son hôte, son `dbname`, sa CA et
-ses rôles ; deux entrées peuvent pointer vers le même serveur.
+bases déclarées dans `pyle.databases` ou `pyle.instances`. Pour plusieurs bases
+logiques sur une même instance physique, utilisez `pyle.instances` (voir
+[Configuration de référence](../deploy/configuration.md#pyleinstancesnom--plusieurs-bases-sur-une-même-instance))
+et `databases: [...]` dans les règles :
 
 ```yaml
 pyle:
-  databases:
-    demo:    { host: pg-app.internal, tls_ca: /etc/pyle/app-ca.crt, roles: { demo_ro: { password: … } } }
-    billing: { host: pg-fin.internal, tls_ca: /etc/pyle/fin-ca.crt, roles: { billing_ro: { password: … } } }
+  instances:
+    pg_prod:
+      host: pg-app.internal
+      tls_ca: /etc/pyle/app-ca.crt
+      auth: cert
+      roles: [app_ro, app_rw]
+      databases: [demo, billing]
   policy:
     rules:
-      - { group: db-app-read, database: demo,    roles: [demo_ro] }
-      - { group: finance,     database: billing, roles: [billing_ro] }
+      - { group: db-app-read, databases: [demo, billing], roles: [app_ro] }
+      - { group: finance,     database: billing,          roles: [app_rw] }
 ```
 
 Le certificat de `pyle login` porte l'identité et les groupes, pas une base :

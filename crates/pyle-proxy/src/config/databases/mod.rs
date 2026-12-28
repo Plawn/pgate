@@ -1,13 +1,18 @@
-//! `pyle.databases`: the targets.
+//! `pyle.databases` and `pyle.instances`: the targets.
 
 use std::collections::BTreeMap;
-
 use std::num::NonZeroU64;
 
 use pyle_common::{Acr, RoleName};
 use serde::Deserialize;
 
 use super::{KeyExchange, UpstreamAuthMethod, unset};
+
+mod instances;
+mod resolve;
+
+pub use instances::{InstanceDatabaseSettings, InstanceDatabases, InstanceSettings};
+pub use resolve::ResolvedDatabase;
 
 /// One target database.
 #[derive(Deserialize, Clone, Debug)]
@@ -51,8 +56,9 @@ pub struct DatabaseSettings {
     /// of the environment `pyled` runs in (`AWS_REGION`…).
     #[serde(default, deserialize_with = "unset::when_empty")]
     pub aws_region: Option<String>,
-    /// Postgres roles the proxy may log in as, with their credentials.
-    #[serde(default)]
+    /// Roles the proxy may log in as, with their credentials. Accepts a map
+    /// (`{ role: { ... } }`) or a list of role names (`[ro, rw]`).
+    #[serde(default, deserialize_with = "roles_map")]
     pub roles: BTreeMap<RoleName, RoleSettings>,
     /// Budget to reach the target and log in, before the client is told the
     /// database is unreachable.
@@ -83,7 +89,9 @@ pub struct DatabaseSettings {
 }
 
 /// `require_acr: 2`, `require_acr: gold` or `require_acr: [gold, platinum]`.
-fn levels<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Acr>, D::Error> {
+pub(super) fn levels<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<Acr>, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
     enum Level {
@@ -116,6 +124,60 @@ fn levels<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Acr>,
     levels.into_iter().map(acr).collect()
 }
 
+/// Optional `require_acr` override on an instance database.
+pub(super) fn optional_levels<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<Acr>>, D::Error> {
+    #[derive(Deserialize)]
+    struct Wrapper(#[serde(deserialize_with = "levels")] Vec<Acr>);
+    Ok(Option::<Wrapper>::deserialize(deserializer)?.map(|w| w.0))
+}
+
+/// Deserializes `roles` from either a map (`{ ro: { ... } }`) or a list of
+/// unique role names (`[ro, rw]`, each with default [`RoleSettings`]).
+pub(super) fn roles_map<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<RoleName, RoleSettings>, D::Error> {
+    struct RolesVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for RolesVisitor {
+        type Value = BTreeMap<RoleName, RoleSettings>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a map of role settings or a list of role names")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut map = BTreeMap::new();
+            while let Some(role) = seq.next_element::<RoleName>()? {
+                if map.contains_key(&role) {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate role \"{role}\" in `roles`"
+                    )));
+                }
+                map.insert(role, RoleSettings::default());
+            }
+            Ok(map)
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut access: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut map = BTreeMap::new();
+            while let Some((role, settings)) = access.next_entry::<RoleName, RoleSettings>()? {
+                map.insert(role, settings);
+            }
+            Ok(map)
+        }
+    }
+
+    deserializer.deserialize_any(RolesVisitor)
+}
+
 impl DatabaseSettings {
     /// A target reached without TLS and with no role yet. For a database on
     /// the same host, and for tests.
@@ -146,16 +208,20 @@ impl DatabaseSettings {
     }
 }
 
-fn postgres() -> pyle_common::Engine {
+pub(super) fn postgres() -> pyle_common::Engine {
     pyle_common::Engine::Postgres
 }
 
-fn default_connect_timeout_secs() -> u64 {
+pub(super) fn default_connect_timeout_secs() -> u64 {
     10
 }
 
-fn default_log_queries_max_bytes() -> usize {
+pub(super) fn default_log_queries_max_bytes() -> usize {
     4096
+}
+
+pub(super) fn auto_auth() -> UpstreamAuthMethod {
+    UpstreamAuthMethod::Auto
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -174,8 +240,4 @@ pub struct RoleSettings {
     /// Password of the role on the target. Use a `${VAR}` placeholder.
     #[serde(deserialize_with = "unset::secret")]
     pub password: Option<secrecy::SecretString>,
-}
-
-fn auto_auth() -> UpstreamAuthMethod {
-    UpstreamAuthMethod::Auto
 }

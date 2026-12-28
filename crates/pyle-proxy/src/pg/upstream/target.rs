@@ -96,18 +96,18 @@ impl Target {
         tls_ca_pem: Option<&str>,
         issuers: &Issuers,
     ) -> Result<Self, String> {
-        Self::with_live_issuers(name, settings, tls_ca_pem, issuers, None)
+        Self::with_live_issuers(name, settings, tls_ca_pem, issuers, None, None)
     }
 
     /// [`with_issuers`](Self::with_issuers) backed by `r2e`'s
-    /// [`LiveConfigRegistry`](r2e::config::LiveConfigRegistry) so role passwords
-    /// resolved from secret providers rotate without restarting `pyled`.
+    /// [`LiveConfigRegistry`](r2e::config::LiveConfigRegistry) for live password rotation.
     pub fn with_live_issuers(
         name: &DatabaseName,
         settings: &DatabaseSettings,
         tls_ca_pem: Option<&str>,
         issuers: &Issuers,
         live: Option<&r2e::config::LiveConfigRegistry>,
+        password_keys: Option<&BTreeMap<RoleName, String>>,
     ) -> Result<Self, String> {
         if settings.engine == pyle_common::Engine::Mysql && settings.tls != UpstreamTls::VerifyFull
         {
@@ -215,12 +215,13 @@ impl Target {
                     }
                     (Some(auth), None) => auth.clone(),
                     (None, Some(password)) => {
+                        let key = password_keys
+                            .and_then(|keys| keys.get(role).cloned())
+                            .unwrap_or_else(|| {
+                                format!("pyle.databases.{name}.roles.{role}.password")
+                            });
                         let source = live
-                            .map(|registry| {
-                                registry.live_config::<r2e::config::SecretString>(format!(
-                                    "pyle.databases.{name}.roles.{role}.password"
-                                ))
-                            })
+                            .map(|registry| registry.live_config::<r2e::config::SecretString>(key))
                             .filter(|handle| handle.get().is_ok())
                             .map_or_else(
                                 || PasswordSource::Static(password.clone()),

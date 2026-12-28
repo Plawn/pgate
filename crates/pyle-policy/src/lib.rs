@@ -12,16 +12,20 @@ use std::num::NonZeroU64;
 
 mod database;
 mod requests;
+mod serde_rules;
 pub mod ssh;
 mod validation;
 
 pub use database::{Evaluation, asking};
 pub use requests::Askable;
+pub use serde_rules::{deserialize_requestable, deserialize_rules};
 
 #[derive(Clone, Default, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Rules {
+    #[serde(deserialize_with = "deserialize_rules")]
     pub rules: Vec<PolicyRule>,
+    #[serde(deserialize_with = "deserialize_requestable")]
     pub requestable: Vec<RequestableRule>,
 }
 

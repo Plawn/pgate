@@ -23,8 +23,8 @@ pub use authentication::{Authentication, StepUp};
 pub use error::Error;
 pub use identity::Identity;
 pub use names::{
-    Acr, CertificateSerial, DatabaseName, DeviceId, GroupName, HostName, InvalidName, OsUser,
-    RequestId, RoleName, SessionId, Sub, Username,
+    Acr, CertificateSerial, DatabaseName, DeviceId, GroupName, HostName, InstanceName, InvalidName,
+    OsUser, RequestId, RoleName, SessionId, Sub, Username,
 };
 pub use ssh::ResourceKind;
 

@@ -50,6 +50,17 @@
         "$ref": "#/$defs/DatabaseSettings"
       }
     },
+    "instances": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[^\\u0000]+$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/InstanceSettings"
+      }
+    },
     "ssh": {
       "$ref": "#/$defs/SshSettings"
     },
@@ -1277,15 +1288,7 @@
           ]
         },
         "roles": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string",
-            "minLength": 1,
-            "pattern": "^[^\\u0000]+$"
-          },
-          "additionalProperties": {
-            "$ref": "#/$defs/RoleSettings"
-          }
+          "$ref": "#/$defs/RolesInput"
         },
         "connect_timeout_secs": {
           "type": "integer",
@@ -1336,6 +1339,352 @@
       "required": [
         "host"
       ]
+    },
+    "RolesInput": {
+      "anyOf": [
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/RoleSettings"
+          }
+        },
+        {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          }
+        }
+      ]
+    },
+    "InstanceSettings": {
+      "type": "object",
+      "properties": {
+        "worker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Route"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "strict_audit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StrictAudit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operations": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Operation"
+          }
+        },
+        "engine": {
+          "enum": [
+            "postgres",
+            "mysql",
+            "sqlite",
+            "duckdb",
+            "clickhouse",
+            "doris",
+            "neo4j",
+            "falkordb"
+          ],
+          "default": "postgres"
+        },
+        "native_port": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 0
+        },
+        "tls": {
+          "enum": [
+            "disable",
+            "verify-full"
+          ],
+          "default": "verify-full"
+        },
+        "tls_ca": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_server_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tls_key_exchange": {
+          "enum": [
+            "prefer-pq",
+            "require-pq",
+            "classical"
+          ],
+          "default": "prefer-pq"
+        },
+        "auth": {
+          "enum": [
+            "scram",
+            "password",
+            "cert",
+            "rds-iam"
+          ]
+        },
+        "aws_region": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "roles": {
+          "$ref": "#/$defs/RolesInput"
+        },
+        "connect_timeout_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "default": 10
+        },
+        "log_queries": {
+          "type": "boolean"
+        },
+        "log_queries_max_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615,
+          "default": 4096
+        },
+        "record_sessions": {
+          "type": "boolean"
+        },
+        "require_acr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Level"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Level"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "max_auth_age_secs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "databases": {
+          "anyOf": [
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]+$"
+              }
+            },
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000]+$"
+              },
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/InstanceDatabaseSettings"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "host"
+      ]
+    },
+    "InstanceDatabaseSettings": {
+      "type": "object",
+      "properties": {
+        "dbname": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "inherit_roles": {
+          "type": "boolean",
+          "default": true
+        },
+        "roles": {
+          "$ref": "#/$defs/RolesInput"
+        },
+        "operations": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Operation"
+          }
+        },
+        "strict_audit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StrictAudit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "connect_timeout_secs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "log_queries": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "log_queries_max_bytes": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "record_sessions": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "require_acr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Level"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Level"
+              },
+              "minItems": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_auth_age_secs": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 18446744073709551615
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
     },
     "SshListenerSettings": {
       "type": "object",
@@ -1611,6 +1960,16 @@
           "minLength": 1,
           "pattern": "^[^\\u0000]+$"
         },
+        "databases": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          }
+        },
         "roles": {
           "type": "array",
           "items": {
@@ -1623,8 +1982,19 @@
       "additionalProperties": false,
       "required": [
         "group",
-        "database",
         "roles"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "database"
+          ]
+        },
+        {
+          "required": [
+            "databases"
+          ]
+        }
       ]
     },
     "RequestableRule": {
@@ -1639,6 +2009,16 @@
           "type": "string",
           "minLength": 1,
           "pattern": "^[^\\u0000]+$"
+        },
+        "databases": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\u0000]+$"
+          }
         },
         "roles": {
           "type": "array",
@@ -1665,10 +2045,21 @@
       "additionalProperties": false,
       "required": [
         "group",
-        "database",
         "roles",
         "approvers",
         "max_ttl_secs"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "database"
+          ]
+        },
+        {
+          "required": [
+            "databases"
+          ]
+        }
       ]
     },
     "Rules": {

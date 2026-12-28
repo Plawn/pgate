@@ -139,15 +139,15 @@ impl DeviceSettings {
         }
         let mut required = self.minimum();
         required.include(self.default);
+        let databases = s.resolved_databases()?;
         for (db, rule) in &self.databases {
-            let target = s
-                .databases
+            let target = databases
                 .get(db)
                 .ok_or_else(|| format!("unknown device policy database {db}"))?;
             let base = rule.require.unwrap_or(self.default);
             required.include(base);
             for (role, level) in &rule.roles {
-                if !target.roles.contains_key(role) {
+                if !target.settings.roles.contains_key(role) {
                     return Err(format!("unknown role {role} on {db}"));
                 }
                 if level.weakens(base) {

@@ -148,9 +148,15 @@ name_type!(
     "the group name"
 );
 name_type!(
-    /// A database as `pyled` exposes it (a key of `pyle.databases`).
+    /// A database as `pyled` exposes it (a key of `pyle.databases` or
+    /// `pyle.instances.<inst>.databases`).
     DatabaseName,
     "the database name"
+);
+name_type!(
+    /// A physical database instance (a key of `pyle.instances`).
+    InstanceName,
+    "the instance name"
 );
 name_type!(
     /// A PostgreSQL role of a target database.

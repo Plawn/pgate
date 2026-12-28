@@ -237,6 +237,11 @@ impl Target {
         })
     }
 
+    /// Target-side requirement, checked at issuance and again at SQL startup.
+    pub(crate) fn delegatable(&self, role: &RoleName) -> bool {
+        self.engine == pyle_common::Engine::Postgres && self.read_only_roles.contains(role)
+    }
+
     /// The credentials of a role `pyled` may log in as, `None` for any other.
     pub fn role(&self, role: &str) -> Option<&UpstreamAuth> {
         self.roles.get(role)

@@ -1,17 +1,21 @@
 //! Optional local agent. Only typed access discovery and tunnel leases cross
 //! the IPC boundary. There is deliberately no sign, export or HTTP pass-through.
+mod access;
 mod delegation;
 mod ipc;
+mod live;
 mod service;
 mod workload;
 pub use workload::{read_workload_token, workload_tunnels};
 mod unlock;
 use crate::{Result, fail, store::KeyStore, tunnel::Connection};
+pub use access::Grant;
 pub(crate) use ipc::Stream;
+pub use live::LiveIdentity;
 use pyle_common::{DatabaseName, Engine, Protocol, RoleName, api::DatabaseAccess};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
-pub use service::{Agent, Grant, LiveIdentity};
+pub use service::Agent;
 use std::time::{Duration, SystemTime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 pub use unlock::Unlock;

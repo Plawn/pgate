@@ -12,6 +12,14 @@ pub struct Delegation {
     pub role: crate::RoleName,
 }
 
+impl Delegation {
+    pub const MAX_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+
+    pub fn matches(&self, database: &str, role: &str) -> bool {
+        self.database == database && self.role == role
+    }
+}
+
 /// The real person behind a session, as asserted by Keycloak.
 ///
 /// It is built from the access token on the control API and from the client

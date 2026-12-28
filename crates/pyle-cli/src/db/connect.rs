@@ -113,24 +113,14 @@ fn launch_error(error: &std::io::Error) -> CliError {
 
 /// Keep the relay in this process. The child receives only a local password.
 fn local_connect(access: super::Access, args: Vec<String>) -> Result<()> {
-    use crate::tunnel::{self, ApplicationName, Tunnel};
+    use crate::tunnel::{self, ApplicationName};
     let mysql = matches!(
         access.engine,
         pyle_common::Engine::Doris | pyle_common::Engine::Mysql
     );
-    let tunnel = Tunnel {
-        engine: access.engine,
-        protocol: access.engine.default_protocol(),
-        source: access.dir.into(),
-        profile_server: access.profile.server,
-        subject: access.profile.identity.sub,
-        host: access.endpoint.host,
-        port: access.endpoint.port,
-        database: access.database.to_string(),
-        user: access.user.clone(),
-        local_password: None,
-        application: ApplicationName::cli("connect"),
-    };
+    let user = access.user.clone();
+    let database = access.database.clone();
+    let tunnel = access.into_tunnel(ApplicationName::cli("connect"));
     let runtime = tunnel::runtime()?;
     let running = crate::run::child::Running::default();
     let relay = runtime.block_on(async {
@@ -148,15 +138,15 @@ fn local_connect(access: super::Access, args: Vec<String>) -> Result<()> {
             .arg("--protocol=TCP")
             .arg("--host=127.0.0.1")
             .arg(format!("--port={port}"))
-            .arg(format!("--user={}", access.user))
-            .arg(format!("--database={}", access.database))
+            .arg(format!("--user={}", user))
+            .arg(format!("--database={}", database))
             .env("MYSQL_PWD", relay.password());
     } else {
         command
             .env("PGHOST", "127.0.0.1")
             .env("PGPORT", port.to_string())
-            .env("PGDATABASE", access.database.as_str())
-            .env("PGUSER", access.user)
+            .env("PGDATABASE", database.as_str())
+            .env("PGUSER", user)
             .env("PGSSLMODE", "disable")
             .env("PGPASSWORD", relay.password());
     }

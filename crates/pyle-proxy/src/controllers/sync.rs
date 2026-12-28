@@ -13,6 +13,7 @@ use pyle_common::{GroupName, Sub};
 use r2e::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::store_error;
 use crate::config::PyleSettings;
 use crate::directory_sync::{Enforcer, Report, UserState};
 use crate::locks::Locks;
@@ -147,35 +148,10 @@ fn authorize(secret: Option<&str>, headers: &HeaderMap) -> Result<(), HttpError>
     let Some(secret) = secret else {
         return Err(HttpError::not_found("not found"));
     };
-    let presented = headers
-        .get("authorization")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "));
-    match presented {
-        Some(presented) if same(presented.as_bytes(), secret.as_bytes()) => Ok(()),
-        _ => Err(HttpError::unauthorized(
-            "the directory webhook needs its secret as a bearer token",
-        )),
-    }
-}
-
-/// Constant-time comparison without leaking the secret's byte length.
-fn same(a: &[u8], b: &[u8]) -> bool {
-    use sha2::{Digest, Sha256};
-    let da = Sha256::digest(a);
-    let db = Sha256::digest(b);
-    let mut diff = 0u8;
-    for (x, y) in da.iter().zip(db.iter()) {
-        diff |= std::hint::black_box(*x ^ *y);
-    }
-    std::hint::black_box(diff) == 0
-}
-
-fn store_error(error: crate::store::StoreError) -> HttpError {
-    tracing::error!(%error, "state store request failed");
-    HttpError::from_status(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "the state store is unreachable, try again later",
+    super::access::require_bearer(
+        headers,
+        secret,
+        "the directory webhook needs its secret as a bearer token",
     )
 }
 

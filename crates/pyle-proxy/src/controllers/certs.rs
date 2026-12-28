@@ -1,13 +1,15 @@
-use std::net::IpAddr;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
-use pyle_ca::CaError;
+use super::{
+    access::ensure_unlocked,
+    issuance::{self, Kind},
+};
 use pyle_common::api::{AuthConfigResponse, CaResponse, CertBody, CertRequest, CertResponse};
 use r2e::prelude::*;
 
 use crate::ca::UserCa;
 use crate::config::PyleSettings;
-use crate::locks::{LockState, Locks};
+use crate::locks::Locks;
 use crate::metrics::METRICS;
 use crate::rate_limit::CertRateLimit;
 use crate::security::PyleIdentity;
@@ -112,30 +114,6 @@ impl CertsController {
     }
 }
 
-/// Refuses a locked identity, and everybody while the locks cannot be read.
-pub fn ensure_unlocked(locks: &Locks, sub: &str) -> Result<(), (&'static str, HttpError)> {
-    match locks.check(sub) {
-        LockState::Free => Ok(()),
-        LockState::Locked(lock) => Err((
-            "locked",
-            HttpError::forbidden(format!("this identity is locked: {}", lock.reason)),
-        )),
-        LockState::Unknown => Err((
-            "locks_unavailable",
-            HttpError::from_status(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "pyle cannot check revocations right now, try again later",
-            ),
-        )),
-    }
-}
-
-/// The address to log. `X-Forwarded-For` is believed only when the operator
-/// says a reverse proxy overwrites it.
-fn client_ip(trust_forwarded_for: bool, headers: &HeaderMap, peer: PeerAddr) -> Option<IpAddr> {
-    crate::security::client_ip(trust_forwarded_for, headers, peer.0)
-}
-
 impl CertsController {
     async fn issue_certificate(
         &self,
@@ -146,28 +124,11 @@ impl CertsController {
     ) -> Result<(StatusCode, Json<Issuance>), HttpError> {
         let identity = caller.identity();
         let token_issued_at = caller.issued_at();
-        let client_ip = client_ip(self.settings.api.trust_forwarded_for, &headers, peer)
-            .map(|ip| ip.to_string())
-            .unwrap_or_else(|| "unknown".into());
-
-        if let Err((reason, refusal)) = ensure_unlocked(&self.locks, &identity.sub) {
-            METRICS.certs_refused.with_label_values(&[reason]).inc();
-            tracing::warn!(
-                target: "pyle::audit",
-                event = "cert_refused",
-                reason,
-                sub = %identity.sub,
-                username = %identity.username,
-                client_ip = %client_ip,
-                "certificate refused"
-            );
-            return Err(refusal);
-        }
+        let client_ip = issuance::client_ip(self.settings.api.trust_forwarded_for, &headers, peer);
+        Kind::Database.check_lock(&self.locks, identity, &client_ip)?;
         // From now on an administrator can lock this user by name.
         self.locks.remember(identity).await;
 
-        // The server decides the lifetime: a client may only ask for less.
-        let max_ttl = self.ca.cert_ttl();
         let request = CertRequest::try_from(body)
             .map_err(|error| HttpError::bad_request(error.to_string()))?;
         let store = self.locks.store();
@@ -228,28 +189,16 @@ impl CertsController {
         // concurrent-lock race window, and strip any groups withdrawn since
         // this JWT was issued so a stale token cannot mint a fresh cert with
         // revoked groups.
-        if let Err((reason, refusal)) = ensure_unlocked(&self.locks, &identity.sub) {
-            METRICS.certs_refused.with_label_values(&[reason]).inc();
-            tracing::warn!(
-                target: "pyle::audit",
-                event = "cert_refused",
-                reason,
-                sub = %identity.sub,
-                username = %identity.username,
-                client_ip = %client_ip,
-                "certificate refused"
-            );
-            return Err(refusal);
-        }
+        Kind::Database.check_lock(&self.locks, identity, &client_ip)?;
         let (current, _) = self.locks.memberships().current(identity, token_issued_at);
         let mut bound = current.with_device(device);
         if let Some(scope) = request.delegation {
             // No temporary or implicit roles. The same parent subject and
             // device keep the ordinary withdrawal, lock and quarantine paths.
-            let eligible = self.targets.get(&scope.database).is_some_and(|target| {
-                target.engine == pyle_common::Engine::Postgres
-                    && target.read_only_roles.contains(&scope.role)
-            });
+            let eligible = self
+                .targets
+                .get(&scope.database)
+                .is_some_and(|target| target.delegatable(&scope.role));
             if !eligible || !self.policy.holds(&bound, &scope.database, &scope.role) {
                 tracing::warn!(target:"pyle::audit", event="delegation_refused",sub=%bound.sub,database=%scope.database,role=%scope.role,"delegation refused");
                 return Err(HttpError::forbidden(
@@ -260,50 +209,14 @@ impl CertsController {
             bound.delegation = Some(scope);
         }
         let identity = &bound;
-        let ttl = match request.ttl_secs {
-            None => max_ttl,
-            Some(secs) => Duration::from_secs(secs.get()).min(max_ttl),
-        };
-
+        let ttl = issuance::ttl(self.ca.cert_ttl(), request.ttl_secs);
         let now = std::time::SystemTime::now();
-        let deadline = if identity.delegation.is_some() {
-            Some(
-                caller
-                    .token_expiry
-                    .ok_or_else(|| HttpError::forbidden("missing parent expiry"))?,
-            )
-        } else {
-            caller.job.as_ref().map(|job| job.expires)
-        };
-        let ttl = if let Some(deadline) = deadline {
-            let seconds = now
-                .duration_since(UNIX_EPOCH)
-                .map_err(|_| HttpError::forbidden("invalid clock"))?
-                .as_secs();
-            let remaining = deadline.saturating_sub(seconds).min(300);
-            if remaining == 0 {
-                return Err(HttpError::forbidden("parent login expired"));
-            }
-            ttl.min(Duration::from_secs(remaining))
-        } else {
-            ttl
-        };
+        let ttl = issuance::limit_to_parent(ttl, caller, identity.delegation.is_some(), now)?;
         let issued = self
             .ca
             .authority()
             .sign_csr_at(&request.csr, identity, ttl, now)
-            .map_err(|error| match error {
-                CaError::InvalidCsr(_) | CaError::InvalidRequest(_) => {
-                    HttpError::bad_request(error.to_string())
-                }
-                // The token is valid but cannot be carried by a certificate
-                // (too many groups, oversized subject).
-                CaError::IdentityTooLarge(_) => HttpError::forbidden(error.to_string()),
-                other => {
-                    tracing::error!(error = %other, "certificate signing failed");
-                    HttpError::internal("certificate signing failed")
-                }
-            })?;
+            .map_err(|error| Kind::Database.signing_error(error))?;
 
         let not_after = issued
             .not_after

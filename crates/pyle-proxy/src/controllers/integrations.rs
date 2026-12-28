@@ -11,20 +11,21 @@
 //! - Before deciding, locks (`ensure_unlocked`) and group withdrawals
 //!   (`memberships.current`) are enforced identically to the REST API.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use super::webhook::{decode_hex, signature};
+use crate::locks::unix_now;
 
 use r2e::prelude::*;
 use ring::hmac;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::access::ensure_unlocked;
 use crate::access_requests::{AccessRequests, RequestError, Verdict};
 use crate::config::PyleSettings;
-use crate::controllers::certs::ensure_unlocked;
 use crate::locks::Locks;
 use crate::store::Store;
 
-const SLACK_REPLAY_WINDOW_SECS: i64 = 300;
+const SLACK_REPLAY_WINDOW_SECS: u64 = 300;
 
 #[derive(Debug, Deserialize)]
 struct SlackPayload {
@@ -89,7 +90,7 @@ impl IntegrationsController {
             .as_ref()
             .map(secrecy::ExposeSecret::expose_secret)
             .ok_or_else(|| HttpError::not_found("not found"))?;
-        verify_slack_signature(secret, &headers, &body, now_unix())?;
+        verify_slack_signature(secret, &headers, &body, unix_now() as i64)?;
 
         let raw_json = extract_slack_payload(&body)?;
         let payload: SlackPayload = serde_json::from_str(&raw_json)
@@ -191,10 +192,7 @@ impl IntegrationsController {
 
         // Enforce locks (fail-closed when lock store is unavailable) and active group withdrawals.
         ensure_unlocked(&self.locks, &approver.sub).map_err(|(_, err)| err)?;
-        let (effective, _) = self
-            .locks
-            .memberships()
-            .current(&approver, now_unix().max(0) as u64);
+        let (effective, _) = self.locks.memberships().current(&approver, unix_now());
 
         let decided = self
             .requests
@@ -230,13 +228,6 @@ fn map_request_error(err: RequestError) -> HttpError {
     }
 }
 
-fn now_unix() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 /// Verifies Slack's `v0=<hex>` HMAC-SHA256 signature and 5-minute replay window.
 fn verify_slack_signature(
     secret: &str,
@@ -251,7 +242,7 @@ fn verify_slack_signature(
     let ts: i64 = ts_str
         .parse()
         .map_err(|_| HttpError::unauthorized("invalid X-Slack-Request-Timestamp"))?;
-    if (now - ts).abs() > SLACK_REPLAY_WINDOW_SECS {
+    if now.abs_diff(ts) > SLACK_REPLAY_WINDOW_SECS {
         return Err(HttpError::unauthorized("stale Slack request timestamp"));
     }
     let sig_hex = headers
@@ -270,25 +261,14 @@ fn verify_slack_signature(
 }
 
 fn verify_teams_secret(secret: &str, headers: &HeaderMap, body: &[u8]) -> Result<(), HttpError> {
-    if let Some(sig_hex) = headers
-        .get("x-pyle-signature")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("sha256="))
-    {
+    if let Some(sig_hex) = signature(headers) {
         let provided = decode_hex(sig_hex)
             .ok_or_else(|| HttpError::unauthorized("invalid X-Pyle-Signature"))?;
         let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
         return hmac::verify(&key, body, &provided)
             .map_err(|_| HttpError::unauthorized("invalid Teams HMAC signature"));
     }
-    let presented = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "));
-    match presented {
-        Some(token) if constant_time_eq(token.as_bytes(), secret.as_bytes()) => Ok(()),
-        _ => Err(HttpError::unauthorized("invalid Teams authorization")),
-    }
+    super::access::require_bearer(headers, secret, "invalid Teams authorization")
 }
 
 /// Slack sends interactive payloads as `application/x-www-form-urlencoded`
@@ -303,27 +283,6 @@ fn extract_slack_payload(body: &[u8]) -> Result<String, HttpError> {
         .find(|(k, _)| k == "payload")
         .map(|(_, v)| v.into_owned())
         .ok_or_else(|| HttpError::bad_request("missing `payload` form parameter"))
-}
-
-fn decode_hex(hex: &str) -> Option<Vec<u8>> {
-    if !hex.len().is_multiple_of(2) {
-        return None;
-    }
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
-        .collect()
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    use sha2::{Digest, Sha256};
-    let da = Sha256::digest(a);
-    let db = Sha256::digest(b);
-    let mut diff = 0u8;
-    for (x, y) in da.iter().zip(db.iter()) {
-        diff |= std::hint::black_box(*x ^ *y);
-    }
-    std::hint::black_box(diff) == 0
 }
 
 #[cfg(test)]

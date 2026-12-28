@@ -1,5 +1,6 @@
 //! Attach the latest immutable snapshots to a single clock reading.
 use super::*;
+use pyle_common::api::AccessRequest;
 use pyle_policy::Evaluation;
 
 impl Policy {
@@ -51,7 +52,21 @@ impl Policy {
         self.evaluate(|view| view.accesses(identity))
     }
 
+    // Single checks read the latest rules. Callers making several related
+    // decisions can keep one rules() snapshot across them.
     pub fn holds(&self, identity: &Identity, database: &str, role: &str) -> bool {
-        self.evaluate(|view| view.holds(identity, database, role))
+        self.rules().holds(identity, database, role)
+    }
+
+    pub fn askable(&self, identity: &Identity, database: &str, role: &str) -> Option<Askable> {
+        self.rules().askable(identity, database, role)
+    }
+
+    pub fn may_decide(&self, approver: &Identity, request: &AccessRequest) -> bool {
+        self.rules().may_decide(approver, request)
+    }
+
+    pub fn is_approver(&self, identity: &Identity) -> bool {
+        self.rules().is_approver(identity)
     }
 }

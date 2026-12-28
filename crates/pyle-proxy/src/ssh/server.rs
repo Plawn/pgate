@@ -11,12 +11,15 @@ use std::sync::Arc;
 
 use pyle_common::recording::TerminalEvent;
 use russh::server::{self, Auth, ChannelOpenHandle, Msg, Session};
-use russh::{Channel, ChannelId, ChannelMsg, ChannelOpenFailure, Pty};
+use russh::{Channel, ChannelId, ChannelOpenFailure, Pty};
 use ssh_key::Certificate;
-use tokio::sync::Mutex;
+use tokio::sync::OnceCell;
+
+mod relay;
+use relay::Relay;
 
 use super::authorize::{SshAccess, SshContext, SshSessionInfo};
-use super::upstream::{self, UpstreamHandler};
+use super::upstream::UpstreamHandler;
 use crate::recording;
 
 /// Shared handle to close the session when live revocation triggers.
@@ -29,7 +32,7 @@ pub struct BastionHandler {
     /// connection supervisor so it can enforce live revocation and cleanup.
     started_tx: Option<tokio::sync::oneshot::Sender<SshAccess>>,
     /// Upstream SSH session handle, created lazily on first channel open.
-    upstream: Arc<Mutex<Option<Arc<russh::client::Handle<UpstreamHandler>>>>>,
+    upstream: OnceCell<russh::client::Handle<UpstreamHandler>>,
     /// Active client channel_id → upstream channel handle (for PTY/exec/data).
     channels: HashMap<ChannelId, russh::ChannelWriteHalf<russh::client::Msg>>,
 }
@@ -45,39 +48,9 @@ impl BastionHandler {
             peer,
             access: None,
             started_tx: Some(started_tx),
-            upstream: Arc::new(Mutex::new(None)),
+            upstream: OnceCell::new(),
             channels: HashMap::new(),
         }
-    }
-
-    async fn ensure_upstream(
-        &self,
-    ) -> Result<Arc<russh::client::Handle<UpstreamHandler>>, String> {
-        let mut guard = self.upstream.lock().await;
-        if let Some(handle) = guard.as_ref() {
-            return Ok(handle.clone());
-        }
-        let access = self
-            .access
-            .as_ref()
-            .ok_or_else(|| "not authenticated".to_owned())?;
-        let ca = self
-            .ctx
-            .ca
-            .get()
-            .ok_or_else(|| "SSH CA unavailable".to_owned())?;
-        let handle = upstream::connect(
-            &access.host,
-            access.login.as_str(),
-            access.identity.username.as_str(),
-            access.session_id.as_str(),
-            access.allow_port_forwarding,
-            ca,
-        )
-        .await?;
-        let handle = Arc::new(handle);
-        *guard = Some(handle.clone());
-        Ok(handle)
     }
 
     fn record(&self, event: TerminalEvent) {
@@ -148,52 +121,15 @@ impl server::Handler for BastionHandler {
             }
         };
 
-        let client_id = channel.id();
-        reply.accept().await;
-        let (mut up_read, up_write) = up_channel.split();
-        self.channels.insert(client_id, up_write);
-
-        let handle = session.handle();
         let recorder = self.access.as_ref().and_then(|a| a.recorder.clone());
-        tokio::spawn(async move {
-            while let Some(msg) = up_read.wait().await {
-                match msg {
-                    ChannelMsg::Data { data } => {
-                        if let Some(rec) = &recorder {
-                            rec.record_terminal(TerminalEvent::Output {
-                                at_ms: recording::now_ms(),
-                                data: String::from_utf8_lossy(&data).into_owned(),
-                            });
-                        }
-                        if handle.data(client_id, data).await.is_err() {
-                            break;
-                        }
-                    }
-                    ChannelMsg::ExtendedData { data, ext } => {
-                        if let Some(rec) = &recorder {
-                            rec.record_terminal(TerminalEvent::Output {
-                                at_ms: recording::now_ms(),
-                                data: String::from_utf8_lossy(&data).into_owned(),
-                            });
-                        }
-                        if handle.extended_data(client_id, ext, data).await.is_err() {
-                            break;
-                        }
-                    }
-                    ChannelMsg::Eof => {
-                        let _ = handle.eof(client_id).await;
-                    }
-                    ChannelMsg::ExitStatus { exit_status } => {
-                        let _ = handle.exit_status_request(client_id, exit_status).await;
-                    }
-                    ChannelMsg::Close => {
-                        let _ = handle.close(client_id).await;
-                        break;
-                    }
-                    _ => {}
-                }
-            }
-        });
+        self.attach(
+            channel.id(),
+            up_channel,
+            reply,
+            session.handle(),
+            Relay::Terminal(recorder),
+        )
+        .await;
         Ok(())
     }
 
@@ -219,7 +155,11 @@ impl server::Handler for BastionHandler {
                 .await;
             return Ok(());
         };
-        if !access.allow_port_forwarding || !access.host.allows_port_forward(host_to_connect, target_port) {
+        if !access.allow_port_forwarding
+            || !access
+                .host
+                .allows_port_forward(host_to_connect, target_port)
+        {
             tracing::warn!(
                 target: "pyle::audit",
                 event = "ssh_port_forward_denied",
@@ -275,31 +215,14 @@ impl server::Handler for BastionHandler {
             action: "open".into(),
         });
 
-        let client_id = channel.id();
-        reply.accept().await;
-        let (mut up_read, up_write) = up_channel.split();
-        self.channels.insert(client_id, up_write);
-
-        let handle = session.handle();
-        tokio::spawn(async move {
-            while let Some(msg) = up_read.wait().await {
-                match msg {
-                    ChannelMsg::Data { data } => {
-                        if handle.data(client_id, data).await.is_err() {
-                            break;
-                        }
-                    }
-                    ChannelMsg::Eof => {
-                        let _ = handle.eof(client_id).await;
-                    }
-                    ChannelMsg::Close => {
-                        let _ = handle.close(client_id).await;
-                        break;
-                    }
-                    _ => {}
-                }
-            }
-        });
+        self.attach(
+            channel.id(),
+            up_channel,
+            reply,
+            session.handle(),
+            Relay::Forward,
+        )
+        .await;
         Ok(())
     }
 
@@ -319,7 +242,9 @@ impl server::Handler for BastionHandler {
             return Ok(());
         };
         match up
-            .request_pty(true, term, col_width, row_height, pix_width, pix_height, modes)
+            .request_pty(
+                true, term, col_width, row_height, pix_width, pix_height, modes,
+            )
             .await
         {
             Ok(()) => {

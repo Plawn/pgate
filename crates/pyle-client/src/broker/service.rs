@@ -1,116 +1,13 @@
-use super::{delegation::Delegator, *};
-use crate::{
-    Http, Login, oidc, session,
-    tunnel::{ApplicationName, Source, Tunnel},
-    unix_secs,
+//! Agent login, renewal, IPC handling and shutdown.
+use super::{
+    access::{Authorized, Shared},
+    delegation::Delegator,
+    live::Snapshot,
+    *,
 };
-use pyle_common::api::ProxyResponse;
-use rustls::{
-    ClientConfig, RootCertStore,
-    pki_types::{CertificateDer, pem::PemObject},
-};
-use rustls_platform_verifier::BuilderVerifierExt;
-use std::{
-    path::Path,
-    str::FromStr,
-    sync::{Arc, RwLock},
-};
+use crate::{Http, Login, oidc, session, unix_secs};
+use std::sync::Arc;
 
-/// An explicit executable, database and role. No patterns or default grants.
-pub struct Grant {
-    exe: ipc::Executable,
-    database: DatabaseName,
-    role: RoleName,
-}
-impl FromStr for Grant {
-    type Err = String;
-    fn from_str(s: &str) -> std::result::Result<Self, String> {
-        let (path, scope) = s
-            .rsplit_once('=')
-            .ok_or("expected /path/app=database:role")?;
-        let (db, role) = scope.split_once(':').ok_or("expected database:role")?;
-        if db.contains(['*', ':']) || role.contains(['*', ':']) {
-            return Err("invalid agent scope".into());
-        }
-        Ok(Self {
-            exe: ipc::Executable::trusted(Path::new(path), "application")
-                .map_err(|e| format!("cannot pin {path}: {e}"))?,
-            database: DatabaseName::new(db).map_err(|e| e.to_string())?,
-            role: RoleName::new(role).map_err(|e| e.to_string())?,
-        })
-    }
-}
-pub(super) struct Snapshot {
-    pub(super) credentials: session::Credentials,
-    pub(super) databases: Vec<DatabaseAccess>,
-}
-impl Snapshot {
-    pub(super) fn expires(&self) -> u64 {
-        unix_secs(self.credentials.certificate.not_after)
-    }
-    pub(super) fn permitted(&self, db: &DatabaseName, role: &RoleName, protocol: Protocol) -> bool {
-        let now = unix_secs(SystemTime::now());
-        self.expires() > now
-            && self
-                .credentials
-                .certificate
-                .identity
-                .delegation
-                .as_ref()
-                .is_none_or(|scope| {
-                    protocol == Protocol::Postgres && scope.database == *db && scope.role == *role
-                })
-            && self.databases.iter().any(|d| {
-                d.name == *db
-                    && d.roles.contains(role)
-                    && d.protocols.contains(&protocol)
-                    && d.temporary
-                        .iter()
-                        .all(|t| t.role != *role || t.expires_at > now)
-                    && d.step_up.as_ref().is_none_or(|step| {
-                        step.check(&self.credentials.certificate.identity.authentication, now)
-                            .is_ok()
-                    })
-            })
-    }
-}
-type Current = Arc<RwLock<Snapshot>>;
-/// A scoped in-memory identity. Agent leases also follow certificate rotation.
-pub struct LiveIdentity {
-    pub(super) current: Current,
-    pub(super) ca: Option<String>,
-    pub(super) database: DatabaseName,
-    pub(super) role: RoleName,
-    pub(super) protocol: Protocol,
-}
-impl LiveIdentity {
-    pub(crate) fn config(&self) -> Result<ClientConfig> {
-        let current = self.current.read().map_err(|_| fail("agent stopped"))?;
-        if !current.permitted(&self.database, &self.role, self.protocol) {
-            return Err(fail("agent access expired"));
-        }
-        let tls = |_| fail("cannot configure agent TLS");
-        let builder = ClientConfig::builder_with_provider(crate::tls::provider())
-            .with_safe_default_protocol_versions()
-            .map_err(tls)?;
-        let builder = if let Some(ca) = &self.ca {
-            let mut roots = RootCertStore::empty();
-            for pem in CertificateDer::pem_slice_iter(ca.as_bytes()) {
-                roots
-                    .add(pem.map_err(|_| fail("invalid gateway CA"))?)
-                    .map_err(tls)?;
-            }
-            builder.with_root_certificates(roots)
-        } else {
-            builder.with_platform_verifier().map_err(tls)?
-        };
-        Ok(
-            builder.with_client_cert_resolver(Arc::new(rustls::sign::SingleCertAndKey::from(
-                current.credentials.tls.clone(),
-            ))),
-        )
-    }
-}
 struct Renewal {
     provider: oidc::Provider,
     client: String,
@@ -185,181 +82,8 @@ impl Drop for Renewal {
         }
     }
 }
-struct Shared {
-    delegator: Option<Delegator>,
-    grants: Vec<Grant>,
-    current: Current,
-    server: String,
-    proxy: ProxyResponse,
-    store: KeyStore,
-    session: String,
-}
-fn filtered(dbs: &[DatabaseAccess], grants: &[&Grant], delegated: bool) -> Vec<DatabaseAccess> {
-    dbs.iter()
-        .filter_map(|db| {
-            let mut d = db.clone();
-            let allowed = |r: &RoleName| {
-                (!delegated || delegation::eligible(db, r))
-                    && grants.iter().any(|g| g.database == db.name && g.role == *r)
-            };
-            d.roles.retain(allowed);
-            d.temporary.retain(|t| d.roles.contains(&t.role));
-            d.read_only_roles.retain(|r| d.roles.contains(r));
-            d.requestable.clear();
-            (!d.roles.is_empty()).then_some(d)
-        })
-        .collect()
-}
-enum Authorized {
-    Access(Access),
-    Open(Open),
-}
-struct Open {
-    database: DatabaseName,
-    role: RoleName,
-    engine: Engine,
-    protocol: Protocol,
-    application: ApplicationName,
-}
-impl Shared {
-    fn authorize(&self, req: Request, app: &ipc::Executable) -> Result<Authorized> {
-        let deny = || fail("denied");
-        let grants = self
-            .grants
-            .iter()
-            .filter(|g| g.exe.matches(app))
-            .collect::<Vec<_>>();
-        if grants.is_empty()
-            || crate::enterprise::policy()?
-                .verify(&app.path, "application")
-                .is_err()
-        {
-            return Err(deny());
-        }
-        let snapshot = self.current.read().map_err(|_| deny())?;
-        let who = &snapshot.credentials.certificate.identity;
-        let delegated = self.delegator.is_some();
-        let databases = filtered(&snapshot.databases, &grants, delegated);
-        if matches!(req, Request::Access) {
-            return Ok(Authorized::Access(Access {
-                delegated,
-                databases,
-                username: who.username.to_string(),
-                device: who.device.clone(),
-                expires: snapshot.expires(),
-                key_store: self.store,
-                session: self.session.clone(),
-            }));
-        }
-        let Request::Open {
-            database,
-            role,
-            engine,
-            protocol,
-            session,
-        } = req
-        else {
-            unreachable!()
-        };
-        if session != self.session
-            || (delegated && protocol != Protocol::Postgres)
-            || !databases
-                .iter()
-                .any(|db| db.name == database && db.roles.contains(&role) && db.engine == engine)
-            || !snapshot.permitted(&database, &role, protocol)
-        {
-            return Err(deny());
-        }
-        let app = app
-            .path
-            .file_stem()
-            .and_then(|n| n.to_str())
-            .unwrap_or("app");
-        let label = app
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-            .take(40)
-            .collect::<String>();
-        Ok(Authorized::Open(Open {
-            database,
-            role,
-            engine,
-            protocol,
-            application: ApplicationName::new(format!("pyle-agent/{label}")).map_err(fail)?,
-        }))
-    }
 
-    fn tunnel(&self, open: Open) -> Result<(Tunnel, Option<tokio::time::Instant>)> {
-        let Open {
-            database,
-            role,
-            engine,
-            protocol,
-            application,
-        } = open;
-        let (host, port, ca) = match self.proxy.endpoints.get(&protocol) {
-            Some(e) => (e.host.clone(), e.port, e.ca.clone()),
-            None if protocol == Protocol::Postgres => (
-                self.proxy.host.clone(),
-                self.proxy.port,
-                self.proxy.ca.clone(),
-            ),
-            None => return Err(fail("protocol unavailable")),
-        };
-        let endpoint = session::resolve(&self.server, host, port)?;
-        let (current, lifetime) = match &self.delegator {
-            None => (self.current.clone(), None),
-            Some(delegator) => {
-                let snapshot = delegator.issue(
-                    &self.server,
-                    self.store,
-                    &self.current,
-                    pyle_common::identity::Delegation {
-                        database: database.clone(),
-                        role: role.clone(),
-                    },
-                )?;
-                let remaining = snapshot
-                    .credentials
-                    .certificate
-                    .not_after
-                    .duration_since(SystemTime::now())
-                    .map_err(|_| fail("delegation expired"))?;
-                (
-                    Arc::new(RwLock::new(snapshot)),
-                    Some(tokio::time::Instant::now() + remaining.min(Duration::from_secs(300))),
-                )
-            }
-        };
-        let subject = current
-            .read()
-            .map_err(|_| fail("agent stopped"))?
-            .credentials
-            .certificate
-            .identity
-            .sub
-            .clone();
-        let tunnel = Tunnel {
-            database: database.to_string(),
-            user: role.to_string(),
-            engine,
-            protocol,
-            host: endpoint.host,
-            port: endpoint.port,
-            profile_server: self.server.clone(),
-            subject,
-            source: Source::Agent(LiveIdentity {
-                current,
-                ca,
-                database,
-                role,
-                protocol,
-            }),
-            local_password: None,
-            application,
-        };
-        Ok((tunnel, lifetime))
-    }
+impl Shared {
     async fn serve(self: Arc<Self>, mut stream: Stream) -> Result<()> {
         let peer = ipc::peer(&stream).map_err(io);
         let req = tokio::time::timeout(Duration::from_secs(8), read::<Request>(&mut stream, 4096))
@@ -477,10 +201,11 @@ impl Agent {
             let credentials = session::issue(&http, &server, tokens.access_token.expose(), store)?;
             let databases = session::databases(&http, &server, tokens.access_token.expose())?;
             let proxy = session::discover(&http, &server)?;
-            let current = Arc::new(RwLock::new(Snapshot {
+            let current = Snapshot {
                 credentials,
                 databases,
-            }));
+            }
+            .shared();
             let shared = Arc::new(Shared {
                 delegator: delegate.then(|| Delegator::new(tokens.access_token, verify)),
                 grants,

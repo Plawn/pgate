@@ -53,34 +53,14 @@ impl RecordingsController {
     ) -> Result<Json<RecordingPage>, HttpError> {
         let author = admin(&self.user, &self.locks)?;
         let segment = query.segment;
-        let missing = || HttpError::not_found(format!("no recording of session \"{id}\""));
-        let session = SessionId::new(id.clone()).map_err(|_| missing())?;
-        let page = match self.recordings.read(&session, segment).await {
-            Ok(Some(page)) => page,
-            Ok(None) if segment == 0 => return Err(missing()),
-            Ok(None) => {
-                return Err(HttpError::not_found(format!(
+        let session = SessionId::new(id.clone()).map_err(|_| missing(&id))?;
+        let page = read_segment(&self.recordings, &session, segment)
+            .await?
+            .ok_or_else(|| {
+                HttpError::not_found(format!(
                     "the recording of session \"{id}\" has no segment {segment}"
-                )));
-            }
-            Err(error @ ReadError::NoArchive) => {
-                return Err(HttpError::from_status(
-                    StatusCode::NOT_IMPLEMENTED,
-                    format!("{error}: set pyle.recording.bucket"),
-                ));
-            }
-            Err(ReadError::Archive(error)) => {
-                tracing::error!(%session, %error, "recording archive request failed");
-                return Err(HttpError::from_status(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "the recording archive is unreachable, try again later",
-                ));
-            }
-            Err(error @ ReadError::Damaged { .. }) => {
-                tracing::error!(%session, %error, "recording segment unreadable");
-                return Err(HttpError::internal(error.to_string()));
-            }
-        };
+                ))
+            })?;
         tracing::info!(
             target: "pyle::audit",
             event = "recording_read",
@@ -98,33 +78,10 @@ impl RecordingsController {
     #[guard(ApiRateLimit::spec())]
     async fn recording_cast(&self, Path(id): Path<String>) -> Result<String, HttpError> {
         let author = admin(&self.user, &self.locks)?;
-        let missing = || HttpError::not_found(format!("no recording of session \"{id}\""));
-        let session = SessionId::new(id.clone()).map_err(|_| missing())?;
+        let session = SessionId::new(id.clone()).map_err(|_| missing(&id))?;
         let mut all_lines = Vec::new();
         let mut segment = 0u32;
-        loop {
-            let page = match self.recordings.read(&session, segment).await {
-                Ok(Some(page)) => page,
-                Ok(None) if segment == 0 => return Err(missing()),
-                Ok(None) => break,
-                Err(error @ ReadError::NoArchive) => {
-                    return Err(HttpError::from_status(
-                        StatusCode::NOT_IMPLEMENTED,
-                        format!("{error}: set pyle.recording.bucket"),
-                    ));
-                }
-                Err(ReadError::Archive(error)) => {
-                    tracing::error!(%session, %error, "recording archive request failed");
-                    return Err(HttpError::from_status(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "the recording archive is unreachable, try again later",
-                    ));
-                }
-                Err(error @ ReadError::Damaged { .. }) => {
-                    tracing::error!(%session, %error, "recording segment unreadable");
-                    return Err(HttpError::internal(error.to_string()));
-                }
-            };
+        while let Some(page) = read_segment(&self.recordings, &session, segment).await? {
             let total = page.segments;
             all_lines.extend(page.lines);
             segment += 1;
@@ -142,5 +99,37 @@ impl RecordingsController {
             "session recording exported as asciicast v2 by an administrator"
         );
         Ok(pyle_common::cast::to_asciicast_v2(&all_lines))
+    }
+}
+
+fn missing(id: &str) -> HttpError {
+    HttpError::not_found(format!("no recording of session \"{id}\""))
+}
+
+/// No first segment means no recording. Later gaps end an export, while
+/// a request for a specific missing segment receives its own 404.
+async fn read_segment(
+    recordings: &Recordings,
+    session: &SessionId,
+    segment: u32,
+) -> Result<Option<RecordingPage>, HttpError> {
+    match recordings.read(session, segment).await {
+        Ok(None) if segment == 0 => Err(missing(session)),
+        Ok(page) => Ok(page),
+        Err(error @ ReadError::NoArchive) => Err(HttpError::from_status(
+            StatusCode::NOT_IMPLEMENTED,
+            format!("{error}: set pyle.recording.bucket"),
+        )),
+        Err(ReadError::Archive(error)) => {
+            tracing::error!(%session, %error, "recording archive request failed");
+            Err(HttpError::from_status(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "the recording archive is unreachable, try again later",
+            ))
+        }
+        Err(error @ ReadError::Damaged { .. }) => {
+            tracing::error!(%session, %error, "recording segment unreadable");
+            Err(HttpError::internal(error.to_string()))
+        }
     }
 }

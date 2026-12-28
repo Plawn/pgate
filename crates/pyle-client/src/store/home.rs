@@ -138,7 +138,6 @@ impl ProfileDir {
         self.active_dir(profile).join("cert.pem")
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn ca_path(&self, profile: &Profile) -> PathBuf {
         self.active_dir(profile).join("ca.pem")
     }

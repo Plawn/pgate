@@ -1,6 +1,6 @@
 //! Only the broker can mint a lease. Its live TLS identity never owns the
 //! parent's access token, refresh token or renewable certificate.
-use super::{service::Snapshot, *};
+use super::{live::Snapshot, *};
 use crate::{Http, oidc::Token, session};
 use pyle_common::identity::Delegation;
 use std::sync::{Arc, RwLock};
@@ -85,7 +85,7 @@ impl Delegator {
         let identity = &issued.identity;
         if !same_parent(source, identity)
             || identity.is_admin
-            || issued.not_after > issued.issued_at + Duration::from_secs(300)
+            || issued.not_after > issued.issued_at + Delegation::MAX_TTL
             || !current.permitted(&scope.database, &scope.role, Protocol::Postgres)
         {
             return Err(fail("invalid delegated identity or expired parent"));

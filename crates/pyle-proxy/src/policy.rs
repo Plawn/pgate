@@ -15,17 +15,16 @@
 //! ([`Policy::reload`]); a file that does not validate changes nothing.
 //! Sessions already open are not looked at again.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use pyle_common::api::AccessRequest;
-use pyle_common::{DatabaseName, GroupName, Identity, RoleName};
+use pyle_common::{DatabaseName, Identity, RoleName};
 use r2e::prelude::*;
 use r2e::rt::CancelToken;
 
 use crate::access_requests::Grants;
-use crate::config::{PolicyRule, PolicySettings, PyleSettings, RequestableRule};
+use crate::config::{PolicyRule, PolicySettings, PyleSettings};
 use crate::pg::upstream::{Targets, UpstreamAuth};
 
 /// Database name → the roles `pyled` can log in as there. What rules are
@@ -52,7 +51,7 @@ struct Inner {
 }
 
 /// What is in force: who holds what, and who may ask for what.
-pub use pyle_policy::{Access, Decision, Denial, Grant, Rules, Temporary};
+pub use pyle_policy::{Access, Askable, Decision, Denial, Grant, Rules, Temporary};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PolicyError {
@@ -145,15 +144,13 @@ impl Policy {
 
 mod boot;
 mod decide;
-mod requests;
 mod validate;
 
 pub use self::boot::{LoadPolicy, load_policy, reload_on_sighup};
-pub use self::requests::Askable;
 use self::validate::{catalog, validate};
 
 #[cfg(test)]
-use pyle_common::RequestId;
+use pyle_common::{GroupName, RequestId};
 #[cfg(test)]
 mod request_tests;
 #[cfg(test)]

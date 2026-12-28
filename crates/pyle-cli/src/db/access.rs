@@ -10,6 +10,7 @@ use crate::error::{ErrorKind, Result, fail, fail_as};
 use crate::http::Http;
 use crate::session;
 use crate::store::{Home, PgEndpoint, Profile, ProfileDir};
+use crate::tunnel::{ApplicationName, Tunnel};
 
 pub const CERTIFICATE_EXPIRED: &str = "your certificate has expired: run `pyle login`";
 
@@ -81,6 +82,46 @@ pub(crate) fn access(
 }
 
 impl Access {
+    pub(crate) fn into_tunnel(self, application: ApplicationName) -> Tunnel {
+        Tunnel {
+            protocol: self.engine.default_protocol(),
+            engine: self.engine,
+            profile_server: self.profile.server,
+            subject: self.profile.identity.sub,
+            local_password: None,
+            source: self.dir.into(),
+            host: self.endpoint.host,
+            port: self.endpoint.port,
+            database: self.database.into_string(),
+            user: self.user,
+            application,
+        }
+    }
+
+    /// The native listener may have its own host, port and trust roots.
+    pub(super) fn proxy_tunnel(self, native: bool) -> Result<Tunnel> {
+        let application = ApplicationName::cli("proxy");
+        if !native {
+            return Ok(self.into_tunnel(application));
+        }
+        let protocol = pyle_common::Protocol::ClickhouseNative;
+        if !self
+            .profile
+            .databases
+            .iter()
+            .any(|d| d.name == self.database && d.protocols.contains(&protocol))
+        {
+            return Err(fail("ClickHouse Native not enabled on this target"));
+        }
+        let endpoint = self.profile.endpoint(protocol)?;
+        Ok(Tunnel {
+            protocol,
+            host: endpoint.host,
+            port: endpoint.port,
+            ..self.into_tunnel(application)
+        })
+    }
+
     /// The libpq environment of a direct connection to pyled.
     pub(super) fn environment(&self) -> Vec<(&'static str, String)> {
         let path = |path: &Path| path.to_string_lossy().into_owned();

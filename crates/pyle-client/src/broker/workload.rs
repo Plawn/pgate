@@ -1,14 +1,11 @@
 //! Single-use workload login. No profile, token renewal, IPC or key export.
-use super::service::{LiveIdentity, Snapshot};
+use super::live::{self, Open, Snapshot};
 use super::*;
 use crate::{
     Http, session,
-    tunnel::{ApplicationName, Source, Tunnel},
+    tunnel::{ApplicationName, Tunnel},
 };
-use std::{
-    io::Read,
-    sync::{Arc, RwLock},
-};
+use std::io::Read;
 
 pub fn read_workload_token(reader: impl Read) -> Result<crate::oidc::Token> {
     const LIMIT: u64 = 64 * 1024;
@@ -60,7 +57,6 @@ pub fn workload_tunnels(
     let databases = session::databases(&http, &server, token.expose())?;
     drop(token);
     let proxy = session::discover(&http, &server)?;
-    let subject = credentials.certificate.identity.sub.clone();
     let snapshot = Snapshot {
         credentials,
         databases,
@@ -68,7 +64,7 @@ pub fn workload_tunnels(
     let remaining = snapshot
         .expires()
         .saturating_sub(crate::unix_secs(SystemTime::now()));
-    let current = Arc::new(RwLock::new(snapshot));
+    let current = snapshot.shared();
     let mut tunnels = Vec::new();
     for (database, role) in targets {
         let denied = || fail(format!("workload cannot use {database} as {role}"));
@@ -83,33 +79,16 @@ pub fn workload_tunnels(
         if !held.permitted(&database, &role, protocol) {
             return Err(denied());
         }
-        let (host, port, ca) = match proxy.endpoints.get(&protocol) {
-            Some(e) => (e.host.clone(), e.port, e.ca.clone()),
-            None if protocol == Protocol::Postgres => {
-                (proxy.host.clone(), proxy.port, proxy.ca.clone())
-            }
-            None => return Err(denied()),
-        };
-        let endpoint = session::resolve(&server, host, port)?;
-        tunnels.push(Tunnel {
-            database: database.to_string(),
-            user: role.to_string(),
-            subject: subject.clone(),
-            profile_server: server.clone(),
-            host: endpoint.host,
-            port: endpoint.port,
+        drop(held);
+        let (endpoint, ca) = live::endpoint(&server, &proxy, protocol)?;
+        let open = Open {
+            database,
+            role,
             engine,
             protocol,
-            local_password: None,
-            source: Source::Agent(LiveIdentity {
-                current: current.clone(),
-                ca,
-                database,
-                role,
-                protocol,
-            }),
             application: ApplicationName::cli("run"),
-        });
+        };
+        tunnels.push(open.tunnel(&server, current.clone(), endpoint, ca)?);
     }
     Ok((tunnels, remaining))
 }

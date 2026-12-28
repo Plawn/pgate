@@ -1,7 +1,9 @@
 //! What the policy says of access requests: who may ask for what, and who
 //! may answer.
 
-use super::*;
+use crate::{RequestableRule, Rules, asking};
+use pyle_common::api::AccessRequest;
+use pyle_common::{GroupName, Identity};
 
 /// What lets an identity ask for a role.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,17 +14,30 @@ pub struct Askable {
     pub max_ttl_secs: std::num::NonZeroU64,
 }
 
-impl Policy {
+impl Rules {
+    pub(crate) fn asking_for<'a>(
+        &'a self,
+        identity: &'a Identity,
+        database: &'a str,
+        role: &'a str,
+    ) -> impl Iterator<Item = &'a RequestableRule> {
+        asking(self, identity, database)
+            .filter(move |r| r.roles.iter().any(|candidate| candidate == role))
+    }
+
     /// Whether `identity` may ask for `role` on `database`, and for how long
     /// at most. `None`: no `requestable` rule of its groups names that role.
     pub fn askable(&self, identity: &Identity, database: &str, role: &str) -> Option<Askable> {
-        let rules = self.rules();
-        let matching: Vec<&RequestableRule> = pyle_policy::asking(&rules, identity, database)
-            .filter(|rule| rule.roles.iter().any(|asked| asked == role))
-            .collect();
-        let max_ttl_secs = matching.iter().map(|rule| rule.max_ttl_secs).max()?;
+        let mut groups = Vec::new();
+        let max_ttl_secs = self
+            .asking_for(identity, database, role)
+            .map(|rule| {
+                groups.push(rule.group.clone());
+                rule.max_ttl_secs
+            })
+            .max()?;
         Some(Askable {
-            groups: matching.iter().map(|rule| rule.group.clone()).collect(),
+            groups,
             max_ttl_secs,
         })
     }
@@ -31,8 +46,7 @@ impl Policy {
     /// group of a rule that still allows what was asked. Who asked is not
     /// looked at here: nobody answers their own request, whatever the rules.
     pub fn may_decide(&self, approver: &Identity, request: &AccessRequest) -> bool {
-        self.rules()
-            .requestable
+        self.requestable
             .iter()
             .filter(|rule| rule.database == request.database)
             .filter(|rule| request.groups.contains(&rule.group))
@@ -43,8 +57,7 @@ impl Policy {
 
     /// Whether `identity` answers requests at all.
     pub fn is_approver(&self, identity: &Identity) -> bool {
-        self.rules()
-            .requestable
+        self.requestable
             .iter()
             .any(|rule| rule.approvers.iter().any(|group| identity.in_group(group)))
     }

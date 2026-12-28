@@ -26,10 +26,9 @@ use self::startup::*;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use rustls::ClientConfig;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
-use rustls::{ClientConfig, RootCertStore};
-use rustls_platform_verifier::BuilderVerifierExt;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
@@ -268,24 +267,15 @@ impl Tunnel {
                     .map_err(tls)?,
             )
         };
-        let builder = ClientConfig::builder_with_provider(crate::tls::provider())
-            .with_safe_default_protocol_versions()
-            .map_err(tls)?;
-        let builder = match dir.endpoint_ca(&profile, self.protocol) {
-            Some(path) => {
-                let mut roots = RootCertStore::empty();
-                let anchors = CertificateDer::pem_file_iter(&path)
+        let anchors = dir
+            .endpoint_ca(&profile, self.protocol)
+            .map(|path| {
+                CertificateDer::pem_file_iter(&path)
                     .and_then(Iterator::collect::<Result<Vec<_>, _>>)
-                    .map_err(|e| unreadable(path.clone(), e))?;
-                for anchor in anchors {
-                    roots.add(anchor).map_err(tls)?;
-                }
-                builder.with_root_certificates(roots)
-            }
-            None => builder.with_platform_verifier().map_err(tls)?,
-        };
-        Ok(builder
-            .with_client_cert_resolver(Arc::new(rustls::sign::SingleCertAndKey::from(private))))
+                    .map_err(|e| unreadable(path, e))
+            })
+            .transpose()?;
+        crate::tls::tunnel_config(private, anchors).map_err(tls)
     }
 }
 

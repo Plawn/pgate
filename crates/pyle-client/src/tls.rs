@@ -20,3 +20,25 @@ pub fn provider() -> Arc<CryptoProvider> {
         ..aws_lc_rs::default_provider()
     })
 }
+
+/// Profile files and in-memory leases use the same gateway trust policy.
+/// An explicit CA replaces the platform trust store, even if it is empty.
+pub(crate) fn tunnel_config(
+    key: Arc<rustls::sign::CertifiedKey>,
+    anchors: Option<Vec<rustls::pki_types::CertificateDer<'static>>>,
+) -> Result<rustls::ClientConfig, rustls::Error> {
+    use rustls_platform_verifier::BuilderVerifierExt;
+    let builder = rustls::ClientConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()?;
+    let builder = match anchors {
+        Some(anchors) => {
+            let mut roots = rustls::RootCertStore::empty();
+            for anchor in anchors {
+                roots.add(anchor)?;
+            }
+            builder.with_root_certificates(roots)
+        }
+        None => builder.with_platform_verifier()?,
+    };
+    Ok(builder.with_client_cert_resolver(Arc::new(rustls::sign::SingleCertAndKey::from(key))))
+}

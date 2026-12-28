@@ -25,7 +25,7 @@ use crate::project::EnvName;
 use crate::resolve::{Context, DATABASE_VARIABLE, ROLE_VARIABLE};
 use crate::session as login;
 use crate::store::Home;
-use crate::tunnel::{self, ApplicationName, Listening, Tunnel};
+use crate::tunnel::{self, ApplicationName, Listening};
 
 /// The command line of `pyle run`.
 pub struct Options {
@@ -97,19 +97,7 @@ pub fn run(context: &Context, options: Options) -> Result<()> {
         let left = accesses.iter().map(|access| access.remaining).min();
         let tunnels = accesses
             .into_iter()
-            .map(|access| Tunnel {
-                protocol: access.engine.default_protocol(),
-                engine: access.engine,
-                profile_server: access.profile.server.clone(),
-                subject: access.profile.identity.sub.clone(),
-                local_password: None,
-                source: access.dir.into(),
-                host: access.endpoint.host,
-                port: access.endpoint.port,
-                database: access.database.into_string(),
-                user: access.user,
-                application: ApplicationName::cli("run"),
-            })
+            .map(|access| access.into_tunnel(ApplicationName::cli("run")))
             .collect();
         (tunnels, left)
     };

@@ -9,7 +9,6 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use r2e::prelude::*;
 
-use crate::locks::unix_now;
 use crate::store::{ActiveGrant, Store, StoreError};
 
 #[derive(Clone, Default)]
@@ -45,17 +44,6 @@ impl Grants {
             .active
             .write()
             .unwrap_or_else(PoisonError::into_inner) = grants.into();
-    }
-
-    /// The accesses of `sub` on `database` that have not expired.
-    pub fn active(&self, sub: &str, database: &str) -> Vec<ActiveGrant> {
-        let now = unix_now();
-        let known = self.snapshot();
-        known
-            .iter()
-            .filter(|g| g.sub == sub && g.database == database && g.expires_at > now)
-            .cloned()
-            .collect()
     }
 
     pub(crate) fn snapshot(&self) -> Arc<[ActiveGrant]> {

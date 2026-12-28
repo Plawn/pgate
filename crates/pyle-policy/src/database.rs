@@ -26,14 +26,14 @@ impl Evaluation<'_> {
     /// the role it may use on that database, provided there is exactly one.
     pub fn authorize(&self, identity: &Identity, database: &str, requested: &str) -> Decision {
         if let Some(scope) = &identity.delegation
-            && (scope.database != database || scope.role != requested)
+            && !scope.matches(database, requested)
         {
             return Decision::Deny(Denial {
                 usable_roles: Vec::new(),
             });
         }
         let rules = self.rules;
-        let mut usable = self.usable(rules, identity, database);
+        let mut usable = self.usable(identity, database);
         let found = match usable.iter().position(|usable| usable.role == requested) {
             Some(found) => Some((found, false)),
             None => (identity.username == requested && usable.len() == 1).then_some((0, true)),
@@ -73,8 +73,8 @@ impl Evaluation<'_> {
             return Guidance::Allow(grant);
         }
         Guidance::unavailable(
-            asking(self.rules, identity, database)
-                .filter(|r| r.roles.iter().any(|candidate| candidate == role))
+            self.rules
+                .asking_for(identity, database, role)
                 .map(|r| r.max_ttl_secs),
         )
     }
@@ -91,7 +91,7 @@ impl Evaluation<'_> {
         databases
             .into_iter()
             .filter_map(|database| {
-                let usable = self.usable(rules, identity, database);
+                let usable = self.usable(identity, database);
                 let mut requestable: Vec<RequestableRole> = Vec::new();
                 for rule in asking(rules, identity, database) {
                     for role in &rule.roles {
@@ -131,9 +131,7 @@ impl Evaluation<'_> {
     /// Whether a rule gives `role` on `database` to `identity`, without any
     /// request.
     pub fn holds(&self, identity: &Identity, database: &str, role: &str) -> bool {
-        self.usable(self.rules, identity, database)
-            .iter()
-            .any(|usable| usable.role == role && usable.request.is_none())
+        self.rules.holds(identity, database, role)
     }
 
     /// The roles `identity` may take on `database`, once each: the ones of
@@ -142,12 +140,9 @@ impl Evaluation<'_> {
     /// A request only counts while a `requestable` rule of a group the
     /// identity is still in covers its role: leaving the group, or the rule
     /// leaving the policy, ends the access like any other.
-    fn usable(&self, rules: &Rules, identity: &Identity, database: &str) -> Vec<Usable> {
+    fn usable(&self, identity: &Identity, database: &str) -> Vec<Usable> {
         let mut usable: Vec<Usable> = Vec::new();
-        for rule in &rules.rules {
-            if rule.database != database || !identity.in_group(&rule.group) {
-                continue;
-            }
+        for rule in self.rules.standing(identity, database) {
             for role in &rule.roles {
                 if !usable.iter().any(|known| known.role == *role) {
                     usable.push(Usable {
@@ -160,7 +155,7 @@ impl Evaluation<'_> {
             }
         }
         if let Some(scope) = &identity.delegation {
-            usable.retain(|entry| entry.database == scope.database && entry.role == scope.role);
+            usable.retain(|entry| scope.matches(&entry.database, &entry.role));
             return usable;
         }
         // The one that lasts longest comes first.
@@ -172,8 +167,10 @@ impl Evaluation<'_> {
             if usable.iter().any(|known| known.role == grant.role) {
                 continue;
             }
-            let covered =
-                asking(rules, identity, database).find(|rule| rule.roles.contains(&grant.role));
+            let covered = self
+                .rules
+                .asking_for(identity, database, &grant.role)
+                .next();
             if let Some(rule) = covered {
                 usable.push(Usable {
                     database: grant.database.clone(),
@@ -190,6 +187,29 @@ impl Evaluation<'_> {
     }
 }
 
+impl Rules {
+    fn standing<'a>(
+        &'a self,
+        identity: &'a Identity,
+        database: &'a str,
+    ) -> impl Iterator<Item = &'a PolicyRule> {
+        self.rules
+            .iter()
+            .filter(move |r| r.database == database && identity.in_group(&r.group))
+    }
+
+    /// Check only permanent rights. No grant store or clock is involved.
+    pub fn holds(&self, identity: &Identity, database: &str, role: &str) -> bool {
+        identity
+            .delegation
+            .as_ref()
+            .is_none_or(|scope| scope.matches(database, role))
+            && self
+                .standing(identity, database)
+                .any(|rule| rule.roles.iter().any(|r| r == role))
+    }
+}
+
 /// Every group of `identity` that grants `role` on `database` under `rules`:
 /// what a session opened as that role stands on. For a role held on request,
 /// the groups that let the identity ask for it.
@@ -202,15 +222,13 @@ fn granting_groups(
 ) -> Vec<GroupName> {
     if !temporary {
         rules
-            .rules
-            .iter()
-            .filter(|rule| rule.database == database && identity.in_group(&rule.group))
+            .standing(identity, database)
             .filter(|rule| rule.roles.iter().any(|granted| granted == role))
             .map(|rule| rule.group.clone())
             .collect()
     } else {
-        asking(rules, identity, database)
-            .filter(|rule| rule.roles.iter().any(|asked| asked == role))
+        rules
+            .asking_for(identity, database, role)
             .map(|rule| rule.group.clone())
             .collect()
     }

@@ -38,11 +38,9 @@ export default function Simulation() {
           <Show when={data().lock !== "free"}><p role="alert">Access is blocked regardless of grants.</p></Show>
           <ul class="space-y-2">
             <For each={data().inventory} fallback={<li>Empty gateway catalog.</li>}>{(item) => {
-              const db = data().databases.find((entry) => entry.name === item.name && entry.engine === item.engine);
-              const host = item.engine === "ssh" && data().hosts.find((entry) => entry.name === item.name);
-              const held = host ? host.logins : db?.roles;
-              const ask = host ? host.requestable?.map((row) => row.login) : db?.requestable?.map((row) => row.role);
-              return <li><strong>{item.name} · {item.engine}</strong> — Held · {held?.join(", ") || "None"} · Requestable · {ask?.join(", ") || "None"}</li>;
+              const held = item.roles.join(", ") || "None";
+              const ask = item.requestable.map((row) => row.role).join(", ") || "None";
+              return <li><strong>{item.name} · {item.engine}</strong> — Held · {held} · Requestable · {ask}</li>;
             }}</For>
           </ul>
         </div>

@@ -1,16 +1,18 @@
 //! SSH bastion control API: OpenSSH certificate issuance, public CA info,
 //! and accessible SSH hosts.
 
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
-use pyle_ca::CaError;
 use pyle_common::ssh::{
     SshCaResponse, SshCertBody, SshCertRequest, SshCertResponse, SshHostsResponse,
 };
 use r2e::prelude::*;
 
+use super::{
+    access::caller,
+    issuance::{self, Kind},
+};
 use crate::config::PyleSettings;
-use crate::controllers::certs::ensure_unlocked;
 use crate::locks::Locks;
 use crate::rate_limit::{ApiRateLimit, CertRateLimit};
 use crate::security::PyleIdentity;
@@ -43,8 +45,7 @@ impl SshController {
         headers: HeaderMap,
         Json(body): Json<SshCertBody>,
     ) -> Result<(StatusCode, Json<SshCertResponse>), HttpError> {
-        self.issue_ssh_cert(self.user.identity(), self.user.issued_at(), peer, headers, body)
-            .await
+        self.issue_ssh_cert(&self.user, peer, headers, body).await
     }
 
     /// Public bastion host key and Host CA public key for `known_hosts`.
@@ -67,12 +68,7 @@ impl SshController {
         if !self.ssh_ca.enabled() {
             return Err(HttpError::not_found("SSH bastion is not enabled"));
         }
-        let identity = self.user.identity();
-        ensure_unlocked(&self.locks, &identity.sub).map_err(|(_, err)| err)?;
-        let (current, _) = self
-            .locks
-            .memberships()
-            .current(identity, self.user.issued_at());
+        let current = caller(&self.user, &self.locks)?;
         let hosts = self.policy.hosts_for(&current, &self.catalog);
         Ok(Json(SshHostsResponse { hosts }))
     }
@@ -81,8 +77,7 @@ impl SshController {
 impl SshController {
     async fn issue_ssh_cert(
         &self,
-        identity: &pyle_common::Identity,
-        token_issued_at: u64,
+        caller: &PyleIdentity,
         peer: PeerAddr,
         headers: HeaderMap,
         body: SshCertBody,
@@ -90,48 +85,24 @@ impl SshController {
         let Some(loaded) = self.ssh_ca.get() else {
             return Err(HttpError::not_found("SSH bastion is not enabled"));
         };
-        let client_ip =
-            crate::security::client_ip(self.settings.api.trust_forwarded_for, &headers, peer.0)
-                .map(|ip| ip.to_string())
-                .unwrap_or_else(|| "unknown".into());
-
-        if let Err((reason, refusal)) = ensure_unlocked(&self.locks, &identity.sub) {
-            tracing::warn!(
-                target: "pyle::audit",
-                event = "ssh_cert_refused",
-                reason,
-                sub = %identity.sub,
-                username = %identity.username,
-                client_ip = %client_ip,
-                "SSH certificate refused"
-            );
-            return Err(refusal);
-        }
+        let identity = caller.identity();
+        let client_ip = issuance::client_ip(self.settings.api.trust_forwarded_for, &headers, peer);
+        Kind::Ssh.check_lock(&self.locks, identity, &client_ip)?;
         self.locks.remember(identity).await;
 
         let request = SshCertRequest::try_from(body)
             .map_err(|error| HttpError::bad_request(error.to_string()))?;
 
-        let (current, _) = self.locks.memberships().current(identity, token_issued_at);
-        let max_ttl = loaded.user_cert_ttl;
-        let ttl = match request.ttl_secs {
-            None => max_ttl,
-            Some(secs) => Duration::from_secs(secs.get()).min(max_ttl),
-        };
+        let (current, _) = self
+            .locks
+            .memberships()
+            .current(identity, caller.issued_at());
+        let ttl = issuance::ttl(loaded.user_cert_ttl, request.ttl_secs);
 
         let issued = loaded
             .user_ca
             .sign_user_key(&request.public_key, &current, ttl)
-            .map_err(|error| match error {
-                CaError::InvalidCsr(_) | CaError::InvalidRequest(_) => {
-                    HttpError::bad_request(error.to_string())
-                }
-                CaError::IdentityTooLarge(_) => HttpError::forbidden(error.to_string()),
-                other => {
-                    tracing::error!(error = %other, "SSH certificate signing failed");
-                    HttpError::internal("SSH certificate signing failed")
-                }
-            })?;
+            .map_err(|error| Kind::Ssh.signing_error(error))?;
 
         let not_after = issued
             .not_after

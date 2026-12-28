@@ -172,12 +172,11 @@ interface Host {
   step_up?: unknown;
 }
 
-export async function resources(): Promise<ResourceAccess[]> {
-  const { databases } = await call<{ databases: Omit<ResourceAccess, "kind">[] }>("/api/v1/databases");
-  const { hosts } = await call<{ hosts: Host[] }>("/api/v1/ssh/hosts").catch((error) => {
-    if (error instanceof ApiError && error.status === 404) return { hosts: [] };
-    throw error;
-  });
+type Database = Omit<ResourceAccess, "kind" | "requestable" | "temporary"> &
+  Partial<Pick<ResourceAccess, "requestable" | "temporary">>;
+type Target = Pick<ResourceAccess, "name" | "engine">;
+
+function resourceAccess(databases: Database[], hosts: Host[]): ResourceAccess[] {
   return [
     ...databases.map((db) => ({
       ...db, kind: "database" as const, temporary: db.temporary ?? [], requestable: db.requestable ?? [],
@@ -191,17 +190,36 @@ export async function resources(): Promise<ResourceAccess[]> {
   ];
 }
 
-export const simulate = (data: FormData) =>
-  call<{
+export async function resources(): Promise<ResourceAccess[]> {
+  const { databases } = await call<{ databases: Database[] }>("/api/v1/databases");
+  const { hosts } = await call<{ hosts: Host[] }>("/api/v1/ssh/hosts").catch((error) => {
+    if (error instanceof ApiError && error.status === 404) return { hosts: [] };
+    throw error;
+  });
+  return resourceAccess(databases, hosts);
+}
+
+// Simulations also list targets with no grants. Keep the catalog order and
+// distinguish databases and SSH hosts that share a name.
+export function simulationInventory(inventory: Target[], databases: Database[], hosts: Host[]) {
+  const key = ({ engine, name }: Target) => JSON.stringify([engine, name]);
+  const grants = new Map(resourceAccess(databases, hosts).map((entry) => [key(entry), entry]));
+  return inventory.map((target) => grants.get(key(target)) ?? { ...target, roles: [], requestable: [] });
+}
+
+export async function simulate(data: FormData) {
+  const { lock, inventory, databases, hosts } = await call<{
     lock: "free" | "locked" | "unknown";
-    databases: Pick<ResourceAccess, "name" | "engine" | "roles" | "requestable" | "temporary">[];
+    databases: Database[];
     hosts: Host[];
-    inventory: { name: string; engine: string }[];
+    inventory: Target[];
   }>("/api/v1/admin/policy/simulate", "POST", {
     sub: String(data.get("sub")).trim(),
     username: String(data.get("username")).trim(),
     groups: String(data.get("groups")).split("\n").map((g) => g.trim()).filter(Boolean),
   });
+  return { lock, inventory: simulationInventory(inventory, databases, hosts) };
+}
 
 export const liveOutput = (id: string) =>
   call<{ output: string }>(`/api/v1/admin/sessions/${resourceId(id)}/live`, "POST");

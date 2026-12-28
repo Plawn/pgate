@@ -7,12 +7,12 @@ use r2e::prelude::*;
 
 use crate::rate_limit::ApiRateLimit;
 
+use super::access::ensure_unlocked;
+use super::store_error;
 use crate::audit::Audit;
-use crate::controllers::certs::ensure_unlocked;
 use crate::locks::{Locks, SubLookup, unix_now};
 use crate::security::PyleIdentity;
 use crate::sessions::{CloseReason, KillOutcome, Sessions};
-use crate::store::StoreError;
 
 /// The filter of the audit trail that the console has and `AuditQuery`, which
 /// `pyle admin audit` builds, does not: read from the same query string.
@@ -412,12 +412,4 @@ pub(super) fn admin(user: &PyleIdentity, locks: &Locks) -> Result<Username, Http
     }
     ensure_unlocked(locks, &identity.sub).map_err(|(_, refusal)| refusal)?;
     Ok(identity.username.clone())
-}
-
-fn store_error(error: StoreError) -> HttpError {
-    tracing::error!(%error, "state store request failed");
-    HttpError::from_status(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "the state store is unreachable, try again later",
-    )
 }

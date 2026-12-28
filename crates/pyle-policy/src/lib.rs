@@ -11,8 +11,12 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
 mod database;
-pub use database::{Evaluation, asking};
+mod requests;
 pub mod ssh;
+mod validation;
+
+pub use database::{Evaluation, asking};
+pub use requests::Askable;
 
 #[derive(Clone, Default, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]

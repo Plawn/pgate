@@ -34,9 +34,7 @@ pub(super) fn authorize<'a>(
                 .targets
                 .get(database)
                 .filter(|target| target.engine == pyle_common::Engine::Postgres)
-                .filter(|target| {
-                    identity.delegation.is_none() || target.read_only_roles.contains(&grant.role)
-                })
+                .filter(|target| identity.delegation.is_none() || target.delegatable(&grant.role))
                 .filter(|target| {
                     target
                         .operations

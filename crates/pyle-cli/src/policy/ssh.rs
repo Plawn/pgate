@@ -1,16 +1,7 @@
 //! Test SSH policy independently of network reachability and target keys.
 use super::*;
 use pyle_common::{HostName, OsUser};
-use pyle_policy::ssh::{SshPolicyRule, SshRequestableRule, explain};
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Policy {
-    #[serde(default)]
-    ssh_rules: Vec<SshPolicyRule>,
-    #[serde(default)]
-    ssh_requestable: Vec<SshRequestableRule>,
-}
+use pyle_policy::ssh::{Rules as SshRules, explain};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,20 +16,9 @@ struct Login {
 }
 
 pub(super) fn check(file: &Path, cases: &Path, format: Format) -> Result<()> {
-    let policy: Policy = read(file)?;
+    let policy: SshRules = read(file)?;
     let cases: Vec<Login> = read(cases)?;
-    let mut keys = BTreeSet::new();
-    for r in &policy.ssh_rules {
-        if r.logins.is_empty() || !keys.insert((&r.group, &r.host)) {
-            return Err(fail("empty or duplicate SSH rule"));
-        }
-    }
-    keys.clear();
-    for r in &policy.ssh_requestable {
-        if r.logins.is_empty() || r.approvers.is_empty() || !keys.insert((&r.group, &r.host)) {
-            return Err(fail("invalid requestable SSH rule"));
-        }
-    }
+    check_rules(policy.problems())?;
     if cases.is_empty() {
         return Err(fail("no SSH policy cases"));
     }

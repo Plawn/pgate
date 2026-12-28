@@ -3,6 +3,7 @@
 
 mod access;
 mod end;
+mod start;
 mod step_up;
 
 use std::sync::Arc;
@@ -51,58 +52,12 @@ pub(super) async fn serve(
     session: &ClientSession,
     shutdown: CancelToken,
 ) {
-    // The certificate says what was true when it was issued; the groups
-    // withdrawn since are not in the identity the policy sees.
-    let memberships = ctx.locks.memberships();
     let cert_issued_at = unix_secs(session.cert_issued_at);
     let cert_expires_at = unix_secs(session.cert_not_after);
-    let (current, lost) = memberships.current(&session.identity, cert_issued_at);
-    memberships.record(&current, cert_expires_at).await;
-    let access = match authorize(ctx, session, &current, &lost) {
+    let access = match start::check(ctx, session, cert_issued_at, cert_expires_at).await {
         Ok(access) => access,
         Err(refusal) => return refuse(&mut client, &refusal).await,
     };
-    if !ctx
-        .locks
-        .store()
-        .delegation_allowed(&session.cert_serial, &current, cert_expires_at)
-        .await
-    {
-        audit_refusal(
-            session.peer,
-            "delegation",
-            Some(&session.identity),
-            Some(&session.startup),
-        );
-        return refuse(
-            &mut client,
-            &ErrorResponse::fatal(sqlstate::INVALID_AUTHORIZATION, "delegation unavailable"),
-        )
-        .await;
-    }
-    let device_allowed = || {
-        ctx.locks.store().device_allowed(
-            &session.identity,
-            access.grant.database.as_str(),
-            access.grant.role.as_str(),
-        )
-    };
-    if !device_allowed().await {
-        audit_refusal(
-            session.peer,
-            "device",
-            Some(&session.identity),
-            Some(&session.startup),
-        );
-        return refuse(
-            &mut client,
-            &ErrorResponse::fatal(
-                sqlstate::INVALID_AUTHORIZATION,
-                "device not authorized for this role",
-            ),
-        )
-        .await;
-    }
     let connected = rt::select! {
         _ = shutdown.cancelled() => return,
         connected = open_upstream(&access, session) => connected,
@@ -156,77 +111,14 @@ pub(super) async fn serve(
             application_name: application_name.clone(),
         })
         .await;
-    let mut journal = None;
-    if let Some(destination) = &target.strict_audit {
-        let start = pyle_audit::Event::Open {
-            subject: identity.sub.to_string(),
-            database: database.to_owned(),
-            role: role.to_string(),
-            device: identity.device.as_ref().map(|d| d.id.clone()),
-            request: grant.request.as_ref().map(|r| r.id.to_string()),
-        };
-        match crate::pg::strict::start(destination.clone(), open.id().to_string(), start).await {
-            Ok(writer) => journal = Some(writer),
-            Err(error) => {
-                tracing::error!(target:"pyle::audit",event="strict_audit_unavailable",session=%open.id(),%error,"refused session");
+    let mut journal =
+        match start::prepare(ctx, session, target, &grant, open.id(), expires_at).await {
+            Ok(journal) => journal,
+            Err(refusal) => {
                 open.finish().await;
-                return refuse(
-                    &mut client,
-                    &ErrorResponse::fatal(
-                        sqlstate::CONNECTION_REJECTED,
-                        "required audit journal unavailable",
-                    ),
-                )
-                .await;
+                return refuse(&mut client, &refusal).await;
             }
-        }
-    }
-    if expires_at <= unix_now() {
-        open.finish().await;
-        refuse(
-            &mut client,
-            &ErrorResponse::fatal(
-                sqlstate::INVALID_AUTHORIZATION,
-                "access expired before session could start",
-            ),
-        )
-        .await;
-        return;
-    }
-    if !ctx
-        .locks
-        .store()
-        .device_allowed(identity, database, role.as_str())
-        .await
-    {
-        open.finish().await;
-        return refuse(
-            &mut client,
-            &ErrorResponse::fatal(
-                sqlstate::INVALID_AUTHORIZATION,
-                "device authorization expired",
-            ),
-        )
-        .await;
-    }
-    if let Some((reason, refusal)) = lock_refusal(&ctx.locks, identity) {
-        audit_refusal(session.peer, reason, Some(identity), Some(&session.startup));
-        open.finish().await;
-        refuse(&mut client, &refusal).await;
-        return;
-    }
-    // Same for a withdrawal written since the policy answered.
-    if let Some(groups) = memberships.revokes(&identity.sub, cert_issued_at, granted_by) {
-        audit_refusal(
-            session.peer,
-            "membership_changed",
-            Some(identity),
-            Some(&session.startup),
-        );
-        open.finish().await;
-        refuse(&mut client, &membership_refusal(&groups)).await;
-        return;
-    }
+        };
 
     // Lives as long as the relay: the client's key dies with the session.
     let registration = backend_key.map(|key| ctx.cancels.register(target.clone(), key));

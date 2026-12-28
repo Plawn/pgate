@@ -2,6 +2,15 @@
 use pyle_common::{GroupName, HostName, Identity, OsUser};
 use serde::Deserialize;
 use std::{collections::BTreeMap, num::NonZeroU64};
+
+/// The standalone SSH policy accepted by the CLI and the bastion.
+#[derive(Clone, Default, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Rules {
+    pub ssh_rules: Vec<SshPolicyRule>,
+    pub ssh_requestable: Vec<SshRequestableRule>,
+}
+
 /// Policy rule granting Keycloak group members SSH access to a host.
 #[derive(Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]

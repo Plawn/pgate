@@ -1,4 +1,3 @@
-use pyle_common::Identity;
 use pyle_common::access::reason;
 use pyle_common::api::{
     AccessRequest, AccessRequestBody, AccessRequestsResponse, DenyBody, NewAccessRequest,
@@ -6,8 +5,8 @@ use pyle_common::api::{
 use r2e::prelude::*;
 use serde::Deserialize;
 
+use super::access::caller;
 use crate::access_requests::{AccessRequests, RequestError, Verdict};
-use crate::controllers::certs::ensure_unlocked;
 use crate::locks::Locks;
 use crate::rate_limit::ApiRateLimit;
 use crate::security::PyleIdentity;
@@ -114,16 +113,6 @@ impl RequestsController {
             .map_err(refusal)?;
         Ok(Json(decided))
     }
-}
-
-/// The caller, unless it is locked: a lock holds here as everywhere, and
-/// groups withdrawn since the token was issued are stripped.
-fn caller(user: &PyleIdentity, locks: &Locks) -> Result<Identity, HttpError> {
-    let (identity, _) = locks
-        .memberships()
-        .current(user.identity(), user.issued_at());
-    ensure_unlocked(locks, &identity.sub).map_err(|(_, refusal)| refusal)?;
-    Ok(identity)
 }
 
 fn refusal(error: RequestError) -> HttpError {

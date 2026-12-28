@@ -6,7 +6,8 @@
 //! Rejects duplicate `event_id`s and out-of-order `observed_at` / `version`
 //! observations so stale compliant events can never clear a newer quarantine.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use super::webhook::{decode_hex, signature};
+use crate::locks::unix_now;
 
 use pyle_common::devices::MdmEvent;
 use r2e::prelude::*;
@@ -19,7 +20,7 @@ use crate::mdm::sync::{PostureObservation, apply_posture};
 use crate::sessions::Sessions;
 use crate::store::Store;
 
-const REPLAY_WINDOW_SECS: i64 = 300;
+const REPLAY_WINDOW_SECS: u64 = 300;
 
 #[derive(Debug, Serialize)]
 pub struct MdmEventOutcome {
@@ -57,7 +58,7 @@ impl MdmController {
                 .map(secrecy::ExposeSecret::expose_secret),
             &headers,
             &body,
-            now_unix(),
+            unix_now() as i64,
         )?;
         if !self.settings.devices.enabled() {
             return Err(HttpError::forbidden("device registry disabled"));
@@ -121,13 +122,6 @@ impl MdmController {
     }
 }
 
-fn now_unix() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 fn authorize(
     secret: Option<&str>,
     headers: &HeaderMap,
@@ -138,11 +132,7 @@ fn authorize(
         return Err(HttpError::not_found("not found"));
     };
 
-    if let Some(sig_header) = headers
-        .get("x-pyle-signature")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("sha256="))
-    {
+    if let Some(sig_header) = signature(headers) {
         let provided = decode_hex(sig_header)
             .ok_or_else(|| HttpError::unauthorized("invalid X-Pyle-Signature format"))?;
         let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
@@ -153,7 +143,7 @@ fn authorize(
             let ts: i64 = ts_str
                 .parse()
                 .map_err(|_| HttpError::unauthorized("invalid X-Pyle-Timestamp"))?;
-            if (now - ts).abs() > REPLAY_WINDOW_SECS {
+            if now.abs_diff(ts) > REPLAY_WINDOW_SECS {
                 return Err(HttpError::unauthorized("stale X-Pyle-Timestamp"));
             }
             let mut msg = format!("{ts_str}.").into_bytes();
@@ -165,37 +155,11 @@ fn authorize(
             .map_err(|_| HttpError::unauthorized("invalid X-Pyle-Signature"));
     }
 
-    let presented = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "));
-    match presented {
-        Some(token) if constant_time_eq(token.as_bytes(), secret.as_bytes()) => Ok(()),
-        _ => Err(HttpError::unauthorized(
-            "MDM webhook requires X-Pyle-Signature or Bearer token",
-        )),
-    }
-}
-
-fn decode_hex(hex: &str) -> Option<Vec<u8>> {
-    if !hex.len().is_multiple_of(2) {
-        return None;
-    }
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok())
-        .collect()
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    use sha2::{Digest, Sha256};
-    let da = Sha256::digest(a);
-    let db = Sha256::digest(b);
-    let mut diff = 0u8;
-    for (x, y) in da.iter().zip(db.iter()) {
-        diff |= std::hint::black_box(*x ^ *y);
-    }
-    std::hint::black_box(diff) == 0
+    super::access::require_bearer(
+        headers,
+        secret,
+        "MDM webhook requires X-Pyle-Signature or Bearer token",
+    )
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use pyle_common::{DatabaseName, RoleName};
 use super::access::access;
 use crate::commands::human_duration;
 use crate::error::{Result, fail};
-use crate::tunnel::{self, Tunnel};
+use crate::tunnel;
 
 pub struct ProxyOptions {
     pub native: bool,
@@ -29,47 +29,19 @@ pub fn proxy(options: ProxyOptions) -> Result<()> {
         )));
     }
     let access = access(options.profile, options.database, options.role)?;
-    let protocol = if options.native {
-        let wire = pyle_common::Protocol::ClickhouseNative;
-        if !access
-            .profile
-            .databases
-            .iter()
-            .any(|d| d.name == access.database && d.protocols.contains(&wire))
-        {
-            return Err(fail("ClickHouse Native not enabled on this target"));
-        }
-        wire
-    } else {
-        access.engine.default_protocol()
-    };
-    let endpoint = access.profile.endpoint(protocol)?;
-    let (database, user, remaining) = (
-        access.database.to_string(),
-        access.user.clone(),
-        access.remaining,
-    );
+    let remaining = access.remaining;
+    let tunnel = access.proxy_tunnel(options.native)?;
+    let database = tunnel.database.clone();
+    let user = tunnel.user.clone();
+    let gateway = format!("{}:{}", tunnel.host, tunnel.port);
     let exposed = !options.bind.is_loopback();
-    let engine = access.engine;
+    let engine = tunnel.engine;
     let port = options.port.unwrap_or(match engine {
         pyle_common::Engine::Clickhouse if options.native => 9000,
         pyle_common::Engine::Clickhouse => 8123,
         pyle_common::Engine::Doris | pyle_common::Engine::Mysql => 3306,
         _ => 5433,
     });
-    let tunnel = Tunnel {
-        protocol,
-        engine: access.engine,
-        profile_server: access.profile.server.clone(),
-        subject: access.profile.identity.sub.clone(),
-        local_password: None,
-        source: access.dir.into(),
-        host: endpoint.host.clone(),
-        port: endpoint.port,
-        database: access.database.into_string(),
-        user: access.user,
-        application: tunnel::ApplicationName::cli("proxy"),
-    };
     tunnel::run(
         tunnel,
         SocketAddr::new(options.bind, port),
@@ -94,10 +66,7 @@ pub fn proxy(options: ProxyOptions) -> Result<()> {
             } else {
                 local
             };
-            println!(
-                "Tunnel open on {local}: database {database} as {user}, through {}:{}.",
-                endpoint.host, endpoint.port
-            );
+            println!("Tunnel open on {local}: database {database} as {user}, through {gateway}.");
             println!(
                 "Certificate valid for {}; after a `pyle login` the tunnel uses the new one.",
                 human_duration(remaining)

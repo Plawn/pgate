@@ -86,10 +86,12 @@ impl AccessRequests {
     ) -> Result<AccessRequest, RequestError> {
         self.enabled()?;
         let (database, role) = (new.database.to_string(), new.role.to_string());
-        if self.policy.holds(requester, &database, &role) {
+        // A reload cannot split the standing grant and request checks.
+        let rules = self.policy.rules();
+        if rules.holds(requester, &new.database, &new.role) {
             return Err(RequestError::AlreadyHeld { database, role });
         }
-        let Some(askable) = self.policy.askable(requester, &database, &role) else {
+        let Some(askable) = rules.askable(requester, &new.database, &new.role) else {
             return Err(RequestError::NotRequestable { database, role });
         };
         if new.ttl_secs > askable.max_ttl_secs {
@@ -145,7 +147,8 @@ impl AccessRequests {
         self.enabled()?;
         let mut requests = self.store.requests(!all).await?;
         if !reader.is_admin {
-            requests.retain(|request| self.policy.may_decide(reader, request));
+            let rules = self.policy.rules();
+            requests.retain(|request| rules.may_decide(reader, request));
         }
         Ok(requests)
     }

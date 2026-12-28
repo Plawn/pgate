@@ -104,20 +104,7 @@ pub(crate) fn tunnel(
             role
         }
     };
-    let tunnel = Tunnel {
-        protocol: access.engine.default_protocol(),
-        engine: access.engine,
-        profile_server: access.profile.server.clone(),
-        subject: access.profile.identity.sub.clone(),
-        local_password: None,
-        source: access.dir.into(),
-        host: access.endpoint.host,
-        port: access.endpoint.port,
-        database: access.database.into_string(),
-        user: access.user,
-        application,
-    };
-    Ok((tunnel, role, database))
+    Ok((access.into_tunnel(application), role, database))
 }
 
 fn default_role(profile: Option<String>, database: &DatabaseName) -> Result<Option<RoleName>> {

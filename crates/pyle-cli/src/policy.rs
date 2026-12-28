@@ -77,28 +77,16 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
 
 fn rules(path: &Path) -> Result<Rules> {
     let rules: Rules = read(path)?;
-    let mut keys = BTreeSet::new();
-    for rule in &rules.rules {
-        if rule.roles.is_empty() || !keys.insert((&rule.group, &rule.database)) {
-            return Err(fail(format!(
-                "empty or duplicate rule for {} on {}",
-                rule.group, rule.database
-            )));
-        }
-    }
-    keys.clear();
-    for rule in &rules.requestable {
-        if rule.roles.is_empty()
-            || rule.approvers.is_empty()
-            || !keys.insert((&rule.group, &rule.database))
-        {
-            return Err(fail(format!(
-                "invalid requestable rule for {} on {}",
-                rule.group, rule.database
-            )));
-        }
-    }
+    check_rules(rules.problems())?;
     Ok(rules)
+}
+
+fn check_rules(problems: Vec<String>) -> Result<()> {
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(fail(format!("invalid policy: {}", problems.join("; "))))
+    }
 }
 
 // Compare typed keys, including approvers and lifetimes, independently of YAML order.

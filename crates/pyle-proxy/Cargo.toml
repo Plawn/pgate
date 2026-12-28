@@ -13,8 +13,8 @@ path = "src/main.rs"
 [features]
 default = ["kms-vault", "kms-aws"]
 dev-reload = ["r2e/dev-reload"]
-kms-vault = []
-kms-aws = []
+kms-vault = ["rcgen/x509-parser"]
+kms-aws = ["rcgen/x509-parser"]
 
 [lints]
 workspace = true

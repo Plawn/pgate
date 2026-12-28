@@ -163,26 +163,36 @@ pub async fn build_authority(
 /// Extracts the raw BIT STRING public key bytes from a DER-encoded SubjectPublicKeyInfo.
 #[cfg(any(feature = "kms-vault", feature = "kms-aws"))]
 fn spki_der_to_raw_key(spki_der: &[u8]) -> Result<Vec<u8>, String> {
-    // Parse the BIT STRING inside SubjectPublicKeyInfo by comparing against
-    // the expected DER structure: SEQUENCE { AlgorithmIdentifier, BIT STRING (0x00 || raw) }.
-    // A valid SPKI for P-256 (91 bytes), P-384 (120 bytes), or Ed25519 (44 bytes) ends with
-    // `0x03 <len> 0x00 <raw_key>`.
-    if spki_der.len() == 91 && spki_der[24] == 0x03 && spki_der[25] == 66 && spki_der[26] == 0x00 {
-        return Ok(spki_der[27..].to_vec());
-    }
-    if spki_der.len() == 120 && spki_der[21] == 0x03 && spki_der[22] == 98 && spki_der[23] == 0x00 {
-        return Ok(spki_der[24..].to_vec());
-    }
-    if spki_der.len() == 44 && spki_der[10] == 0x03 && spki_der[11] == 33 && spki_der[12] == 0x00 {
-        return Ok(spki_der[13..].to_vec());
-    }
-    Err(format!(
-        "unsupported remote SPKI DER length {} (expected ECDSA P-256, P-384, or Ed25519)",
-        spki_der.len()
-    ))
+    use rcgen::{PublicKeyData, SubjectPublicKeyInfo};
+    let key = SubjectPublicKeyInfo::from_der(spki_der)
+        .map_err(|e| format!("invalid remote public key: {e}"))?;
+    Ok(key.der_bytes().to_vec())
 }
 
 #[cfg(feature = "kms-aws")]
 mod aws_kms;
 #[cfg(feature = "kms-vault")]
 mod vault;
+
+#[cfg(all(test, any(feature = "kms-vault", feature = "kms-aws")))]
+mod tests {
+    use super::*;
+    use rcgen::{
+        KeyPair, PKCS_ECDSA_P256_SHA256, PKCS_ECDSA_P384_SHA384, PKCS_ED25519, PublicKeyData,
+    };
+
+    #[test]
+    fn remote_spki_matches_raw_ca_keys() {
+        for alg in [
+            &PKCS_ECDSA_P256_SHA256,
+            &PKCS_ECDSA_P384_SHA384,
+            &PKCS_ED25519,
+        ] {
+            let pair = KeyPair::generate_for(alg).unwrap();
+            let mut der = pair.subject_public_key_info();
+            assert_eq!(spki_der_to_raw_key(&der).unwrap(), pair.public_key_raw());
+            der.push(0);
+            assert!(spki_der_to_raw_key(&der).is_err());
+        }
+    }
+}

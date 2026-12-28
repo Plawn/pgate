@@ -1,7 +1,7 @@
 {
   "name": "pyle",
   "displayName": "pyle",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Reach the team's PostgreSQL databases through pyle: read-only MCP tools, pyle run for the app and its migrations, access requests instead of passwords",
   "author": {
     "name": "pyle"

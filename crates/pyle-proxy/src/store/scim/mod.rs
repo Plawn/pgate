@@ -8,3 +8,6 @@ mod users;
 pub use external::ExternalIdentityRecord;
 pub use groups::{ScimGroupPatchOp, ScimGroupRecord};
 pub use users::ScimUserRecord;
+
+#[cfg(test)]
+mod tests;

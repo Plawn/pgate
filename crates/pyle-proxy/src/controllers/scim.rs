@@ -15,6 +15,7 @@
 
 mod enforcement;
 mod patch;
+mod provisioning;
 mod resource;
 
 use patch::{PatchRequest, parse_group_patch_ops, parse_user_patch_active};
@@ -111,12 +112,7 @@ impl ScimController {
         Path(id): Path<String>,
     ) -> Result<Json<Value>, HttpError> {
         self.authorize(&headers)?;
-        let user = self
-            .store
-            .scim_get_user(&id)
-            .await
-            .map_err(store_error)?
-            .ok_or_else(|| HttpError::not_found("user not found"))?;
+        let user = self.require_user(&id).await?;
         Ok(Json(user_json(&user)))
     }
 
@@ -127,22 +123,7 @@ impl ScimController {
         Json(input): Json<ScimUserInput>,
     ) -> Result<(StatusCode, Json<Value>), HttpError> {
         self.authorize(&headers)?;
-        let sub = self.resolve_sub(&input)?;
-        let id = new_id("usr")?;
-        let email = pick_email(&input.emails);
-        let record = ScimUserRecord {
-            id,
-            external_id: input.external_id,
-            sub,
-            username: input.user_name,
-            email,
-            active: input.active,
-        };
-        let saved = self
-            .store
-            .scim_upsert_user(&record)
-            .await
-            .map_err(store_error)?;
+        let saved = self.save_user(input, None).await?;
         if !saved.active {
             self.enforce_user(&saved.sub, UserState::Disabled).await?;
         }
@@ -157,34 +138,8 @@ impl ScimController {
         Json(input): Json<ScimUserInput>,
     ) -> Result<Json<Value>, HttpError> {
         self.authorize(&headers)?;
-        let existing = self
-            .store
-            .scim_get_user(&id)
-            .await
-            .map_err(store_error)?
-            .ok_or_else(|| HttpError::not_found("user not found"))?;
-        let sub = if input
-            .external_id
-            .as_deref()
-            .is_some_and(|s| !s.trim().is_empty())
-        {
-            self.resolve_sub(&input)?
-        } else {
-            existing.sub
-        };
-        let record = ScimUserRecord {
-            id,
-            external_id: input.external_id,
-            sub,
-            username: input.user_name,
-            email: pick_email(&input.emails),
-            active: input.active,
-        };
-        let saved = self
-            .store
-            .scim_upsert_user(&record)
-            .await
-            .map_err(store_error)?;
+        let existing = self.require_user(&id).await?;
+        let saved = self.save_user(input, Some(existing)).await?;
         self.enforce_user_groups(&saved).await?;
         Ok(Json(user_json(&saved)))
     }
@@ -197,22 +152,18 @@ impl ScimController {
         Json(patch): Json<PatchRequest>,
     ) -> Result<Json<Value>, HttpError> {
         self.authorize(&headers)?;
-        let active = parse_user_patch_active(&patch.operations)?;
-        let mut user = self
-            .store
-            .scim_get_user(&id)
-            .await
-            .map_err(store_error)?
-            .ok_or_else(|| HttpError::not_found("user not found"))?;
-        if let Some(active) = active {
-            user = self
+        let user = if let Some(active) = parse_user_patch_active(&patch.operations)? {
+            let user = self
                 .store
                 .scim_set_user_active(&id, active)
                 .await
                 .map_err(store_error)?
                 .ok_or_else(|| HttpError::not_found("user not found"))?;
             self.enforce_user_groups(&user).await?;
-        }
+            user
+        } else {
+            self.require_user(&id).await?
+        };
         Ok(Json(user_json(&user)))
     }
 
@@ -223,12 +174,7 @@ impl ScimController {
         Path(id): Path<String>,
     ) -> Result<StatusCode, HttpError> {
         self.authorize(&headers)?;
-        let existing = self
-            .store
-            .scim_get_user(&id)
-            .await
-            .map_err(store_error)?
-            .ok_or_else(|| HttpError::not_found("user not found"))?;
+        let existing = self.require_user(&id).await?;
         // Enforce revocation before committing the soft-delete tombstone so a
         // transient lock/session failure leaves the user retryable instead of 404.
         self.enforce_user(&existing.sub, UserState::Deleted).await?;
@@ -254,15 +200,7 @@ impl ScimController {
             .scim_list_groups(name_eq.as_deref(), offset, limit)
             .await
             .map_err(store_error)?;
-        let mut out = Vec::with_capacity(groups.len());
-        for g in &groups {
-            let members = self
-                .store
-                .scim_group_member_ids(&g.id)
-                .await
-                .map_err(store_error)?;
-            out.push(group_json(g, &members));
-        }
+        let out = groups.iter().map(group_json).collect();
         Ok(Json(list_response(out, total, start_index)))
     }
 
@@ -279,12 +217,7 @@ impl ScimController {
             .await
             .map_err(store_error)?
             .ok_or_else(|| HttpError::not_found("group not found"))?;
-        let members = self
-            .store
-            .scim_group_member_ids(&group.id)
-            .await
-            .map_err(store_error)?;
-        Ok(Json(group_json(&group, &members)))
+        Ok(Json(group_json(&group)))
     }
 
     #[post("/Groups")]
@@ -294,17 +227,8 @@ impl ScimController {
         Json(input): Json<ScimGroupInput>,
     ) -> Result<(StatusCode, Json<Value>), HttpError> {
         self.authorize(&headers)?;
-        let group = ScimGroupRecord {
-            id: new_id("grp")?,
-            external_id: input.external_id,
-            display_name: input.display_name,
-        };
-        let member_ids: Vec<String> = input.members.into_iter().map(|m| m.value).collect();
-        self.store
-            .scim_upsert_group(&group, &member_ids)
-            .await
-            .map_err(store_error)?;
-        Ok((StatusCode::CREATED, Json(group_json(&group, &member_ids))))
+        let group = self.save_group(input, new_id("grp")?).await?;
+        Ok((StatusCode::CREATED, Json(group_json(&group))))
     }
 
     #[put("/Groups/{id}")]
@@ -315,23 +239,8 @@ impl ScimController {
         Json(input): Json<ScimGroupInput>,
     ) -> Result<Json<Value>, HttpError> {
         self.authorize(&headers)?;
-        let group = ScimGroupRecord {
-            id: id.clone(),
-            external_id: input.external_id,
-            display_name: input.display_name,
-        };
-        let member_ids: Vec<String> = input.members.into_iter().map(|m| m.value).collect();
-        let removed_users = self
-            .store
-            .scim_upsert_group(&group, &member_ids)
-            .await
-            .map_err(store_error)?;
-        for uid in removed_users {
-            if let Some(user) = self.store.scim_get_user(&uid).await.map_err(store_error)? {
-                self.enforce_user_groups(&user).await?;
-            }
-        }
-        Ok(Json(group_json(&group, &member_ids)))
+        let group = self.save_group(input, id).await?;
+        Ok(Json(group_json(&group)))
     }
 
     #[patch("/Groups/{id}")]
@@ -343,7 +252,7 @@ impl ScimController {
     ) -> Result<Json<Value>, HttpError> {
         self.authorize(&headers)?;
         let ops = parse_group_patch_ops(&patch.operations)?;
-        let Some((group, members, removed_users)) = self
+        let Some((group, removed_users)) = self
             .store
             .scim_patch_group(&id, &ops)
             .await
@@ -351,12 +260,8 @@ impl ScimController {
         else {
             return Err(HttpError::not_found("group not found"));
         };
-        for uid in removed_users {
-            if let Some(user) = self.store.scim_get_user(&uid).await.map_err(store_error)? {
-                self.enforce_user_groups(&user).await?;
-            }
-        }
-        Ok(Json(group_json(&group, &members)))
+        self.enforce_removed_members(removed_users).await?;
+        Ok(Json(group_json(&group)))
     }
 
     #[delete("/Groups/{id}")]
@@ -366,7 +271,7 @@ impl ScimController {
         Path(id): Path<String>,
     ) -> Result<StatusCode, HttpError> {
         self.authorize(&headers)?;
-        let Some((_, members)) = self
+        let Some(removed_users) = self
             .store
             .scim_delete_group(&id)
             .await
@@ -374,11 +279,7 @@ impl ScimController {
         else {
             return Err(HttpError::not_found("group not found"));
         };
-        for uid in members {
-            if let Some(user) = self.store.scim_get_user(&uid).await.map_err(store_error)? {
-                self.enforce_user_groups(&user).await?;
-            }
-        }
+        self.enforce_removed_members(removed_users).await?;
         Ok(StatusCode::NO_CONTENT)
     }
 }

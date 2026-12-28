@@ -83,7 +83,7 @@ pub(super) fn parse_group_patch_ops(
             }
             "remove" if path.eq_ignore_ascii_case("members") && op.value.is_none() => {
                 // RFC 7644 §3.5.2.2: remove with path "members" and no value clears all members.
-                parsed.push(ScimGroupPatchOp::Clear);
+                parsed.push(ScimGroupPatchOp::Replace(Vec::new()));
             }
             "remove" => {
                 let mut ids = extract_member_ids(op.value.as_ref());
@@ -208,7 +208,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             parse_group_patch_ops(&clear.operations).unwrap().as_slice(),
-            [ScimGroupPatchOp::Clear]
+            [ScimGroupPatchOp::Replace(ids)] if ids.is_empty()
         ));
 
         // Unknown path fails atomically.

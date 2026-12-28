@@ -6,7 +6,6 @@ use pyle_common::{GroupName, Sub};
 use crate::directory_sync::{Enforcer, Report};
 
 const SOURCE: &str = "scim";
-const SCIM_LOCK_AUTHOR: &str = "scim";
 
 impl ScimController {
     pub(super) fn authorize(&self, headers: &HeaderMap) -> Result<(), HttpError> {
@@ -27,23 +26,21 @@ impl ScimController {
             self.locks.clone(),
             self.sessions.clone(),
             Duration::from_secs(self.settings.ca.cert_ttl_secs.get()),
-            SCIM_LOCK_AUTHOR,
+            SOURCE,
             true,
         )
     }
 
-    pub(super) fn resolve_sub(&self, input: &ScimUserInput) -> Result<String, HttpError> {
-        if let Some(ext) = input.external_id.as_deref().map(str::trim)
-            && !ext.is_empty()
-        {
-            return Ok(ext.to_owned());
+    pub(super) async fn enforce_removed_members(
+        &self,
+        removed_users: Vec<String>,
+    ) -> Result<(), HttpError> {
+        for uid in removed_users {
+            if let Some(user) = self.store.scim_get_user(&uid).await.map_err(store_error)? {
+                self.enforce_user_groups(&user).await?;
+            }
         }
-        if self.settings.scim.allow_username_as_sub && !input.user_name.trim().is_empty() {
-            return Ok(input.user_name.trim().to_owned());
-        }
-        Err(HttpError::bad_request(
-            "SCIM user requires externalId matching the OIDC `sub` (or set pyle.scim.allow_username_as_sub: true)",
-        ))
+        Ok(())
     }
 
     pub(super) async fn enforce_user(

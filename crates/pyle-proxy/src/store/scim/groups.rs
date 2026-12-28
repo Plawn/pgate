@@ -1,10 +1,13 @@
 use crate::store::{Store, StoreError};
+use sqlx::PgConnection;
+use std::collections::HashSet;
 
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct ScimGroupRecord {
     pub id: String,
     pub external_id: Option<String>,
     pub display_name: String,
+    pub members: Vec<String>,
 }
 
 /// Validated SCIM group PATCH action executed atomically inside one transaction.
@@ -12,7 +15,6 @@ pub struct ScimGroupRecord {
 pub enum ScimGroupPatchOp {
     Add(Vec<String>),
     Remove(Vec<String>),
-    Clear,
     Replace(Vec<String>),
 }
 
@@ -32,7 +34,10 @@ impl Store {
         .await?;
 
         let rows: Vec<ScimGroupRecord> = sqlx::query_as(
-            "SELECT id, external_id, display_name FROM pgate_scim_groups
+            "SELECT id, external_id, display_name,
+                    ARRAY(SELECT user_id FROM pgate_scim_group_members
+                          WHERE group_id=g.id ORDER BY user_id) AS members
+             FROM pgate_scim_groups g
              WHERE $1::text IS NULL OR lower(display_name) = lower($1)
              ORDER BY display_name, id
              OFFSET $2 LIMIT $3",
@@ -49,37 +54,23 @@ impl Store {
         &self,
         id: &str,
     ) -> Result<Option<ScimGroupRecord>, StoreError> {
-        sqlx::query_as("SELECT id, external_id, display_name FROM pgate_scim_groups WHERE id=$1")
-            .bind(id)
-            .fetch_optional(self.pool()?)
-            .await
-    }
-
-    pub(crate) async fn scim_group_member_ids(
-        &self,
-        group_id: &str,
-    ) -> Result<Vec<String>, StoreError> {
-        sqlx::query_scalar(
-            "SELECT user_id FROM pgate_scim_group_members WHERE group_id=$1 ORDER BY user_id",
+        sqlx::query_as(
+            "SELECT id, external_id, display_name,
+                    ARRAY(SELECT user_id FROM pgate_scim_group_members
+                          WHERE group_id=g.id ORDER BY user_id) AS members
+             FROM pgate_scim_groups g WHERE id=$1",
         )
-        .bind(group_id)
-        .fetch_all(self.pool()?)
+        .bind(id)
+        .fetch_optional(self.pool()?)
         .await
     }
 
     pub(crate) async fn scim_upsert_group(
         &self,
         group: &ScimGroupRecord,
-        member_ids: &[String],
     ) -> Result<Vec<String>, StoreError> {
         let mut tx = self.pool()?.begin().await?;
-        let previous: Vec<String> = sqlx::query_scalar(
-            "SELECT user_id FROM pgate_scim_group_members WHERE group_id=$1 FOR UPDATE",
-        )
-        .bind(&group.id)
-        .fetch_all(&mut *tx)
-        .await?;
-
+        // Serialize replacements and PATCH on the group row, even for empty groups.
         sqlx::query(
             "INSERT INTO pgate_scim_groups (id, external_id, display_name, updated_at)
              VALUES ($1, $2, $3, now())
@@ -94,139 +85,122 @@ impl Store {
         .execute(&mut *tx)
         .await?;
 
-        sqlx::query("DELETE FROM pgate_scim_group_members WHERE group_id=$1")
-            .bind(&group.id)
-            .execute(&mut *tx)
-            .await?;
-
-        for uid in member_ids {
-            sqlx::query(
-                "INSERT INTO pgate_scim_group_members (group_id, user_id)
-                 VALUES ($1, $2) ON CONFLICT DO NOTHING",
-            )
-            .bind(&group.id)
-            .bind(uid)
-            .execute(&mut *tx)
-            .await?;
-        }
+        let before = replace_members(&mut tx, &group.id, &group.members).await?;
         tx.commit().await?;
-
-        let removed = previous
-            .into_iter()
-            .filter(|id| !member_ids.contains(id))
-            .collect();
-        Ok(removed)
+        Ok(removed_members(before, &group.members))
     }
 
-    /// Applies all operations of one SCIM `PATCH /Groups/{id}` atomically inside
-    /// a single transaction (RFC 7644 §3.5.2), returning `(group, final_members, removed_members)`.
+    /// Apply each operation in request order, enforcing only net removals after commit.
     pub(crate) async fn scim_patch_group(
         &self,
         group_id: &str,
         ops: &[ScimGroupPatchOp],
-    ) -> Result<Option<(ScimGroupRecord, Vec<String>, Vec<String>)>, StoreError> {
+    ) -> Result<Option<(ScimGroupRecord, Vec<String>)>, StoreError> {
         let mut tx = self.pool()?.begin().await?;
-        let Some(group) = sqlx::query_as::<_, ScimGroupRecord>(
-            "SELECT id, external_id, display_name FROM pgate_scim_groups WHERE id=$1 FOR UPDATE",
-        )
-        .bind(group_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        else {
+        let Some((external_id, display_name)) = lock_group(&mut tx, group_id).await? else {
             return Ok(None);
         };
 
-        let before: Vec<String> =
-            sqlx::query_scalar("SELECT user_id FROM pgate_scim_group_members WHERE group_id=$1")
-                .bind(group_id)
-                .fetch_all(&mut *tx)
-                .await?;
-
+        let before = members(&mut tx, group_id).await?;
         for op in ops {
             match op {
-                ScimGroupPatchOp::Add(ids) => {
-                    for uid in ids {
-                        sqlx::query(
-                            "INSERT INTO pgate_scim_group_members (group_id, user_id)
-                             VALUES ($1, $2) ON CONFLICT DO NOTHING",
-                        )
-                        .bind(group_id)
-                        .bind(uid)
-                        .execute(&mut *tx)
-                        .await?;
-                    }
-                }
+                ScimGroupPatchOp::Add(ids) => add_members(&mut tx, group_id, ids).await?,
                 ScimGroupPatchOp::Remove(ids) => {
-                    for uid in ids {
-                        sqlx::query(
-                            "DELETE FROM pgate_scim_group_members WHERE group_id=$1 AND user_id=$2",
-                        )
-                        .bind(group_id)
-                        .bind(uid)
-                        .execute(&mut *tx)
-                        .await?;
-                    }
-                }
-                ScimGroupPatchOp::Clear => {
-                    sqlx::query("DELETE FROM pgate_scim_group_members WHERE group_id=$1")
-                        .bind(group_id)
-                        .execute(&mut *tx)
-                        .await?;
+                    sqlx::query("DELETE FROM pgate_scim_group_members WHERE group_id=$1 AND user_id=ANY($2)")
+                        .bind(group_id).bind(ids).execute(&mut *tx).await?;
                 }
                 ScimGroupPatchOp::Replace(ids) => {
-                    sqlx::query("DELETE FROM pgate_scim_group_members WHERE group_id=$1")
-                        .bind(group_id)
-                        .execute(&mut *tx)
-                        .await?;
-                    for uid in ids {
-                        sqlx::query(
-                            "INSERT INTO pgate_scim_group_members (group_id, user_id)
-                             VALUES ($1, $2) ON CONFLICT DO NOTHING",
-                        )
-                        .bind(group_id)
-                        .bind(uid)
-                        .execute(&mut *tx)
-                        .await?;
-                    }
+                    replace_members(&mut tx, group_id, ids).await?;
                 }
             }
         }
-
-        let after: Vec<String> = sqlx::query_scalar(
-            "SELECT user_id FROM pgate_scim_group_members WHERE group_id=$1 ORDER BY user_id",
-        )
-        .bind(group_id)
-        .fetch_all(&mut *tx)
-        .await?;
-
+        let after = members(&mut tx, group_id).await?;
         tx.commit().await?;
-
-        let removed: Vec<String> = before
-            .into_iter()
-            .filter(|uid| !after.contains(uid))
-            .collect();
-        Ok(Some((group, after, removed)))
+        let removed = removed_members(before, &after);
+        let group = ScimGroupRecord {
+            id: group_id.to_owned(),
+            external_id,
+            display_name,
+            members: after,
+        };
+        Ok(Some((group, removed)))
     }
 
     pub(crate) async fn scim_delete_group(
         &self,
         group_id: &str,
-    ) -> Result<Option<(ScimGroupRecord, Vec<String>)>, StoreError> {
+    ) -> Result<Option<Vec<String>>, StoreError> {
         let mut tx = self.pool()?.begin().await?;
-        let members: Vec<String> = sqlx::query_scalar(
-            "SELECT user_id FROM pgate_scim_group_members WHERE group_id=$1 FOR UPDATE",
-        )
-        .bind(group_id)
-        .fetch_all(&mut *tx)
-        .await?;
-        let group: Option<ScimGroupRecord> = sqlx::query_as(
-            "DELETE FROM pgate_scim_groups WHERE id=$1
-             RETURNING id, external_id, display_name",
-        )
-        .bind(group_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+        // Lock the parent before reading the members removed by ON DELETE CASCADE.
+        if lock_group(&mut tx, group_id).await?.is_none() {
+            return Ok(None);
+        }
+        let removed = members(&mut tx, group_id).await?;
+        sqlx::query("DELETE FROM pgate_scim_groups WHERE id=$1")
+            .bind(group_id)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
-        Ok(group.map(|g| (g, members)))
+        Ok(Some(removed))
     }
+}
+
+async fn lock_group(
+    conn: &mut PgConnection,
+    group_id: &str,
+) -> Result<Option<(Option<String>, String)>, StoreError> {
+    sqlx::query_as("SELECT external_id, display_name FROM pgate_scim_groups WHERE id=$1 FOR UPDATE")
+        .bind(group_id)
+        .fetch_optional(conn)
+        .await
+}
+
+async fn members(conn: &mut PgConnection, group: &str) -> Result<Vec<String>, StoreError> {
+    sqlx::query_scalar(
+        "SELECT user_id FROM pgate_scim_group_members WHERE group_id=$1 ORDER BY user_id",
+    )
+    .bind(group)
+    .fetch_all(conn)
+    .await
+}
+
+async fn add_members(
+    conn: &mut PgConnection,
+    group: &str,
+    ids: &[String],
+) -> Result<(), StoreError> {
+    if !ids.is_empty() {
+        sqlx::query(
+            "INSERT INTO pgate_scim_group_members (group_id, user_id)
+             SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING",
+        )
+        .bind(group)
+        .bind(ids)
+        .execute(conn)
+        .await?;
+    }
+    Ok(())
+}
+
+async fn replace_members(
+    conn: &mut PgConnection,
+    group: &str,
+    ids: &[String],
+) -> Result<Vec<String>, StoreError> {
+    let previous = sqlx::query_scalar(
+        "DELETE FROM pgate_scim_group_members WHERE group_id=$1 RETURNING user_id",
+    )
+    .bind(group)
+    .fetch_all(&mut *conn)
+    .await?;
+    add_members(conn, group, ids).await?;
+    Ok(previous)
+}
+
+fn removed_members(before: Vec<String>, after: &[String]) -> Vec<String> {
+    let retained: HashSet<_> = after.iter().collect();
+    before
+        .into_iter()
+        .filter(|id| !retained.contains(id))
+        .collect()
 }

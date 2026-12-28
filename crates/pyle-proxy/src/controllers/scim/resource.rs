@@ -1,5 +1,5 @@
 use super::*;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 pub(super) const SCHEMA_USER: &str = "urn:ietf:params:scim:schemas:core:2.0:User";
 pub(super) const SCHEMA_GROUP: &str = "urn:ietf:params:scim:schemas:core:2.0:Group";
@@ -22,34 +22,34 @@ pub(super) struct ListParams {
 #[serde(rename_all = "camelCase")]
 pub(super) struct ScimUserInput {
     #[serde(default)]
-    pub(super) external_id: Option<String>,
-    pub(super) user_name: String,
+    external_id: Option<String>,
+    user_name: String,
     #[serde(default = "default_true")]
-    pub(super) active: bool,
+    active: bool,
     #[serde(default)]
-    pub(super) emails: Vec<ScimEmail>,
+    emails: Vec<ScimEmail>,
 }
 
 #[derive(Debug, Deserialize)]
-pub(super) struct ScimEmail {
-    pub(super) value: String,
+struct ScimEmail {
+    value: String,
     #[serde(default)]
-    pub(super) primary: bool,
+    primary: bool,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ScimGroupInput {
     #[serde(default)]
-    pub(super) external_id: Option<String>,
-    pub(super) display_name: String,
+    external_id: Option<String>,
+    display_name: String,
     #[serde(default)]
-    pub(super) members: Vec<ScimMemberRef>,
+    members: Vec<ScimMemberRef>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-pub(super) struct ScimMemberRef {
-    pub(super) value: String,
+#[derive(Debug, Deserialize)]
+struct ScimMemberRef {
+    value: String,
 }
 
 fn default_true() -> bool {
@@ -82,8 +82,8 @@ pub(super) fn user_json(u: &ScimUserRecord) -> Value {
     })
 }
 
-pub(super) fn group_json(g: &ScimGroupRecord, member_ids: &[String]) -> Value {
-    let members: Vec<Value> = member_ids.iter().map(|id| json!({"value": id})).collect();
+pub(super) fn group_json(g: &ScimGroupRecord) -> Value {
+    let members: Vec<Value> = g.members.iter().map(|id| json!({"value": id})).collect();
     json!({
         "schemas": [SCHEMA_GROUP],
         "id": g.id,
@@ -140,10 +140,81 @@ pub(super) fn parse_eq_filter(
     Ok(Some(unquoted.to_owned()))
 }
 
-pub(super) fn pick_email(emails: &[ScimEmail]) -> Option<String> {
-    emails
-        .iter()
-        .find(|e| e.primary)
-        .or_else(|| emails.first())
-        .map(|e| e.value.clone())
+impl ScimUserInput {
+    pub(super) fn into_record(
+        self,
+        existing: Option<ScimUserRecord>,
+        allow_username: bool,
+    ) -> Result<ScimUserRecord, HttpError> {
+        let external = self
+            .external_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        // A PUT without externalId must retain the canonical subject, even on rename.
+        let sub = match (external, &existing) {
+            (Some(id), _) => id.to_owned(),
+            (None, Some(user)) => user.sub.clone(),
+            (None, None) if allow_username && !self.user_name.trim().is_empty() => {
+                self.user_name.trim().to_owned()
+            }
+            _ => {
+                return Err(HttpError::bad_request(
+                    "SCIM user requires externalId matching the OIDC `sub` (or set pyle.scim.allow_username_as_sub: true)",
+                ));
+            }
+        };
+        let email = self
+            .emails
+            .iter()
+            .find(|e| e.primary)
+            .or_else(|| self.emails.first())
+            .map(|e| e.value.clone());
+        Ok(ScimUserRecord {
+            id: match existing {
+                Some(user) => user.id,
+                None => new_id("usr")?,
+            },
+            sub,
+            email,
+            username: self.user_name,
+            external_id: self.external_id,
+            active: self.active,
+        })
+    }
+}
+
+impl ScimGroupInput {
+    pub(super) fn into_record(self, id: String) -> ScimGroupRecord {
+        ScimGroupRecord {
+            id,
+            external_id: self.external_id,
+            display_name: self.display_name,
+            members: self.members.into_iter().map(|m| m.value).collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn username_fallback_is_opt_in_and_does_not_change_the_subject_on_rename() {
+        let input =
+            || serde_json::from_value::<ScimUserInput>(json!({"userName": " alice "})).unwrap();
+        assert!(input().into_record(None, false).is_err());
+        let alice = input().into_record(None, true).unwrap();
+        assert_eq!(alice.sub, "alice");
+        let id = alice.id.clone();
+        let rename: ScimUserInput = serde_json::from_value(json!({
+            "userName":"renamed", "externalId":"  ",
+            "emails":[{"value":"first"}, {"value":"second", "primary":true}]
+        }))
+        .unwrap();
+        let renamed = rename.into_record(Some(alice), true).unwrap();
+        assert_eq!(renamed.id, id);
+        assert_eq!(renamed.sub, "alice");
+        assert_eq!(renamed.email.as_deref(), Some("second"));
+    }
 }

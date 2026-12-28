@@ -18,7 +18,7 @@ mod patch;
 mod provisioning;
 mod resource;
 
-use patch::{PatchRequest, parse_group_patch_ops, parse_user_patch_active};
+use patch::PatchRequest;
 use r2e::prelude::*;
 use resource::*;
 use serde_json::{Value, json};
@@ -152,7 +152,7 @@ impl ScimController {
         Json(patch): Json<PatchRequest>,
     ) -> Result<Json<Value>, HttpError> {
         self.authorize(&headers)?;
-        let user = if let Some(active) = parse_user_patch_active(&patch.operations)? {
+        let user = if let Some(active) = patch.user_active()? {
             let user = self
                 .store
                 .scim_set_user_active(&id, active)
@@ -251,7 +251,7 @@ impl ScimController {
         Json(patch): Json<PatchRequest>,
     ) -> Result<Json<Value>, HttpError> {
         self.authorize(&headers)?;
-        let ops = parse_group_patch_ops(&patch.operations)?;
+        let ops = patch.group_ops()?;
         let Some((group, removed_users)) = self
             .store
             .scim_patch_group(&id, &ops)

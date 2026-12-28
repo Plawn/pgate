@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the `pyle` CLI from a GitHub release (Linux, macOS).
+# Installs the `pyle` CLI from a GitHub release (Linux, Apple Silicon Macs).
 #
 #   curl -fsSL https://github.com/Plawn/pgate/releases/latest/download/install.sh | sh
 #
@@ -27,6 +27,15 @@ case "$(uname -m)" in
     arm64 | aarch64) arch=aarch64 ;;
     *) fail "unsupported architecture $(uname -m)" ;;
 esac
+
+# Rosetta reports x86_64 even on Apple Silicon.
+if [ "$os" = apple-darwin ] && [ "$arch" = x86_64 ]; then
+    if [ "$(sysctl -in sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
+        arch=aarch64
+    else
+        fail "pyle requires Apple Silicon on macOS. Intel Macs are unsupported."
+    fi
+fi
 
 version="${PYLE_VERSION:-}"
 if [ -z "$version" ]; then

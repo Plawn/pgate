@@ -11,7 +11,7 @@ de passe de base de données.
 
 ## 1. Installer
 
-**macOS, Linux** :
+**macOS sur Apple Silicon et Linux**
 
 ```sh
 curl -fsSL https://github.com/Plawn/pgate/releases/latest/download/install.sh | sh
@@ -40,12 +40,15 @@ au `PATH`). Relancer la même commande met à jour.
 | Système | Archive |
 |---|---|
 | Linux x86_64 / ARM64 | `pyle-<version>-{x86_64,aarch64}-unknown-linux-musl.tar.gz` |
-| macOS Intel / Apple Silicon | `pyle-<version>-{x86_64,aarch64}-apple-darwin.tar.gz` |
+| macOS sur Apple Silicon | `pyle-<version>-aarch64-apple-darwin.tar.gz` |
 | Windows x86_64 | `pyle-<version>-x86_64-pc-windows-msvc.zip` |
+
+Sur macOS, le script choisit la version ARM64 même depuis un terminal
+sous Rosetta. Les Mac Intel ne sont pas pris en charge.
 
 ```console
 $ pyle --version
-pyle 0.1.1
+pyle 0.2.0
 ```
 
 Pour `pyle db connect`, il faut aussi `psql` (paquet `postgresql-client`,

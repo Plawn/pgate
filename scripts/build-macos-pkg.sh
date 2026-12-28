@@ -38,6 +38,10 @@ for bin in pyle pyle-agent pyle-session; do
         echo "missing executable: $BIN_DIR/$bin" >&2
         exit 1
     fi
+    if [ "$(lipo -archs "$BIN_DIR/$bin")" != "arm64" ]; then
+        echo "expected an Apple Silicon executable: $BIN_DIR/$bin" >&2
+        exit 1
+    fi
 done
 
 STAGE="$(mktemp -d)"
@@ -79,8 +83,13 @@ pkgbuild \
 
 mkdir -p "$(dirname "$OUT_PKG")"
 
+# productbuild otherwise advertises both Intel and Apple Silicon hosts.
+plutil -create xml1 "$STAGE/requirements.plist"
+plutil -insert arch -json '["arm64"]' "$STAGE/requirements.plist"
+
 if [ "$UNSIGNED" -eq 0 ]; then
     productbuild \
+        --product "$STAGE/requirements.plist" \
         --package "$COMPONENT_PKG" \
         --sign "$APPLE_DEVELOPER_ID_INSTALLER" \
         "$OUT_PKG"
@@ -102,6 +111,7 @@ if [ "$UNSIGNED" -eq 0 ]; then
     fi
 else
     productbuild \
+        --product "$STAGE/requirements.plist" \
         --package "$COMPONENT_PKG" \
         "$OUT_PKG"
 fi

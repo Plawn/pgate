@@ -4,6 +4,12 @@
 name: release
 
 on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Resume packaging from a failed release run for the current version
+        type: string
+        required: true
   push:
     tags: ["v*"]
 
@@ -16,6 +22,7 @@ permissions:
 
 jobs:
   cli:
+    if: github.event_name == 'push'
     name: pyle (${{ matrix.target }})
     strategy:
       fail-fast: false
@@ -26,8 +33,6 @@ jobs:
             os: ubuntu-latest
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
-          - target: x86_64-apple-darwin
-            os: macos-latest
           - target: aarch64-apple-darwin
             os: macos-latest
           - target: x86_64-pc-windows-msvc
@@ -85,9 +90,7 @@ jobs:
             cp "$out/pyle.exe" "$out/pyle-agent.exe" pyle-session.exe dist/
             (cd dist && 7z a -bso0 "$name.zip" pyle.exe pyle-agent.exe pyle-session.exe && rm pyle.exe pyle-agent.exe pyle-session.exe)
           elif [ "$RUNNER_OS" = "macOS" ]; then
-            arch="$(echo "$out" | cut -d/ -f2 | cut -d- -f1)"
-            if [ "$arch" = aarch64 ]; then arch=arm64; fi
-            swiftc -O -target "$arch-apple-macosx12.0" crates/pyle-cli/native/Session.swift -o "$out/pyle-session"
+            swiftc -O -target arm64-apple-macosx12.0 crates/pyle-cli/native/Session.swift -o "$out/pyle-session"
             tar -C "$out" -czf "dist/$name.tar.gz" pyle pyle-agent pyle-session
           else
             tar -C "$out" -czf "dist/$name.tar.gz" pyle pyle-agent
@@ -99,22 +102,63 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # Recover an interrupted release without moving a public tag. Accept only
+  # archives from this workflow's tag push for the exact tagged commit.
+  restore:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.source.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Verify the source run and recover CLI archives
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          git fetch --no-tags --depth=1 origin "refs/tags/$tag"
+          commit=$(git rev-parse 'FETCH_HEAD^{commit}')
+          git diff --exit-code --stat "$commit" HEAD -- Cargo.toml Cargo.lock crates
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
+            jq -e --arg tag "$tag" --arg commit "$commit" '
+              .path == ".github/workflows/release.yml" and .event == "push" and
+              .head_branch == $tag and .head_sha == $commit and
+              .status == "completed" and (.conclusion == "failure" or .conclusion == "cancelled")'
+          for target in aarch64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl x86_64-pc-windows-msvc; do
+            gh run download "$RUN_ID" --name "pyle-$target" --dir dist
+          done
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pyle-archives
+          path: dist/*
+          if-no-files-found: error
+
   macos-pkg:
     name: pyle macOS installer (.pkg)
-    needs: cli
-    runs-on: macos-latest
+    needs: [cli, restore]
+    if: ${{ !cancelled() && (needs.cli.result == 'success' || needs.restore.result == 'success') }}
+    runs-on: macos-15
+    env:
+      RELEASE_TAG: ${{ needs.restore.outputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: pyle-aarch64-apple-darwin
-          path: dist-arm64
+          name: ${{ needs.restore.outputs.tag && 'pyle-archives' || 'pyle-aarch64-apple-darwin' }}
+          path: archives
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: pyle-x86_64-apple-darwin
-          path: dist-x86_64
+      - name: Extract Apple Silicon executables
+        run: |
+          mkdir arm64
+          tar -xzf "archives/pyle-$RELEASE_TAG-aarch64-apple-darwin.tar.gz" -C arm64
 
       - name: Import Apple signing certificates into ephemeral keychain
         env:
@@ -147,7 +191,7 @@ jobs:
             echo "APPLE_NOTARY_KEY_PATH=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
           fi
 
-      - name: Build universal binaries and macOS .pkg
+      - name: Build Apple Silicon .pkg
         env:
           APPLE_DEVELOPER_ID_APP: ${{ secrets.APPLE_DEVELOPER_ID_APP }}
           APPLE_DEVELOPER_ID_INSTALLER: ${{ secrets.APPLE_DEVELOPER_ID_INSTALLER }}
@@ -155,18 +199,12 @@ jobs:
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
           PYLE_SIGNING_KEY_URI: ${{ secrets.PGATE_SIGNING_KEY_URI }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          mkdir -p arm64 x86_64 universal dist
-          tar -xzf dist-arm64/*.tar.gz -C arm64
-          tar -xzf dist-x86_64/*.tar.gz -C x86_64
-          for bin in pyle pyle-agent pyle-session; do
-            lipo -create "arm64/$bin" "x86_64/$bin" -output "universal/$bin"
-            chmod 0755 "universal/$bin"
-          done
+          version="${RELEASE_TAG#v}"
+          package="dist/pyle-$RELEASE_TAG-aarch64-apple-darwin"
           if [ -n "${APPLE_DEVELOPER_ID_APP:-}" ] && [ -n "${APPLE_DEVELOPER_ID_INSTALLER:-}" ]; then
-            sh scripts/build-macos-pkg.sh "$version" universal "dist/pyle-${GITHUB_REF_NAME}-universal-apple-darwin.pkg"
+            sh scripts/build-macos-pkg.sh "$version" arm64 "$package.pkg"
           else
-            sh scripts/build-macos-pkg.sh --unsigned "$version" universal "dist/pyle-${GITHUB_REF_NAME}-universal-apple-darwin-unsigned.pkg"
+            sh scripts/build-macos-pkg.sh --unsigned "$version" arm64 "$package-unsigned.pkg"
           fi
 
       - name: Clean up ephemeral keychain and keys
@@ -183,7 +221,10 @@ jobs:
 
   publish:
     name: publish
-    needs: [cli, macos-pkg]
+    needs: [restore, macos-pkg]
+    if: ${{ !cancelled() && needs.macos-pkg.result == 'success' }}
+    env:
+      RELEASE_TAG: ${{ needs.restore.outputs.tag || github.ref_name }}
     permissions:
       contents: write
       id-token: write
@@ -198,7 +239,7 @@ jobs:
           merge-multiple: true
 
       - name: Check distribution names and packaged executables
-        run: python3 scripts/check-release.py dist "$GITHUB_REF_NAME"
+        run: python3 scripts/check-release.py dist "$RELEASE_TAG"
 
       - name: Checksums
         run: |
@@ -214,4 +255,4 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+        run: gh release create "$RELEASE_TAG" dist/* --title "$RELEASE_TAG" --generate-notes --verify-tag

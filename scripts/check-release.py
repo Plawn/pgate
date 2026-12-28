@@ -13,12 +13,12 @@ def check(directory: Path, tag: str) -> None:
     expected = {base + "x86_64-pc-windows-msvc.zip": [x + ".exe" for x in desktop]}
     for arch in ("aarch64", "x86_64"):
         expected[f"{base}{arch}-unknown-linux-musl.tar.gz"] = cli
-        expected[f"{base}{arch}-apple-darwin.tar.gz"] = desktop
+    expected[base + "aarch64-apple-darwin.tar.gz"] = desktop
 
     files = {path.name for path in directory.iterdir()}
-    packages = {base + "universal-apple-darwin" + suffix for suffix in (".pkg", "-unsigned.pkg")}
+    packages = {base + "aarch64-apple-darwin" + suffix for suffix in (".pkg", "-unsigned.pkg")}
     if len(files & packages) != 1 or files - packages != expected.keys():
-        raise ValueError(f"Expected five archives and one universal package for {tag}, got {sorted(files)}")
+        raise ValueError(f"Expected four archives and one Apple Silicon package for {tag}, got {sorted(files)}")
     for name in files:
         path = directory / name
         if path.is_symlink() or not path.is_file() or not path.stat().st_size:

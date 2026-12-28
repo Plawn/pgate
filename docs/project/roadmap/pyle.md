@@ -190,7 +190,7 @@ un diff exploitable en CI. Les exemples publiés se chargent avec le vrai parseu
   Garder les URL du dépôt actif jusqu'à sa migration.
 - [x] Vérifier les noms de distribution et les exécutables des archives
   avant publication sur GitHub Releases. Le contrôle accepte exactement
-  un paquet macOS universel, signé ou identifié comme non signé.
+  un paquet macOS Apple Silicon, signé ou identifié comme non signé.
   Le [guide de migration](../../deploy/migration-pyle.md) précise les limites.
 - [x] Publier le passage de `.pgate.toml`, `~/.pgate`, `PGATE_*` et de la
   section YAML `pgate` vers leurs équivalents Pyle. Définir la priorité

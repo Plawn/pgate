@@ -17,11 +17,11 @@ ses clés et ses profils jusqu’à la fin des vérifications.
 
 Avant de calculer les empreintes, le workflow de publication lance
 `python3 scripts/check-release.py dist "$GITHUB_REF_NAME"` sur les seuls
-artefacts téléchargés. Il exige les archives `pyle-<tag>-<cible>` pour les
-deux architectures Linux et macOS et pour Windows x86_64. Le contrôle
+artefacts téléchargés. Il exige les archives `pyle-<tag>-<cible>` pour
+Linux x86_64 et ARM64, macOS Apple Silicon et Windows x86_64. Le contrôle
 vérifie la présence de `pyle` et `pyle-agent`, ainsi que `pyle-session`
 sur macOS et Windows. Il refuse les fichiers inattendus. Pour le paquet
-universel macOS, il vérifie uniquement le nom et la présence de données.
+macOS ARM64, il vérifie uniquement le nom et la présence de données.
 La signature et la notarisation relèvent de la construction du paquet.
 
 Exécuter `python3 scripts/test-release.py` pour vérifier le contrôle avec

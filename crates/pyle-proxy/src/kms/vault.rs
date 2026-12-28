@@ -9,25 +9,20 @@ pub struct VaultTransitSigner {
     public_key: Vec<u8>,
     sign_url: secrecy::SecretString,
     key_version: Option<u32>,
-    namespace: Option<String>,
-    token: Option<secrecy::SecretString>,
-    token_file: Option<String>,
+    auth: VaultAuth,
     hash_alg: Option<&'static str>,
     http: reqwest::Client,
     handle: tokio::runtime::Handle,
 }
 
 impl VaultTransitSigner {
-    #[allow(clippy::too_many_arguments)]
     pub async fn new(
         cert_pem: &str,
         addr: &str,
         mount: &str,
         key_name: &str,
         key_version: Option<u32>,
-        namespace: Option<&str>,
-        token: Option<&str>,
-        token_file: Option<&str>,
+        auth: VaultAuth,
         timeout_secs: u64,
     ) -> Result<Self, String> {
         crate::config::validate_https_url("pyle.ca.signer.addr", addr)?;
@@ -41,7 +36,7 @@ impl VaultTransitSigner {
         } else {
             return Err("Vault Transit signer supports ECDSA P-256, P-384, or Ed25519".into());
         };
-        if token.is_none() && token_file.is_none() {
+        if auth.token.is_none() && auth.token_file.is_none() {
             return Err("Vault signer requires `token` or `token_file`".into());
         }
         let http = crate::outbound::client(Duration::from_secs(timeout_secs.max(1)))
@@ -55,13 +50,7 @@ impl VaultTransitSigner {
 
         // Fetch real public key from Vault at boot so `from_signer` verifies
         // that Vault actually holds the CA certificate's private key.
-        let boot_token = read_token(token, token_file)?;
-        let mut req = http
-            .get(&keys_url)
-            .header("X-Vault-Token", boot_token.expose_secret());
-        if let Some(ns) = namespace {
-            req = req.header("X-Vault-Namespace", ns);
-        }
+        let req = auth.authorize(http.get(&keys_url))?;
         let resp = req
             .send()
             .await
@@ -95,9 +84,7 @@ impl VaultTransitSigner {
             public_key,
             sign_url: sign_url.into(),
             key_version,
-            namespace: namespace.map(str::to_owned),
-            token: token.map(Into::into),
-            token_file: token_file.map(str::to_owned),
+            auth,
             hash_alg,
             http,
             handle: tokio::runtime::Handle::current(),
@@ -105,22 +92,41 @@ impl VaultTransitSigner {
     }
 }
 
-fn read_token(
-    token: Option<&str>,
-    token_file: Option<&str>,
-) -> Result<secrecy::SecretString, String> {
-    if let Some(path) = token_file {
-        let raw = std::fs::read_to_string(path).map_err(|e| format!("Vault token_file: {e}"))?;
-        let raw = secrecy::SecretString::from(raw);
-        let trimmed = raw.expose_secret().trim();
-        if trimmed.is_empty() {
-            return Err("Vault token_file is empty".into());
+pub(super) struct VaultAuth {
+    pub(super) namespace: Option<String>,
+    pub(super) token: Option<secrecy::SecretString>,
+    pub(super) token_file: Option<String>,
+}
+
+impl VaultAuth {
+    fn authorize(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::RequestBuilder, String> {
+        let token = self.read_token()?;
+        let mut request = request.header("X-Vault-Token", token.expose_secret());
+        if let Some(namespace) = &self.namespace {
+            request = request.header("X-Vault-Namespace", namespace);
         }
-        return Ok(trimmed.into());
+        Ok(request)
     }
-    token
-        .map(Into::into)
-        .ok_or_else(|| "missing Vault token".into())
+
+    // Re-read the file on every request to pick up Vault Agent token rotation.
+    fn read_token(&self) -> Result<secrecy::SecretString, String> {
+        if let Some(path) = &self.token_file {
+            let raw =
+                std::fs::read_to_string(path).map_err(|e| format!("Vault token_file: {e}"))?;
+            let raw = secrecy::SecretString::from(raw);
+            let trimmed = raw.expose_secret().trim();
+            if trimmed.is_empty() {
+                return Err("Vault token_file is empty".into());
+            }
+            return Ok(trimmed.into());
+        }
+        self.token
+            .clone()
+            .ok_or_else(|| "missing Vault token".into())
+    }
 }
 
 fn parse_vault_public_key(raw: &str) -> Result<Vec<u8>, String> {
@@ -148,11 +154,6 @@ impl CaSigner for VaultTransitSigner {
     }
 
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, CaError> {
-        let token = read_token(
-            self.token.as_ref().map(ExposeSecret::expose_secret),
-            self.token_file.as_deref(),
-        )
-        .map_err(CaError::Signing)?;
         let mut body = json!({
             "input": STANDARD.encode(message),
             "marshaling_algorithm": "asn1",
@@ -163,15 +164,12 @@ impl CaSigner for VaultTransitSigner {
         if let Some(v) = self.key_version {
             body["key_version"] = json!(v);
         }
+        let req = self
+            .auth
+            .authorize(self.http.post(self.sign_url.expose_secret()))
+            .map_err(CaError::Signing)?
+            .json(&body);
         sign_remote(&self.handle, "Vault Transit", async {
-            let mut req = self
-                .http
-                .post(self.sign_url.expose_secret())
-                .header("X-Vault-Token", token.expose_secret())
-                .json(&body);
-            if let Some(ns) = &self.namespace {
-                req = req.header("X-Vault-Namespace", ns);
-            }
             let resp = req
                 .send()
                 .await
@@ -195,5 +193,33 @@ impl CaSigner for VaultTransitSigner {
                 .decode(b64)
                 .map_err(|_| CaError::Signing("invalid base64 in Vault signature".into()))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn token_file_takes_precedence_and_is_reloaded_on_rotation() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let auth = VaultAuth {
+            namespace: Some("example".into()),
+            token: Some("fallback".into()),
+            token_file: Some(file.path().to_str().unwrap().into()),
+        };
+        let http = crate::outbound::client(Duration::from_secs(1)).unwrap();
+        for token in ["first", "second"] {
+            std::fs::write(file.path(), format!("{token}\n")).unwrap();
+            let req = auth
+                .authorize(http.get("https://vault.example"))
+                .unwrap()
+                .build()
+                .unwrap();
+            assert_eq!(req.headers()["X-Vault-Token"], token);
+            assert_eq!(req.headers()["X-Vault-Namespace"], "example");
+        }
+        std::fs::write(file.path(), "  ").unwrap();
+        assert!(auth.read_token().is_err());
     }
 }

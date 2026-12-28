@@ -121,9 +121,11 @@ pub async fn build_authority(
                 mount,
                 key_name,
                 *key_version,
-                namespace.as_deref(),
-                token.as_ref().map(ExposeSecret::expose_secret),
-                token_file.as_deref(),
+                vault::VaultAuth {
+                    namespace: namespace.clone(),
+                    token: token.clone(),
+                    token_file: token_file.clone(),
+                },
                 *timeout_secs,
             )
             .await?;

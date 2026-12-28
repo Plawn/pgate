@@ -2,11 +2,13 @@
 import AppKit
 import LocalAuthentication
 
-guard CommandLine.arguments.count == 3,
+guard (3...4).contains(CommandLine.arguments.count),
       ["verify", "skip"].contains(CommandLine.arguments[1]),
       ["watch", "once"].contains(CommandLine.arguments[2]) else { exit(2) }
 
 let watch = CommandLine.arguments[2] == "watch"
+let prompt = CommandLine.arguments.count == 4
+    ? CommandLine.arguments[3] : "Unlock pyle-agent for database access"
 let parent = getppid()
 func active() -> Bool {
     guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
@@ -35,7 +37,7 @@ if CommandLine.arguments[1] == "verify" {
     context.localizedFallbackTitle = ""
     let policy = LAPolicy.deviceOwnerAuthenticationWithBiometrics
     guard context.canEvaluatePolicy(policy, error: nil), context.biometryType == .touchID else { exit(1) }
-    context.evaluatePolicy(policy, localizedReason: "Unlock pyle-agent for database access") { ok, _ in
+    context.evaluatePolicy(policy, localizedReason: prompt) { ok, _ in
         DispatchQueue.main.async {
             guard ok else { exit(1) }
             ready()

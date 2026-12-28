@@ -24,6 +24,8 @@ pub(crate) struct Policy {
     allow_file_credentials: bool,
     pub require_hardware_key: bool,
     pub require_user_verification: bool,
+    /// Require a separate scoped certificate for every agent lease.
+    pub require_agent_delegation: bool,
     pub stop_on_lock: bool,
     pub max_lifetime_secs: Option<u64>,
     trusted_signers: Option<Vec<String>>,

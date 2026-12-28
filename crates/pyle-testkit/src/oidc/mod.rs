@@ -29,6 +29,8 @@ pub struct State {
     pub device_denied: bool,
     pub locked: bool,
     pub certificates: u32,
+    /// None simulates a legacy server that ignores a requested scope.
+    pub delegation_ttl: Option<Duration>,
     /// What `GET /api/v1/databases` answers.
     pub databases: Value,
     /// What `GET /api/v1/proxy` answers; null for a port nothing listens on.

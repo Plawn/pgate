@@ -32,6 +32,7 @@ pub enum Seen {
 /// and echoes what follows, or refuses it ([`FakePyled::refuse`]).
 pub struct FakePyled {
     pub port: u16,
+    pub client_certs: Arc<Mutex<Vec<Vec<u8>>>>,
     pub cert_pem: String,
     pub seen: Arc<Mutex<Vec<Seen>>>,
     /// The key exchange of each TLS connection, in the order they came.
@@ -70,13 +71,16 @@ impl FakePyled {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let greeting = Arc::new(Mutex::new(WELCOME.to_vec()));
         let key_exchanges = Arc::new(Mutex::new(Vec::new()));
+        let client_certs = Arc::new(Mutex::new(Vec::new()));
+        let certs = client_certs.clone();
         let (record, greet, groups) = (seen.clone(), greeting.clone(), key_exchanges.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let (config, record, groups) = (config.clone(), record.clone(), groups.clone());
+                let certs = certs.clone();
                 let greeting = greet.lock().unwrap().clone();
                 std::thread::spawn(move || {
-                    let _ = Self::serve(stream, config, &record, &groups, &greeting);
+                    let _ = Self::serve(stream, config, &record, &groups, &greeting, &certs);
                 });
             }
         });
@@ -85,6 +89,7 @@ impl FakePyled {
             cert_pem,
             seen,
             key_exchanges,
+            client_certs,
             greeting,
         }
     }
@@ -113,6 +118,7 @@ impl FakePyled {
         seen: &Mutex<Vec<Seen>>,
         key_exchanges: &Mutex<Vec<NamedGroup>>,
         greeting: &[u8],
+        certs: &Mutex<Vec<Vec<u8>>>,
     ) -> std::io::Result<()> {
         let mut request = [0u8; 8];
         tcp.read_exact(&mut request)?;
@@ -122,6 +128,10 @@ impl FakePyled {
 
         let mut length = [0u8; 4];
         tls.read_exact(&mut length)?;
+        certs
+            .lock()
+            .unwrap()
+            .push(tls.conn.peer_certificates().unwrap()[0].to_vec());
         if let Some(group) = tls.conn.negotiated_key_exchange_group() {
             key_exchanges.lock().unwrap().push(group.name());
         }

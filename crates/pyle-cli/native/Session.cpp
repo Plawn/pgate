@@ -47,7 +47,7 @@ static bool pump() {
 }
 
 int main(int argc, char** argv) try {
-    if (argc != 3) return 2;
+    if (argc != 3 && argc != 4) return 2;
     std::string_view mode(argv[1]), watch(argv[2]);
     if ((mode != "verify" && mode != "skip") || (watch != "watch" && watch != "once")) return 2;
     winrt::init_apartment();
@@ -65,7 +65,8 @@ int main(int argc, char** argv) try {
         SetForegroundWindow(window);
         auto factory = winrt::get_activation_factory<UserConsentVerifier, IUserConsentVerifierInterop>();
         winrt::Windows::Foundation::IAsyncOperation<UserConsentVerificationResult> operation{nullptr};
-        winrt::hstring prompt(L"Unlock pyle-agent for database access");
+        auto prompt = argc == 4 ? winrt::to_hstring(std::string_view(argv[3]))
+                                : winrt::hstring(L"Unlock pyle-agent for database access");
         winrt::check_hresult(factory->RequestVerificationForWindowAsync(window,
             static_cast<HSTRING>(winrt::get_abi(prompt)), winrt::guid_of<decltype(operation)>(),
             winrt::put_abi(operation)));

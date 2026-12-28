@@ -20,18 +20,41 @@ impl Drop for Daemon {
 
 #[test]
 fn isolated_login_and_scoped_tunnel_lifetime() {
+    check_tunnel(false);
+}
+
+#[test]
+fn delegated_agent_presents_only_the_requested_scope_over_mtls() {
+    check_tunnel(true);
+}
+
+fn check_tunnel(delegated: bool) {
     let stub = Stub::start();
     let pyled = FakePyled::start(&stub.ca_pem);
     stub.state().proxy = pyled.advertised();
     stub.state().databases = json!([
-        {"name":"demo","roles":["demo_ro","demo_rw"],"read_only_roles":["demo_ro","demo_rw"]},
+        {"name":"demo","roles":["demo_ro","demo_rw","temporary"],
+         "read_only_roles":["demo_ro","temporary"],
+         "temporary":[{"role":"temporary","expires_at":4102444800u64}]},
         {"name":"other","roles":["other_ro"]}
     ]);
-    let home = Home::new("agt");
+    let home = Home::new(if delegated { "delegated" } else { "agt" });
+    let mut args = Vec::new();
+    if delegated {
+        // Even explicitly allow-listed write roles cannot be delegated.
+        args.extend([
+            "--delegate",
+            "--allow",
+            concat!(env!("CARGO_BIN_EXE_pyle"), "=demo:demo_rw"),
+            "--allow",
+            concat!(env!("CARGO_BIN_EXE_pyle"), "=demo:temporary"),
+        ]);
+    }
     let mut daemon = Daemon(
         Command::new(env!("CARGO_BIN_EXE_pyle-agent"))
             .env("PYLE_HOME", &home.0)
             .env("PYLE_KEY_STORE", "memory")
+            .args(args)
             .args([
                 "--server",
                 &stub.url(),
@@ -65,6 +88,7 @@ fn isolated_login_and_scoped_tunnel_lifetime() {
     let list = run(&["agent", "ls", "--json"]);
     assert_success(&list);
     let list: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(list["delegated"], delegated);
     assert_eq!(list["databases"].as_array().unwrap().len(), 1);
     assert_eq!(list["databases"][0]["roles"], json!(["demo_ro"]));
     assert_eq!(list["databases"][0]["read_only_roles"], json!(["demo_ro"]));
@@ -111,6 +135,17 @@ fn isolated_login_and_scoped_tunnel_lifetime() {
         .unwrap();
     assert_fails_with(&rejected, "denied");
     assert!(rejected.stdout.is_empty());
+    assert_eq!(stub.state().certificates, 1);
+    if delegated {
+        // An older gateway returning a parent certificate must never produce a lease.
+        let denied = run(&["agent", "run", "demo", "--role", "demo_ro", "--", "true"]);
+        assert_fails_with(&denied, "denied");
+        stub.state().delegation_ttl = Some(Duration::from_secs(3));
+        stub.state().locked = true;
+        let denied = run(&["agent", "run", "demo", "--role", "demo_ro", "--", "true"]);
+        assert_fails_with(&denied, "denied");
+        stub.state().locked = false;
+    }
     let mut child = home
         .pyle(&[
             "agent",
@@ -140,7 +175,27 @@ fn isolated_login_and_scoped_tunnel_lifetime() {
     };
     let mut client = tunnel.startup(&[("user", "ignored"), ("database", "other")]);
     assert_eq!(read(&mut client, WELCOME.len()), WELCOME);
-    assert_eq!(stub.state().certificates, 1);
+    assert_eq!(stub.state().certificates, if delegated { 3 } else { 1 });
+    let trust = pyle_ca::TrustStore::from_pems([&stub.ca_pem]).unwrap();
+    let seen = trust
+        .verify(
+            &pyled.client_certs.lock().unwrap()[0],
+            std::time::SystemTime::now(),
+        )
+        .unwrap();
+    if delegated {
+        let scope = seen.identity.delegation.unwrap();
+        assert_eq!(scope.database, "demo");
+        assert_eq!(scope.role, "demo_ro");
+        // The listener must release active connections even with the IPC
+        // client still alive. The parent certificate is valid for hours.
+        assert_eq!(std::io::Read::read(&mut client, &mut [0]).unwrap(), 0);
+        assert!(tunnel.child.try_wait().unwrap().is_none());
+        assert_eq!(stub.state().certificates, 3);
+        assert!(seen.not_after.duration_since(seen.issued_at).unwrap() <= Duration::from_secs(300));
+    } else {
+        assert!(seen.identity.delegation.is_none());
+    }
     drop(tunnel.child.stdin.take());
     tunnel.child.wait().unwrap();
     for _ in 0..50 {
@@ -165,7 +220,10 @@ fn monitor_loss_cancels_pending_login_and_active_agent() {
     let stub = Stub::start();
     let pyled = FakePyled::start(&stub.ca_pem);
     stub.state().proxy = pyled.advertised();
-    stub.state().databases = json!([]);
+    stub.state().databases = json!([
+        {"name":"demo","roles":["demo_ro"],"read_only_roles":["demo_ro"]}
+    ]);
+    stub.state().delegation_ttl = Some(Duration::from_secs(300));
     let home = Home::new("monitor");
     fs::create_dir(&home.0).unwrap();
     let agent = home.0.join("pyle-agent");
@@ -174,7 +232,14 @@ fn monitor_loss_cancels_pending_login_and_active_agent() {
     fs::write(
         &monitor,
         r#"#!/bin/sh
-[ "$1" = verify ] && [ "$2" = watch ] || exit 1
+[ "$1" = verify ] || exit 1
+if [ "$2" = once ]; then
+  printf '%s' "$3" > "$PYLE_HOME/prompt"
+  [ -f "$PYLE_HOME/approved" ] || exit 1
+  printf READY
+  exit 0
+fi
+[ "$2" = watch ] || exit 1
 printf READY
 while [ ! -f "$PYLE_HOME/locked" ]; do sleep 0.05; done
 exit 1
@@ -192,6 +257,7 @@ exit 1
                     "--server",
                     &stub.url(),
                     "--no-browser",
+                    "--delegate",
                     "--stop-on-lock",
                     "--require-user-verification",
                     "--allow",
@@ -207,6 +273,22 @@ exit 1
             let mut line = String::new();
             log.read_line(&mut line).unwrap();
             assert!(line.contains("pyle-agent ready"), "{line}");
+            let run = || {
+                home.pyle(&["agent", "run", "demo", "--role", "demo_ro", "--", "true"])
+                    .env("PYLE_AGENT_BIN", &agent)
+                    .output()
+                    .unwrap()
+            };
+            assert_fails_with(&run(), "denied");
+            assert_eq!(
+                fs::read_to_string(home.0.join("prompt")).unwrap(),
+                "Allow 'pyle' to use 'demo' as 'demo_ro' for up to 5 minutes?"
+            );
+            assert_eq!(stub.state().certificates, 1);
+            fs::write(home.0.join("approved"), []).unwrap();
+            assert_success(&run());
+            fs::remove_file(home.0.join("approved")).unwrap();
+            assert_fails_with(&run(), "denied");
         }
         fs::write(&locked, []).unwrap();
         let mut status = None;
@@ -222,7 +304,7 @@ exit 1
             complete
         );
         assert!(!home.0.join("ipc/agent.sock").exists());
-        assert_eq!(stub.state().certificates, u32::from(complete));
+        assert_eq!(stub.state().certificates, 2 * u32::from(complete));
         fs::remove_file(locked).unwrap();
     }
 }

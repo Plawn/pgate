@@ -18,7 +18,7 @@ pub struct Connection {
 }
 enum Guard {
     Local(tokio::task::JoinHandle<std::convert::Infallible>),
-    Agent { _lease: Box<crate::broker::Stream> },
+    Agent { lease: Box<crate::broker::Stream> },
 }
 impl Connection {
     pub(crate) fn from_agent(
@@ -30,8 +30,19 @@ impl Connection {
             address: ([127, 0, 0, 1], port).into(),
             password,
             guard: Guard::Agent {
-                _lease: Box::new(lease),
+                lease: Box::new(lease),
             },
+        }
+    }
+    /// Wait for the listener to stop, including expiry of a delegated lease.
+    pub async fn closed(&mut self) {
+        match &mut self.guard {
+            Guard::Agent { lease } => {
+                let _ = lease.read_u8().await;
+            }
+            Guard::Local(task) => {
+                let _ = task.await;
+            }
         }
     }
     pub fn endpoint(&self) -> std::net::SocketAddr {

@@ -1,4 +1,4 @@
-use super::*;
+use super::{delegation::Delegator, *};
 use crate::{
     Http, Login, oidc, session,
     tunnel::{ApplicationName, Source, Tunnel},
@@ -51,6 +51,15 @@ impl Snapshot {
     pub(super) fn permitted(&self, db: &DatabaseName, role: &RoleName, protocol: Protocol) -> bool {
         let now = unix_secs(SystemTime::now());
         self.expires() > now
+            && self
+                .credentials
+                .certificate
+                .identity
+                .delegation
+                .as_ref()
+                .is_none_or(|scope| {
+                    protocol == Protocol::Postgres && scope.database == *db && scope.role == *role
+                })
             && self.databases.iter().any(|d| {
                 d.name == *db
                     && d.roles.contains(role)
@@ -151,10 +160,17 @@ impl Renewal {
         };
         let mut current = shared.current.write().map_err(|_| fail("agent stopped"))?;
         if let Some(new) = next {
-            if current.credentials.certificate.identity.sub != new.certificate.identity.sub {
+            let previous = &current.credentials.certificate.identity;
+            let next = &new.certificate.identity;
+            if previous.sub != next.sub
+                || (shared.delegator.is_some() && previous.device != next.device)
+            {
                 return Err(fail("agent identity changed"));
             }
             current.credentials = new;
+        }
+        if let Some(delegator) = &shared.delegator {
+            delegator.rotate(tokens.access_token)?;
         }
         current.databases = databases;
         Ok(())
@@ -170,6 +186,7 @@ impl Drop for Renewal {
     }
 }
 struct Shared {
+    delegator: Option<Delegator>,
     grants: Vec<Grant>,
     current: Current,
     server: String,
@@ -177,12 +194,14 @@ struct Shared {
     store: KeyStore,
     session: String,
 }
-fn filtered(dbs: &[DatabaseAccess], grants: &[&Grant]) -> Vec<DatabaseAccess> {
+fn filtered(dbs: &[DatabaseAccess], grants: &[&Grant], delegated: bool) -> Vec<DatabaseAccess> {
     dbs.iter()
         .filter_map(|db| {
             let mut d = db.clone();
-            let allowed =
-                |r: &RoleName| grants.iter().any(|g| g.database == db.name && g.role == *r);
+            let allowed = |r: &RoleName| {
+                (!delegated || delegation::eligible(db, r))
+                    && grants.iter().any(|g| g.database == db.name && g.role == *r)
+            };
             d.roles.retain(allowed);
             d.temporary.retain(|t| d.roles.contains(&t.role));
             d.read_only_roles.retain(|r| d.roles.contains(r));
@@ -193,7 +212,14 @@ fn filtered(dbs: &[DatabaseAccess], grants: &[&Grant]) -> Vec<DatabaseAccess> {
 }
 enum Authorized {
     Access(Access),
-    Open(Box<Tunnel>),
+    Open(Open),
+}
+struct Open {
+    database: DatabaseName,
+    role: RoleName,
+    engine: Engine,
+    protocol: Protocol,
+    application: ApplicationName,
 }
 impl Shared {
     fn authorize(&self, req: Request, app: &ipc::Executable) -> Result<Authorized> {
@@ -212,9 +238,11 @@ impl Shared {
         }
         let snapshot = self.current.read().map_err(|_| deny())?;
         let who = &snapshot.credentials.certificate.identity;
-        let databases = filtered(&snapshot.databases, &grants);
+        let delegated = self.delegator.is_some();
+        let databases = filtered(&snapshot.databases, &grants, delegated);
         if matches!(req, Request::Access) {
             return Ok(Authorized::Access(Access {
+                delegated,
                 databases,
                 username: who.username.to_string(),
                 device: who.device.clone(),
@@ -234,6 +262,7 @@ impl Shared {
             unreachable!()
         };
         if session != self.session
+            || (delegated && protocol != Protocol::Postgres)
             || !databases
                 .iter()
                 .any(|db| db.name == database && db.roles.contains(&role) && db.engine == engine)
@@ -241,16 +270,6 @@ impl Shared {
         {
             return Err(deny());
         }
-        let (host, port, ca) = match self.proxy.endpoints.get(&protocol) {
-            Some(e) => (e.host.clone(), e.port, e.ca.clone()),
-            None if protocol == Protocol::Postgres => (
-                self.proxy.host.clone(),
-                self.proxy.port,
-                self.proxy.ca.clone(),
-            ),
-            None => return Err(deny()),
-        };
-        let endpoint = session::resolve(&self.server, host, port)?;
         let app = app
             .path
             .file_stem()
@@ -261,6 +280,65 @@ impl Shared {
             .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
             .take(40)
             .collect::<String>();
+        Ok(Authorized::Open(Open {
+            database,
+            role,
+            engine,
+            protocol,
+            application: ApplicationName::new(format!("pyle-agent/{label}")).map_err(fail)?,
+        }))
+    }
+
+    fn tunnel(&self, open: Open) -> Result<(Tunnel, Option<tokio::time::Instant>)> {
+        let Open {
+            database,
+            role,
+            engine,
+            protocol,
+            application,
+        } = open;
+        let (host, port, ca) = match self.proxy.endpoints.get(&protocol) {
+            Some(e) => (e.host.clone(), e.port, e.ca.clone()),
+            None if protocol == Protocol::Postgres => (
+                self.proxy.host.clone(),
+                self.proxy.port,
+                self.proxy.ca.clone(),
+            ),
+            None => return Err(fail("protocol unavailable")),
+        };
+        let endpoint = session::resolve(&self.server, host, port)?;
+        let (current, lifetime) = match &self.delegator {
+            None => (self.current.clone(), None),
+            Some(delegator) => {
+                let snapshot = delegator.issue(
+                    &self.server,
+                    self.store,
+                    &self.current,
+                    pyle_common::identity::Delegation {
+                        database: database.clone(),
+                        role: role.clone(),
+                    },
+                )?;
+                let remaining = snapshot
+                    .credentials
+                    .certificate
+                    .not_after
+                    .duration_since(SystemTime::now())
+                    .map_err(|_| fail("delegation expired"))?;
+                (
+                    Arc::new(RwLock::new(snapshot)),
+                    Some(tokio::time::Instant::now() + remaining.min(Duration::from_secs(300))),
+                )
+            }
+        };
+        let subject = current
+            .read()
+            .map_err(|_| fail("agent stopped"))?
+            .credentials
+            .certificate
+            .identity
+            .sub
+            .clone();
         let tunnel = Tunnel {
             database: database.to_string(),
             user: role.to_string(),
@@ -269,60 +347,75 @@ impl Shared {
             host: endpoint.host,
             port: endpoint.port,
             profile_server: self.server.clone(),
-            subject: who.sub.clone(),
+            subject,
             source: Source::Agent(LiveIdentity {
-                current: self.current.clone(),
+                current,
                 ca,
                 database,
                 role,
                 protocol,
             }),
             local_password: None,
-            application: ApplicationName::new(format!("pyle-agent/{label}")).map_err(fail)?,
+            application,
         };
-        Ok(Authorized::Open(Box::new(tunnel)))
+        Ok((tunnel, lifetime))
     }
     async fn serve(self: Arc<Self>, mut stream: Stream) -> Result<()> {
-        let active = tokio::time::timeout(Duration::from_secs(8), async {
-            // Pin peer identity immediately upon accept before reading the frame,
-            // then re-verify after reading to catch execve() identity switches.
-            let peer_before = ipc::peer(&stream).map_err(io);
-            let req = read(&mut stream, 4096).await?;
-            let peer_after = ipc::peer(&stream).map_err(io);
-            // Large signed desktop applications must not block lock notifications.
-            let peer = peer_before.and_then(|before| {
-                let after = peer_after?;
-                if !before.matches(&after) {
-                    return Err(fail("peer executable changed during request"));
-                }
-                Ok(after)
-            });
-            let answer =
-                tokio::task::spawn_blocking(move || peer.and_then(|app| self.authorize(req, &app)))
-                    .await
-                    .map_err(|_| fail("agent authorization failed"))?;
-            let (reply, active) = match answer {
-                Err(_) => (Reply::Denied, None),
-                Ok(Authorized::Access(info)) => (Reply::Access(info), None),
-                Ok(Authorized::Open(tunnel)) => {
-                    let c = tunnel.open_private().await?;
-                    (
-                        Reply::Lease {
-                            port: c.endpoint().port(),
-                            password: c.password().into(),
-                        },
-                        Some(c),
-                    )
-                }
+        let peer = ipc::peer(&stream).map_err(io);
+        let req = tokio::time::timeout(Duration::from_secs(8), read::<Request>(&mut stream, 4096))
+            .await
+            .map_err(|_| fail("agent request timed out"))??;
+        let answer = tokio::time::timeout(Duration::from_secs(115), async {
+            let app = peer?;
+            app.recheck(&stream)?;
+            // Signature checks and device proofs must not block lock notifications.
+            let state = self.clone();
+            let (app, answer) = tokio::task::spawn_blocking(move || {
+                let answer = state.authorize(req, &app);
+                (app, answer)
+            })
+            .await
+            .map_err(|_| fail("agent authorization failed"))?;
+            let open = match answer? {
+                Authorized::Access(info) => return Ok((Reply::Access(info), None)),
+                Authorized::Open(open) => open,
             };
-            send(&mut stream, &reply).await?;
-            Ok::<_, crate::Error>(active)
+            if let Some(delegator) = &self.delegator {
+                tokio::select! {
+                    biased;
+                    _ = stream.read_u8() => return Err(fail("agent client disconnected")),
+                    result = delegator.confirm(&app, &open.database, &open.role) => result?,
+                }
+            }
+            app.recheck(&stream)?;
+            let (tunnel, lifetime) = tokio::task::spawn_blocking(move || self.tunnel(open))
+                .await
+                .map_err(|_| fail("agent authorization failed"))??;
+            app.recheck(&stream)?;
+            let c = tunnel.open_private().await?;
+            Ok::<_, crate::Error>((
+                Reply::Lease {
+                    port: c.endpoint().port(),
+                    password: c.password().into(),
+                },
+                Some((c, lifetime)),
+            ))
         })
-        .await
-        .map_err(|_| fail("agent request timed out"))??;
-        if let Some(lease) = active {
-            // EOF, client death or any further byte releases the private listener.
-            let _ = stream.read_u8().await;
+        .await;
+        let (reply, active) = match answer {
+            Ok(Ok(reply)) => reply,
+            _ => (Reply::Denied, None),
+        };
+        tokio::time::timeout(Duration::from_secs(3), send(&mut stream, &reply))
+            .await
+            .map_err(|_| fail("agent response timed out"))??;
+        if let Some((lease, lifetime)) = active {
+            // A delegated lease never rolls over to a fresh or parent certificate.
+            if let Some(deadline) = lifetime {
+                let _ = tokio::time::timeout_at(deadline, stream.read_u8()).await;
+            } else {
+                let _ = stream.read_u8().await;
+            }
             drop(lease);
         }
         Ok(())
@@ -341,11 +434,19 @@ impl Agent {
     pub async fn start(login: Login, grants: Vec<Grant>) -> Result<Self> {
         Self::start_unlocked(login, grants, Unlock::new(false, false).await?).await
     }
-    pub async fn start_unlocked(
+    pub async fn start_unlocked(login: Login, grants: Vec<Grant>, unlock: Unlock) -> Result<Self> {
+        Self::start_with_delegation(login, grants, unlock, false).await
+    }
+    /// Require one server-scoped certificate per lease. Machine policy can
+    /// enable this mode even for callers of the legacy constructors.
+    pub async fn start_with_delegation(
         login: Login,
         grants: Vec<Grant>,
         mut unlock: Unlock,
+        delegate: bool,
     ) -> Result<Self> {
+        let delegate = delegate || crate::enterprise::policy()?.require_agent_delegation;
+        let verify = unlock.verify;
         if grants.is_empty() {
             return Err(fail("no executable grants"));
         }
@@ -381,6 +482,7 @@ impl Agent {
                 databases,
             }));
             let shared = Arc::new(Shared {
+                delegator: delegate.then(|| Delegator::new(tokens.access_token, verify)),
                 grants,
                 current,
                 server,

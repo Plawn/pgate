@@ -150,13 +150,17 @@ pub fn serve(stream: TcpStream, addr: SocketAddr, state: &Mutex<State>, ca: &Cer
                     },
                     None => Authentication::unknown(),
                 };
-                let identity = identity.with_authentication(authentication);
+                let mut identity = identity.with_authentication(authentication);
+                let ttl = match state.delegation_ttl {
+                    Some(ttl) if !request["delegation"].is_null() => {
+                        identity.delegation =
+                            serde_json::from_value(request["delegation"].clone()).unwrap();
+                        ttl
+                    }
+                    _ => Duration::from_secs(8 * 3600),
+                };
                 let issued = ca
-                    .sign_csr(
-                        request["csr"].as_str().unwrap(),
-                        &identity,
-                        Duration::from_secs(8 * 3600),
-                    )
+                    .sign_csr(request["csr"].as_str().unwrap(), &identity, ttl)
                     .unwrap();
                 state.certificates += 1;
                 let not_after = issued

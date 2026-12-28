@@ -1,5 +1,6 @@
 //! Optional local agent. Only typed access discovery and tunnel leases cross
 //! the IPC boundary. There is deliberately no sign, export or HTTP pass-through.
+mod delegation;
 mod ipc;
 mod service;
 mod workload;
@@ -50,6 +51,9 @@ fn lease_password<S: serde::Serializer>(
 /// Only data the calling executable has been granted.
 #[derive(Serialize, Deserialize)]
 pub struct Access {
+    /// Every lease uses a fresh, non-renewable delegated certificate.
+    #[serde(default)]
+    pub delegated: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<pyle_common::devices::DeviceBinding>,
     pub username: String,
@@ -80,8 +84,10 @@ async fn read<T: serde::de::DeserializeOwned>(stream: &mut Stream, max: usize) -
     stream.read_exact(&mut payload).await.map_err(io)?;
     serde_json::from_slice(&payload).map_err(|_| fail("invalid agent message"))
 }
-async fn request(req: Request) -> Result<(Reply, Stream)> {
-    tokio::time::timeout(Duration::from_secs(10), async {
+async fn request(req: Request, delegated: bool) -> Result<(Reply, Stream)> {
+    // A delegated Open can include a 90-second OS confirmation and device proof.
+    let seconds = if delegated { 125 } else { 10 };
+    tokio::time::timeout(Duration::from_secs(seconds), async {
         let mut s = ipc::connect().await.map_err(|e| {
             fail(format!(
                 "cannot verify pyle-agent ({e}). Check PYLE_AGENT_BIN and start pyle-agent"
@@ -98,7 +104,12 @@ async fn request(req: Request) -> Result<(Reply, Stream)> {
     .map_err(|_| fail("pyle-agent timed out"))?
 }
 pub async fn access() -> Result<Access> {
-    match request(Request::Access).await?.0 {
+    match request(Request::Access, false).await?.0 {
+        Reply::Access(a)
+            if !a.delegated && crate::enterprise::policy()?.require_agent_delegation =>
+        {
+            Err(fail("machine policy requires a delegating pyle-agent"))
+        }
         Reply::Access(a) => Ok(a),
         _ => Err(fail("unexpected agent response")),
     }
@@ -116,13 +127,16 @@ impl Access {
             .find(|db| db.name == *database && db.roles.contains(role))
             .ok_or_else(|| fail("no agent grant for this database and role"))?;
         let protocol = protocol.unwrap_or_else(|| db.engine.default_protocol());
-        let (reply, lease) = request(Request::Open {
-            database: database.clone(),
-            role: role.clone(),
-            engine: db.engine,
-            protocol,
-            session: self.session.clone(),
-        })
+        let (reply, lease) = request(
+            Request::Open {
+                database: database.clone(),
+                role: role.clone(),
+                engine: db.engine,
+                protocol,
+                session: self.session.clone(),
+            },
+            self.delegated,
+        )
         .await?;
         match reply {
             Reply::Lease { port, password } if port > 0 && !password.expose_secret().is_empty() => {

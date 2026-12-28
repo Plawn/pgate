@@ -171,6 +171,13 @@ impl Executable {
             modified,
         })
     }
+    pub fn recheck(&self, stream: &Stream) -> crate::Result<()> {
+        if self.matches(&peer(stream).map_err(super::io)?) {
+            Ok(())
+        } else {
+            Err(crate::fail("peer executable changed during request"))
+        }
+    }
     pub fn matches(&self, other: &Self) -> bool {
         self.path == other.path && self.handle == other.handle && self.modified == other.modified
     }

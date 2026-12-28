@@ -41,7 +41,7 @@ async fn dispatch(action: Action, json: bool) -> Result<()> {
                 println!(
                     "{}",
                     crate::output::versioned(
-                        serde_json::json!({"databases":access.databases,"username":access.username,"expires":access.expires,"key_store":access.key_store})
+                        serde_json::json!({"databases":access.databases,"username":access.username,"expires":access.expires,"key_store":access.key_store,"delegated":access.delegated})
                     )
                 );
             } else {
@@ -76,14 +76,14 @@ async fn dispatch(action: Action, json: bool) -> Result<()> {
         .ok_or_else(|| fail("database not granted by pyle-agent"))?
         .engine;
     let protocol = native.then_some(Protocol::ClickhouseNative);
-    let lease = access.connect(&database, &role, protocol).await?;
+    let mut lease = access.connect(&database, &role, protocol).await?;
     let Some(command) = command else {
         println!("{}  {database}  {role}", lease.endpoint());
         println!("Local password: {}", lease.password());
-        tokio::signal::ctrl_c()
-            .await
-            .map_err(|e| fail(e.to_string()))?;
-        return Ok(());
+        return tokio::select! {
+            result = tokio::signal::ctrl_c() => result.map_err(|e| fail(e.to_string())),
+            _ = lease.closed() => Err(fail("agent tunnel closed. Request a new lease to reconnect")),
+        };
     };
     let opened = Opened {
         label: database.to_string(),

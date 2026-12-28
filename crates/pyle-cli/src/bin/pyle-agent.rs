@@ -17,7 +17,10 @@ struct Args {
     /// Print the login link on stderr instead of opening a browser.
     #[arg(long)]
     no_browser: bool,
-    /// Require Touch ID or Windows Hello before opening the browser.
+    /// Issue a separate read-only PostgreSQL certificate for each lease.
+    #[arg(long)]
+    delegate: bool,
+    /// Require Touch ID or Windows Hello at login and for each delegated lease.
     #[arg(long)]
     require_user_verification: bool,
     /// Close all leases and exit on session lock or loss of the monitor.
@@ -57,7 +60,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         open::that(login.authorization_url())?
     }
-    let agent = Agent::start_unlocked(login, grants, unlock).await?;
+    let agent = Agent::start_with_delegation(login, grants, unlock, args.delegate).await?;
     eprintln!("pyle-agent ready");
     agent
         .run(shutdown(), Duration::from_secs(args.lifetime))

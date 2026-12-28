@@ -12,7 +12,7 @@ pub struct VaultTransitSigner {
     namespace: Option<String>,
     token: Option<secrecy::SecretString>,
     token_file: Option<String>,
-    hash_alg: &'static str,
+    hash_alg: Option<&'static str>,
     http: reqwest::Client,
     handle: tokio::runtime::Handle,
 }
@@ -33,21 +33,18 @@ impl VaultTransitSigner {
         crate::config::validate_https_url("pyle.ca.signer.addr", addr)?;
         let (alg, _) = ca_public_key_info(cert_pem).map_err(|e| format!("Vault CA cert: {e}"))?;
         let hash_alg = if alg == &rcgen::PKCS_ECDSA_P256_SHA256 {
-            "sha2-256"
+            Some("sha2-256")
         } else if alg == &rcgen::PKCS_ECDSA_P384_SHA384 {
-            "sha2-384"
+            Some("sha2-384")
         } else if alg == &rcgen::PKCS_ED25519 {
-            "none"
+            None
         } else {
             return Err("Vault Transit signer supports ECDSA P-256, P-384, or Ed25519".into());
         };
         if token.is_none() && token_file.is_none() {
             return Err("Vault signer requires `token` or `token_file`".into());
         }
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(timeout_secs.max(1)))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
+        let http = crate::outbound::client(Duration::from_secs(timeout_secs.max(1)))
             .map_err(|e| format!("Vault HTTP client: {e}"))?;
 
         let base = addr.trim_end_matches('/');
@@ -160,56 +157,43 @@ impl CaSigner for VaultTransitSigner {
             "input": STANDARD.encode(message),
             "marshaling_algorithm": "asn1",
         });
-        if self.hash_alg != "none" {
-            body["hash_algorithm"] = json!(self.hash_alg);
+        if let Some(hash_alg) = self.hash_alg {
+            body["hash_algorithm"] = json!(hash_alg);
         }
         if let Some(v) = self.key_version {
             body["key_version"] = json!(v);
         }
-        let http = self.http.clone();
-        let url = self.sign_url.clone();
-        let ns = self.namespace.clone();
-        let handle = self.handle.clone();
-        let result =
-            tokio::task::block_in_place(|| {
-                handle.block_on(async move {
-                    let mut req = http
-                        .post(url.expose_secret())
-                        .header("X-Vault-Token", token.expose_secret())
-                        .json(&body);
-                    if let Some(ns) = ns {
-                        req = req.header("X-Vault-Namespace", ns);
-                    }
-                    let resp = req.send().await.map_err(|e| {
-                        CaError::Signing(format!("Vault sign: {}", e.without_url()))
-                    })?;
-                    if !resp.status().is_success() {
-                        return Err(CaError::Signing(format!(
-                            "Vault sign HTTP {}",
-                            resp.status().as_u16()
-                        )));
-                    }
-                    let payload: serde_json::Value = resp.json().await.map_err(|e| {
-                        CaError::Signing(format!("Vault JSON: {}", e.without_url()))
-                    })?;
-                    let sig_str = payload
-                        .pointer("/data/signature")
-                        .and_then(serde_json::Value::as_str)
-                        .ok_or_else(|| {
-                            CaError::Signing("Vault response missing data.signature".into())
-                        })?;
-                    let b64 = sig_str
-                        .rsplit(':')
-                        .next()
-                        .ok_or_else(|| CaError::Signing("malformed Vault signature".into()))?;
-                    STANDARD
-                        .decode(b64)
-                        .map_err(|_| CaError::Signing("invalid base64 in Vault signature".into()))
-                })
-            });
-        if let Err(ref err) = result {
-            tracing::error!(error = %err, "Vault Transit CA signing failed");
-        }
-        result
+        sign_remote(&self.handle, "Vault Transit", async {
+            let mut req = self
+                .http
+                .post(self.sign_url.expose_secret())
+                .header("X-Vault-Token", token.expose_secret())
+                .json(&body);
+            if let Some(ns) = &self.namespace {
+                req = req.header("X-Vault-Namespace", ns);
+            }
+            let resp = req
+                .send()
+                .await
+                .map_err(|e| CaError::Signing(format!("Vault sign: {}", e.without_url())))?;
+            if !resp.status().is_success() {
+                return Err(CaError::Signing(format!(
+                    "Vault sign HTTP {}",
+                    resp.status().as_u16()
+                )));
+            }
+            let payload: serde_json::Value = resp
+                .json()
+                .await
+                .map_err(|e| CaError::Signing(format!("Vault JSON: {}", e.without_url())))?;
+            let sig_str = payload
+                .pointer("/data/signature")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| CaError::Signing("Vault response missing data.signature".into()))?;
+            let b64 = sig_str.rsplit_once(':').map_or(sig_str, |(_, value)| value);
+            STANDARD
+                .decode(b64)
+                .map_err(|_| CaError::Signing("invalid base64 in Vault signature".into()))
+        })
     }
 }

@@ -23,11 +23,7 @@ impl Webhook {
 
     pub fn with_format(url: String, timeout: Duration, format: WebhookFormat) -> Self {
         Self {
-            http: reqwest::Client::builder()
-                .timeout(timeout)
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .unwrap_or_default(),
+            http: crate::outbound::client(timeout).unwrap_or_default(),
             url: url.into(),
             format,
         }

@@ -23,6 +23,7 @@ pub mod locks;
 pub mod mdm;
 pub mod memberships;
 pub mod metrics;
+mod outbound;
 pub mod pem_source;
 pub mod pg;
 pub mod policy;

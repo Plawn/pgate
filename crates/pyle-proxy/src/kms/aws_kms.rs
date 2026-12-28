@@ -14,7 +14,6 @@ use std::time::{Duration, SystemTime};
 pub struct AwsKmsSigner {
     alg: &'static rcgen::SignatureAlgorithm,
     kms_alg: &'static str,
-    is_p384: bool,
     public_key: Vec<u8>,
     key_id: String,
     region: String,
@@ -36,10 +35,10 @@ impl AwsKmsSigner {
             crate::config::validate_https_url("pyle.ca.signer.endpoint_url", ep)?;
         }
         let (alg, _) = ca_public_key_info(cert_pem).map_err(|e| format!("AWS KMS CA cert: {e}"))?;
-        let (kms_alg, is_p384) = if alg == &rcgen::PKCS_ECDSA_P256_SHA256 {
-            ("ECDSA_SHA_256", false)
+        let kms_alg = if alg == &rcgen::PKCS_ECDSA_P256_SHA256 {
+            "ECDSA_SHA_256"
         } else if alg == &rcgen::PKCS_ECDSA_P384_SHA384 {
-            ("ECDSA_SHA_384", true)
+            "ECDSA_SHA_384"
         } else {
             return Err("AWS KMS signer supports ECDSA P-256 or P-384 CA keys".into());
         };
@@ -51,10 +50,7 @@ impl AwsKmsSigner {
         let endpoint = endpoint_url
             .map(|u| u.trim_end_matches('/').to_owned())
             .unwrap_or_else(|| format!("https://kms.{region}.amazonaws.com"));
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(timeout_secs.max(1)))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
+        let http = crate::outbound::client(Duration::from_secs(timeout_secs.max(1)))
             .map_err(|e| format!("AWS KMS HTTP client: {e}"))?;
 
         // Fetch the real KMS public key at boot so `from_signer` proves key match.
@@ -81,7 +77,6 @@ impl AwsKmsSigner {
         Ok(Self {
             alg,
             kms_alg,
-            is_p384,
             public_key,
             key_id: key_id.to_owned(),
             region,
@@ -165,7 +160,7 @@ impl CaSigner for AwsKmsSigner {
 
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, CaError> {
         // Hash locally and use MessageType=DIGEST so certificates > 4096 bytes succeed.
-        let digest: Vec<u8> = if self.is_p384 {
+        let digest: Vec<u8> = if self.alg == &rcgen::PKCS_ECDSA_P384_SHA384 {
             Sha384::digest(message).to_vec()
         } else {
             Sha256::digest(message).to_vec()
@@ -178,36 +173,24 @@ impl CaSigner for AwsKmsSigner {
         }))
         .map_err(|e| CaError::Signing(e.to_string()))?;
 
-        let identity = self.identity.clone();
-        let region = self.region.clone();
-        let endpoint = self.endpoint.clone();
-        let http = self.http.clone();
-        let handle = self.handle.clone();
-
-        let result = tokio::task::block_in_place(|| {
-            handle.block_on(async move {
-                let payload = kms_call(
-                    &http,
-                    &identity,
-                    &region,
-                    endpoint.expose_secret(),
-                    "TrentService.Sign",
-                    body,
-                )
-                .await
-                .map_err(CaError::Signing)?;
-                let b64 = payload
-                    .get("Signature")
-                    .and_then(serde_json::Value::as_str)
-                    .ok_or_else(|| CaError::Signing("AWS KMS response missing Signature".into()))?;
-                STANDARD
-                    .decode(b64)
-                    .map_err(|_| CaError::Signing("invalid base64 in AWS KMS signature".into()))
-            })
-        });
-        if let Err(ref err) = result {
-            tracing::error!(error = %err, "AWS KMS CA signing failed");
-        }
-        result
+        sign_remote(&self.handle, "AWS KMS", async {
+            let payload = kms_call(
+                &self.http,
+                &self.identity,
+                &self.region,
+                self.endpoint.expose_secret(),
+                "TrentService.Sign",
+                body,
+            )
+            .await
+            .map_err(CaError::Signing)?;
+            let b64 = payload
+                .get("Signature")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| CaError::Signing("AWS KMS response missing Signature".into()))?;
+            STANDARD
+                .decode(b64)
+                .map_err(|_| CaError::Signing("invalid base64 in AWS KMS signature".into()))
+        })
     }
 }

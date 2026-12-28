@@ -142,10 +142,7 @@ impl KeycloakDirectory {
             }
             Ok(parsed)
         };
-        let http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(timeout)
-            .build()
+        let http = crate::outbound::client(timeout)
             .map_err(|e| format!("cannot build the Keycloak HTTP client: {e}"))?;
         Ok(Self {
             http,

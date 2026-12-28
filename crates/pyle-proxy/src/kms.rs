@@ -160,6 +160,21 @@ pub async fn build_authority(
     }
 }
 
+/// Bridge the synchronous CaSigner callback to the provider's async HTTP client.
+/// The future completes here and can borrow the signer and its credentials.
+#[cfg(any(feature = "kms-vault", feature = "kms-aws"))]
+fn sign_remote(
+    handle: &tokio::runtime::Handle,
+    provider: &str,
+    request: impl Future<Output = Result<Vec<u8>, CaError>>,
+) -> Result<Vec<u8>, CaError> {
+    let result = tokio::task::block_in_place(|| handle.block_on(request));
+    if let Err(ref err) = result {
+        tracing::error!(error = %err, "{provider} CA signing failed");
+    }
+    result
+}
+
 /// Extracts the raw BIT STRING public key bytes from a DER-encoded SubjectPublicKeyInfo.
 #[cfg(any(feature = "kms-vault", feature = "kms-aws"))]
 fn spki_der_to_raw_key(spki_der: &[u8]) -> Result<Vec<u8>, String> {

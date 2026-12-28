@@ -110,10 +110,7 @@ pub struct HttpMdmProvider {
 
 impl HttpMdmProvider {
     pub fn new(settings: HttpMdmSettings) -> Result<Self, MdmError> {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(settings.timeout_secs))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
+        let http = crate::outbound::client(Duration::from_secs(settings.timeout_secs))
             .map_err(|e| MdmError(format!("http client: {e}")))?;
         Ok(Self { settings, http })
     }

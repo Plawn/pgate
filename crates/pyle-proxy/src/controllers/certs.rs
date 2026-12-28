@@ -199,6 +199,31 @@ impl CertsController {
                     "device refused"
                 );
             })?;
+        // A delegation names its exact destination at issuance. Enforce the
+        // same device posture here and again at SQL startup and during use.
+        if let Some(scope) = &request.delegation
+            && !store
+                .device_allowed(
+                    &identity.clone().with_device(device.clone()),
+                    scope.database.as_str(),
+                    scope.role.as_str(),
+                )
+                .await
+        {
+            METRICS.certs_refused.with_label_values(&["device"]).inc();
+            tracing::warn!(
+                target: "pyle::audit",
+                event = "delegation_refused",
+                reason = "device",
+                sub = %identity.sub,
+                database = %scope.database,
+                role = %scope.role,
+                "device does not meet delegation requirements"
+            );
+            return Err(HttpError::forbidden(
+                "device does not meet delegation requirements",
+            ));
+        }
         // Re-check locks after async attestation/device steps to close the
         // concurrent-lock race window, and strip any groups withdrawn since
         // this JWT was issued so a stale token cannot mint a fresh cert with

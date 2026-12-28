@@ -2,6 +2,8 @@
 #[path = "common/audit_rotation.rs"]
 mod audit_rotation;
 mod common;
+#[path = "common/managed_lease.rs"]
+mod managed_lease;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use common::fake_pg::{FakePostgres, Script};
@@ -49,7 +51,9 @@ async fn request(
 }
 
 #[r2e::test(app=PyledApp, with=|b| b
-    .override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::targets())
+    .override_bean(common::user_ca()).override_bean(common::pg_tls()).override_bean(common::scoped_targets())
+    .override_bean(managed_lease::verifier())
+    .override_config_value("pyle.devices.mdm.max_posture_age_secs",3600)
     .override_config_value("pyle.store.url",std::env::var("PYLE_TEST_STORE_URL").unwrap())
     .override_config_value("pyle.devices.mode","manual")
     .override_config_value("pyle.devices.max_per_user",2)
@@ -73,7 +77,10 @@ async fn enrollment_and_selective_revocation(
     let user = token("alice", &[]);
     let admin = token("carol", &["pyle-admin"]);
     let target = FakePostgres::start(Script::Echo).await;
-    let targets = Targets::new([target.target("demo")]);
+    let mut demo = target.target("demo");
+    demo.read_only_roles
+        .push(pyle_common::RoleName::of("demo_ro"));
+    let targets = Targets::new([demo]);
     let policy = policy(&targets);
     let locks = Locks::new(store.clone(), Duration::from_secs(30));
     locks.resync().await.unwrap();
@@ -237,5 +244,6 @@ async fn enrollment_and_selective_revocation(
         server.sessions.local().is_empty()
     })
     .await;
+    managed_lease::exercise(&app, &server, &user, &devices[1].2, &format!("alice-{tag}")).await;
     server.shutdown.cancel();
 }

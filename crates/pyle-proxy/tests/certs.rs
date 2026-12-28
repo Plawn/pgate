@@ -369,26 +369,8 @@ async fn workload_certificate_is_limited_to_the_run(
     assert!(cert.not_after.duration_since(UNIX_EPOCH).unwrap().as_secs() <= now_secs() + 300);
 }
 
-fn scoped_targets() -> pyle_proxy::pg::upstream::Targets {
-    use pyle_proxy::{
-        config::{DatabaseSettings, RoleSettings},
-        pg::upstream::{Target, Targets},
-    };
-    let mut demo = DatabaseSettings::plaintext("127.0.0.1", 1);
-    for name in ["demo_ro", "demo_rw"] {
-        demo.roles.insert(
-            pyle_common::RoleName::of(name),
-            RoleSettings {
-                read_only: name == "demo_ro",
-                ..Default::default()
-            },
-        );
-    }
-    Targets::new([Target::new(&pyle_common::DatabaseName::of("demo"), &demo, None).unwrap()])
-}
-
 #[r2e::test(app=PyledApp,with=|b| b.override_bean(common::user_ca())
-    .override_bean(common::pg_tls()).override_bean(scoped_targets()).override_bean(common::store()))]
+    .override_bean(common::pg_tls()).override_bean(common::scoped_targets()).override_bean(common::store()))]
 async fn delegated_identity_loses_admin_and_is_bounded_by_parent(
     app: TestApp,
     jwt: TestJwt,

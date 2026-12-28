@@ -77,10 +77,23 @@ pub fn lock(sub: &str) -> LockInfo {
 /// `demo_rw`) with nothing behind it: a test boot reads no CA bundle from the
 /// disk, and the development policy still validates against it.
 pub fn targets() -> Targets {
+    demo_targets(false)
+}
+
+pub fn scoped_targets() -> Targets {
+    demo_targets(true)
+}
+
+fn demo_targets(read_only: bool) -> Targets {
     let mut demo = DatabaseSettings::plaintext("127.0.0.1", 1);
     for role in ["demo_ro", "demo_rw"] {
-        demo.roles
-            .insert(pyle_common::RoleName::of(role), RoleSettings::default());
+        demo.roles.insert(
+            pyle_common::RoleName::of(role),
+            RoleSettings {
+                read_only: read_only && role == "demo_ro",
+                ..Default::default()
+            },
+        );
     }
     Targets::new([Target::new(&pyle_common::DatabaseName::of("demo"), &demo, None).unwrap()])
 }

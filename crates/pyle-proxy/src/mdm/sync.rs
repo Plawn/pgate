@@ -1,7 +1,7 @@
 //! Background posture synchronization loop for MDM-verified devices,
 //! coordinated across replicas via a PostgreSQL distributed lease.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use r2e::prelude::*;
 
@@ -31,34 +31,15 @@ pub async fn apply_posture(
     posture: &DevicePosture,
     obs: PostureObservation<'_>,
 ) -> Result<Option<(usize, usize)>, crate::store::StoreError> {
-    let (status, reason) = match posture {
-        DevicePosture::Compliant { .. } => ("compliant", None),
-        DevicePosture::NonCompliant { reason } => ("quarantined", Some(reason.as_str())),
-        DevicePosture::Unenrolled => ("quarantined", Some("device unenrolled from MDM")),
-    };
-    let observed_at = obs.observed_at.unwrap_or_else(|| {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0)
-    });
     let Some(affected) = store
-        .update_device_posture_by_serial(
-            serial,
-            status,
-            reason,
-            source,
-            observed_at,
-            obs.version,
-            obs.event_id,
-        )
+        .update_device_posture_by_serial(serial, posture, source, obs)
         .await?
     else {
         return Ok(None);
     };
 
     let mut closed = 0;
-    if status == "quarantined" {
+    if let Some(reason) = posture.quarantine_reason() {
         for device_id in &affected {
             closed += sessions.close_device(device_id, None);
         }
@@ -69,7 +50,7 @@ pub async fn apply_posture(
             mdm_serial = serial,
             devices = affected.len(),
             sessions_closed = closed,
-            reason = reason.unwrap_or("non-compliant"),
+            reason,
             "MDM device quarantined"
         );
     } else {

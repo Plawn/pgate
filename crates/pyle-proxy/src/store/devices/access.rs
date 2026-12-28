@@ -2,6 +2,7 @@ use crate::devices::Mode;
 use crate::store::{Store, StoreError};
 use pyle_common::Identity;
 use std::time::Duration;
+
 impl Store {
     pub(crate) async fn device_allowed(&self, user: &Identity, db: &str, role: &str) -> bool {
         let req = self.devices.effective_requirements(db, role);
@@ -15,11 +16,7 @@ impl Store {
             return false;
         }
         if self.devices.mode == Mode::Preapproved
-            && !self
-                .devices
-                .preapproved
-                .get(user.sub.as_str())
-                .is_some_and(|ids| ids.contains(&device.id))
+            && !self.devices.is_preapproved(user.sub.as_str(), &device.id)
         {
             return false;
         }

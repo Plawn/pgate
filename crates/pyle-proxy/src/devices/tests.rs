@@ -33,16 +33,23 @@ fn policies_use_the_granted_role_and_reject_misconfiguration() {
     s.devices.validate(&s).unwrap();
     assert!(s.devices.accepts_legacy());
     assert_eq!(
-        s.devices.requirement("demo", "writer"),
-        Requirement::Attested
+        s.devices.effective_requirements("demo", "writer"),
+        EffectiveRequirements {
+            approved: true,
+            mdm: false,
+            tpm: true
+        }
     );
     assert_eq!(
-        s.devices.requirement("demo", "reader"),
-        Requirement::Approved
+        s.devices.effective_requirements("demo", "reader"),
+        EffectiveRequirements {
+            approved: true,
+            ..Default::default()
+        }
     );
     assert_eq!(
-        s.devices.requirement("other", "writer"),
-        Requirement::Optional
+        s.devices.effective_requirements("other", "writer"),
+        EffectiveRequirements::default()
     );
     s.devices.default = Requirement::Approved;
     assert!(!s.devices.accepts_legacy());
@@ -88,4 +95,28 @@ async fn legacy_certificates_and_store_outages() {
     });
     assert!(!store.device_allowed(&user, "demo", "writer").await);
     assert!(!store.device_allowed(&user, "other", "reader").await);
+}
+
+#[test]
+fn managed_and_attested_are_cumulative_in_either_order() {
+    let both = EffectiveRequirements {
+        approved: true,
+        mdm: true,
+        tpm: true,
+    };
+    for (db, role) in [
+        (Requirement::Managed, Requirement::Attested),
+        (Requirement::Attested, Requirement::Managed),
+    ] {
+        let mut settings = settings().devices;
+        let rule = settings.databases.get_mut("demo").unwrap();
+        rule.require = Some(db);
+        rule.roles.insert(RoleName::of("writer"), role);
+        assert_eq!(settings.effective_requirements("demo", "writer"), both);
+        settings.mode = Mode::Disabled;
+        assert_eq!(
+            settings.effective_requirements("demo", "writer"),
+            EffectiveRequirements::default()
+        );
+    }
 }

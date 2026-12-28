@@ -9,7 +9,7 @@
 use super::webhook::{decode_hex, signature};
 use crate::locks::unix_now;
 
-use pyle_common::devices::MdmEvent;
+use pyle_common::devices::{MdmEvent, MdmEventStatus};
 use r2e::prelude::*;
 use ring::hmac;
 use serde::Serialize;
@@ -69,23 +69,18 @@ impl MdmController {
         if serial.is_empty() || serial.len() > 128 || serial.chars().any(char::is_control) {
             return Err(HttpError::bad_request("invalid device serial"));
         }
-        let posture = match event.status.as_str() {
-            "compliant" => DevicePosture::Compliant {
+        let posture = match event.status {
+            MdmEventStatus::Compliant => DevicePosture::Compliant {
                 os_version: event.os_version,
                 disk_encrypted: event.disk_encrypted,
             },
-            "non_compliant" => DevicePosture::NonCompliant {
+            MdmEventStatus::NonCompliant => DevicePosture::NonCompliant {
                 reason: event
                     .reason
                     .filter(|r| !r.trim().is_empty())
                     .unwrap_or_else(|| "device reported non-compliant by MDM webhook".into()),
             },
-            "unenrolled" => DevicePosture::Unenrolled,
-            _ => {
-                return Err(HttpError::bad_request(
-                    "status must be compliant, non_compliant, or unenrolled",
-                ));
-            }
+            MdmEventStatus::Unenrolled => DevicePosture::Unenrolled,
         };
 
         let obs = PostureObservation {
@@ -104,17 +99,13 @@ impl MdmController {
         .await
         .map_err(crate::devices::unavailable)?;
 
-        let posture_label = match posture {
-            DevicePosture::Compliant { .. } => "compliant",
-            DevicePosture::NonCompliant { .. } | DevicePosture::Unenrolled => "quarantined",
-        };
         let (applied, devices_updated, sessions_closed) = match outcome {
             Some((u, c)) => (true, u, c),
             None => (false, 0, 0),
         };
         Ok(Json(MdmEventOutcome {
             serial: serial.to_owned(),
-            posture: posture_label.into(),
+            posture: posture.status().into(),
             applied,
             devices_updated,
             sessions_closed,
@@ -165,6 +156,17 @@ fn authorize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn webhook_status_uses_the_mdm_wire_names() {
+        for status in ["compliant", "non_compliant", "unenrolled"] {
+            let input = serde_json::json!({"serial":"test", "status":status});
+            let event: MdmEvent = serde_json::from_value(input).unwrap();
+            assert_eq!(serde_json::to_value(event.status).unwrap(), status);
+        }
+        let invalid = serde_json::json!({"serial":"test", "status":"unknown"});
+        assert!(serde_json::from_value::<MdmEvent>(invalid).is_err());
+    }
 
     #[test]
     fn authorizes_timestamped_hmac_and_rejects_replay() {

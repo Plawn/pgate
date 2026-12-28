@@ -1,11 +1,29 @@
 use crate::store::{Store, StoreError};
 
-use crate::devices::Mode;
+use crate::devices::{Enrollment, Mode};
 use crate::mdm::VerifiedMdmProof;
 use pyle_common::{
     Identity,
     devices::{DeviceBinding, DeviceProof},
 };
+
+#[derive(Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+enum Status {
+    Approved,
+    Pending,
+    Revoked,
+}
+
+impl Status {
+    fn enrollment(self, created: bool) -> Enrollment {
+        match self {
+            Self::Approved => Enrollment::Approved { created },
+            Self::Pending => Enrollment::Pending { created },
+            Self::Revoked => Enrollment::Revoked,
+        }
+    }
+}
 
 impl Store {
     pub(crate) async fn device_challenge(&self, sub: &str, nonce: &[u8]) -> Result<(), StoreError> {
@@ -42,7 +60,7 @@ impl Store {
         binding: &DeviceBinding,
         proof: &DeviceProof,
         mdm: Option<&VerifiedMdmProof>,
-    ) -> Result<(String, bool), StoreError> {
+    ) -> Result<Enrollment, StoreError> {
         let sub = user.sub.as_str();
         let id = &binding.id;
         let mdm_serial = mdm.map(|m| m.serial.as_str());
@@ -53,8 +71,9 @@ impl Store {
             .bind(sub)
             .execute(&mut *tx)
             .await?;
-        let existing: Option<(String, String, Option<String>, String)> = sqlx::query_as(
-            "SELECT sub,status,mdm_serial,posture_status FROM pgate_devices WHERE id=$1 FOR UPDATE",
+        let existing: Option<(String, Status, Option<String>, bool)> = sqlx::query_as(
+            "SELECT sub, status, mdm_serial, posture_status='quarantined'
+             FROM pgate_devices WHERE id=$1 FOR UPDATE",
         )
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -62,57 +81,59 @@ impl Store {
 
         // Check independent hardware posture table so quarantine survives key rotations
         // and events received before first enrollment.
-        let hardware_posture: Option<(String, Option<String>)> = if let Some(serial) = mdm_serial {
-            sqlx::query_as(
-                "SELECT posture_status, posture_reason FROM pgate_mdm_posture WHERE mdm_serial=$1",
+        if let Some(serial) = mdm_serial
+            && sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM pgate_mdm_posture
+                               WHERE mdm_serial=$1 AND posture_status='quarantined')",
             )
             .bind(serial)
-            .fetch_optional(&mut *tx)
+            .fetch_one(&mut *tx)
             .await?
-        } else {
-            None
-        };
-        if hardware_posture
-            .as_ref()
-            .is_some_and(|(st, _)| st == "quarantined")
         {
-            return Ok(("quarantined".into(), false));
+            return Ok(Enrollment::Quarantined);
         }
 
-        let preapproved = self
-            .devices
-            .preapproved
-            .get(sub)
-            .is_some_and(|ids| ids.contains(id));
-        if let Some((owner, mut status, existing_serial, posture_status)) = existing {
-            if owner != sub || status == "revoked" {
-                return Ok(("revoked".into(), false));
+        let preapproved = self.devices.is_preapproved(sub, id);
+        let unlisted = self.devices.mode == Mode::Preapproved && !preapproved;
+        if let Some((owner, mut status, existing_serial, quarantined)) = existing {
+            if owner != sub || status == Status::Revoked {
+                return Ok(Enrollment::Revoked);
             }
-            if posture_status == "quarantined" {
-                return Ok(("quarantined".into(), false));
+            if quarantined {
+                return Ok(Enrollment::Quarantined);
             }
             if let (Some(prev), Some(curr)) = (existing_serial.as_deref(), mdm_serial)
                 && prev != curr
             {
-                return Ok(("serial_mismatch".into(), false));
+                return Ok(Enrollment::SerialMismatch);
             }
-            if self.devices.mode == Mode::Preapproved && !preapproved {
-                return Ok(("unlisted".into(), false));
+            if unlisted {
+                return Ok(Enrollment::Unlisted);
             }
-            if status == "pending"
+            if status == Status::Pending
                 && (preapproved || (self.devices.mode == Mode::Managed && binding.mdm_verified))
             {
-                status = "approved".into();
+                status = Status::Approved;
                 let author = if preapproved {
                     "pyle.devices.preapproved"
                 } else {
                     "pyle.devices.mdm"
                 };
-                sqlx::query("UPDATE pgate_devices SET status='approved',decided_by=$2,decided_at=now(),reason='automatic' WHERE id=$1")
-                    .bind(id).bind(author).execute(&mut *tx).await?;
+                sqlx::query(
+                    "UPDATE pgate_devices SET status='approved', decided_by=$2,
+                     decided_at=now(), reason='automatic' WHERE id=$1",
+                )
+                .bind(id)
+                .bind(author)
+                .execute(&mut *tx)
+                .await?;
             }
             sqlx::query(
-                "UPDATE pgate_devices SET last_seen=now(),username=$2,label=$3,os=$4,version=$5,key_store=$6,tpm_attested=$7,mdm_verified=$8,mdm_serial=COALESCE(mdm_serial,$9),mdm_cert_fingerprint=COALESCE($10,mdm_cert_fingerprint) WHERE id=$1",
+                "UPDATE pgate_devices SET last_seen=now(), username=$2, label=$3, os=$4,
+                     version=$5, key_store=$6, tpm_attested=$7, mdm_verified=$8,
+                     mdm_serial=COALESCE(mdm_serial,$9),
+                     mdm_cert_fingerprint=COALESCE($10,mdm_cert_fingerprint)
+                 WHERE id=$1",
             )
             .bind(id)
             .bind(user.username.as_str())
@@ -127,10 +148,10 @@ impl Store {
             .execute(&mut *tx)
             .await?;
             tx.commit().await?;
-            return Ok((status, false));
+            return Ok(status.enrollment(false));
         }
-        if self.devices.mode == Mode::Preapproved && !preapproved {
-            return Ok(("unlisted".into(), false));
+        if unlisted {
+            return Ok(Enrollment::Unlisted);
         }
         if let Some(limit) = self.devices.max_per_user {
             let count: i64 = sqlx::query_scalar(
@@ -140,16 +161,18 @@ impl Store {
             .fetch_one(&mut *tx)
             .await?;
             if count >= i64::from(limit.get()) {
-                return Ok(("limit".into(), false));
+                return Ok(Enrollment::LimitReached);
             }
         }
         let status = if self.devices.mode == Mode::Manual && !preapproved {
-            "pending"
+            Status::Pending
         } else {
-            "approved"
+            Status::Approved
         };
         sqlx::query(
-            "INSERT INTO pgate_devices (id,sub,username,label,os,version,key_store,tpm_attested,mdm_verified,mdm_serial,mdm_cert_fingerprint,status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+            "INSERT INTO pgate_devices (id,sub,username,label,os,version,key_store,
+                 tpm_attested,mdm_verified,mdm_serial,mdm_cert_fingerprint,status)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
         )
         .bind(id)
         .bind(sub)
@@ -166,6 +189,6 @@ impl Store {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok((status.into(), true))
+        Ok(status.enrollment(true))
     }
 }

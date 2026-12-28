@@ -9,6 +9,26 @@ use r2e::prelude::*;
 use ring::signature::{ED25519, UnparsedPublicKey};
 use sha2::{Digest, Sha256};
 
+pub(crate) enum Enrollment {
+    Approved { created: bool },
+    Pending { created: bool },
+    Quarantined,
+    SerialMismatch,
+    LimitReached,
+    Unlisted,
+    Revoked,
+}
+
+impl Enrollment {
+    fn created_status(&self) -> Option<&'static str> {
+        match self {
+            Self::Approved { created: true } => Some("approved"),
+            Self::Pending { created: true } => Some("pending"),
+            _ => None,
+        }
+    }
+}
+
 pub async fn challenge(store: &Store, sub: &str) -> Result<DeviceChallenge, HttpError> {
     let mut nonce = [0u8; 32];
     getrandom::fill(&mut nonce).map_err(unavailable)?;
@@ -95,11 +115,11 @@ pub async fn bind(
         mdm_verified: verified_mdm.is_some(),
         mdm_serial: verified_mdm.as_ref().map(|m| m.serial.clone()),
     };
-    let (status, created) = store
+    let enrollment = store
         .enroll(user, &binding, proof, verified_mdm.as_ref())
         .await
         .map_err(unavailable)?;
-    if created {
+    if let Some(status) = enrollment.created_status() {
         tracing::info!(
             target: "pyle::audit",
             event = "device_enrolled",
@@ -113,26 +133,26 @@ pub async fn bind(
             "device enrolled"
         );
     }
-    match status.as_str() {
-        "approved" => Ok(Some(binding)),
-        "pending" => Err(HttpError::forbidden(format!(
+    match enrollment {
+        Enrollment::Approved { .. } => Ok(Some(binding)),
+        Enrollment::Pending { .. } => Err(HttpError::forbidden(format!(
             "device {} awaits administrator approval",
             binding.id
         ))),
-        "quarantined" => Err(HttpError::forbidden(format!(
+        Enrollment::Quarantined => Err(HttpError::forbidden(format!(
             "device {} is quarantined by MDM posture policy",
             binding.id
         ))),
-        "serial_mismatch" => Err(HttpError::forbidden(format!(
+        Enrollment::SerialMismatch => Err(HttpError::forbidden(format!(
             "device {} presented a different MDM hardware serial than enrolled",
             binding.id
         ))),
-        "limit" => Err(HttpError::forbidden("active device limit reached")),
-        "unlisted" => Err(HttpError::forbidden(format!(
+        Enrollment::LimitReached => Err(HttpError::forbidden("active device limit reached")),
+        Enrollment::Unlisted => Err(HttpError::forbidden(format!(
             "device {} is not preapproved",
             binding.id
         ))),
-        _ => Err(HttpError::forbidden("device revoked or unavailable")),
+        Enrollment::Revoked => Err(HttpError::forbidden("device revoked or unavailable")),
     }
 }
 

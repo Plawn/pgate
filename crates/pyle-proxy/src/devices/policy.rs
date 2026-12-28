@@ -15,7 +15,7 @@ pub enum Mode {
     Attested,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Deserialize, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Requirement {
     Optional,
@@ -63,40 +63,51 @@ pub struct EffectiveRequirements {
     pub tpm: bool,
 }
 
+impl Requirement {
+    fn weakens(self, base: Self) -> bool {
+        match self {
+            Self::Optional => base != Self::Optional,
+            Self::Approved => matches!(base, Self::Managed | Self::Attested),
+            Self::Managed | Self::Attested => false,
+        }
+    }
+}
+
+impl EffectiveRequirements {
+    fn include(&mut self, level: Requirement) {
+        self.approved |= level != Requirement::Optional;
+        self.mdm |= level == Requirement::Managed;
+        self.tpm |= level == Requirement::Attested;
+    }
+}
+
 impl DeviceSettings {
-    pub fn effective_requirements(&self, db: &str, role: &str) -> EffectiveRequirements {
-        if !self.enabled() {
-            return EffectiveRequirements::default();
-        }
+    fn minimum(&self) -> EffectiveRequirements {
         let mut req = EffectiveRequirements::default();
-        let mut add = |level: Requirement| match level {
-            Requirement::Optional => {}
-            Requirement::Approved => req.approved = true,
-            Requirement::Managed => {
-                req.approved = true;
-                req.mdm = true;
-            }
-            Requirement::Attested => {
-                req.approved = true;
-                req.tpm = true;
-            }
-        };
-        if self.mode == Mode::Managed {
-            add(Requirement::Managed);
-        }
-        if self.mode == Mode::Attested {
-            add(Requirement::Attested);
-        }
-        if let Some(rule) = self.databases.get(db) {
-            let base = rule.require.unwrap_or(self.default);
-            add(base);
-            if let Some(&role_req) = rule.roles.get(role) {
-                add(role_req);
-            }
-        } else {
-            add(self.default);
+        match self.mode {
+            Mode::Managed => req.include(Requirement::Managed),
+            Mode::Attested => req.include(Requirement::Attested),
+            _ => {}
         }
         req
+    }
+
+    pub fn effective_requirements(&self, db: &str, role: &str) -> EffectiveRequirements {
+        let mut req = self.minimum();
+        if self.enabled() {
+            let rule = self.databases.get(db);
+            req.include(rule.and_then(|r| r.require).unwrap_or(self.default));
+            if let Some(level) = rule.and_then(|r| r.roles.get(role)) {
+                req.include(*level);
+            }
+        }
+        req
+    }
+
+    pub(crate) fn is_preapproved(&self, sub: &str, device_id: &str) -> bool {
+        self.preapproved
+            .get(sub)
+            .is_some_and(|ids| ids.iter().any(|id| id == device_id))
     }
 
     pub fn enabled(&self) -> bool {
@@ -134,65 +145,39 @@ impl DeviceSettings {
                 return Err("invalid device preapproval".into());
             }
         }
-        let mut attested = self.default == Requirement::Attested || self.mode == Mode::Attested;
-        let mut managed = self.default == Requirement::Managed || self.mode == Mode::Managed;
+        let mut required = self.minimum();
+        required.include(self.default);
         for (db, rule) in &self.databases {
             let target = s
                 .databases
                 .get(db)
                 .ok_or_else(|| format!("unknown device policy database {db}"))?;
             let base = rule.require.unwrap_or(self.default);
-            attested |= base == Requirement::Attested;
-            managed |= base == Requirement::Managed;
+            required.include(base);
             for (role, level) in &rule.roles {
                 if !target.roles.contains_key(role) {
                     return Err(format!("unknown role {role} on {db}"));
                 }
-                if *level < base
-                    && !matches!(
-                        (base, *level),
-                        (Requirement::Attested, Requirement::Managed)
-                            | (Requirement::Managed, Requirement::Attested)
-                    )
-                {
+                if level.weakens(base) {
                     return Err(format!(
                         "role {db}/{role} weakens the database device requirement"
                     ));
                 }
-                attested |= *level == Requirement::Attested;
-                managed |= *level == Requirement::Managed;
+                required.include(*level);
             }
         }
-        if attested && self.tpm_enrollment.is_none() && s.api.tpm_enrollment.is_none() {
+        if required.tpm && self.tpm_enrollment.is_none() && s.api.tpm_enrollment.is_none() {
             return Err("attested device rules require a TPM enrollment registry".into());
         }
-        if managed && !self.mdm.has_ca() {
+        if required.mdm && !self.mdm.has_ca() {
             return Err("managed device rules require pyle.devices.mdm.ca_certs".into());
         }
         Ok(())
     }
 
-    pub fn requirement(&self, db: &str, role: &str) -> Requirement {
-        if !self.enabled() {
-            return Requirement::Optional;
-        }
-        if self.mode == Mode::Attested {
-            return Requirement::Attested;
-        }
-        let specific = self
-            .databases
-            .get(db)
-            .and_then(|r| r.roles.get(role).copied().or(r.require))
-            .unwrap_or(self.default);
-        if self.mode == Mode::Managed {
-            specific.max(Requirement::Managed)
-        } else {
-            specific
-        }
-    }
     pub fn accepts_legacy(&self) -> bool {
         !self.enabled()
-            || (!matches!(self.mode, Mode::Attested | Mode::Managed)
+            || (!self.minimum().approved
                 && (self.default == Requirement::Optional
                     || self
                         .databases

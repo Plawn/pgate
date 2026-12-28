@@ -20,6 +20,24 @@ pub enum DevicePosture {
     Unenrolled,
 }
 
+impl DevicePosture {
+    pub(crate) fn quarantine_reason(&self) -> Option<&str> {
+        match self {
+            Self::Compliant { .. } => None,
+            Self::NonCompliant { reason } => Some(reason),
+            Self::Unenrolled => Some("device unenrolled from MDM"),
+        }
+    }
+
+    pub(crate) fn status(&self) -> &'static str {
+        if self.quarantine_reason().is_some() {
+            "quarantined"
+        } else {
+            "compliant"
+        }
+    }
+}
+
 /// The MDM did not answer or returned an unreadable payload.
 /// Never a reason to quarantine on its own.
 #[derive(Debug, thiserror::Error)]

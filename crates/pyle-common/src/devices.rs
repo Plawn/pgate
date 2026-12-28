@@ -116,13 +116,20 @@ pub struct Device {
     pub reason: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MdmEventStatus {
+    Compliant,
+    NonCompliant,
+    Unenrolled,
+}
+
 /// Generic push payload accepted by `POST /api/v1/mdm/events`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MdmEvent {
     pub serial: String,
-    /// `"compliant"`, `"non_compliant"`, or `"unenrolled"`.
-    pub status: String,
+    pub status: MdmEventStatus,
     #[serde(default)]
     pub reason: Option<String>,
     #[serde(default)]

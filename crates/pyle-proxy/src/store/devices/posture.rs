@@ -1,20 +1,25 @@
+use crate::mdm::{DevicePosture, sync::PostureObservation};
 use crate::store::{LOCKS_CHANNEL, Store, StoreError};
 
 impl Store {
     /// Persists posture into `pgate_mdm_posture` (keyed by hardware `serial`)
     /// with replay deduplication and monotonic ordering, and propagates to all
     /// matching `pgate_devices`. Returns `Ok(None)` if stale or duplicate.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn update_device_posture_by_serial(
         &self,
         serial: &str,
-        posture_status: &str,
-        reason: Option<&str>,
+        posture: &DevicePosture,
         source: &str,
-        observed_at: i64,
-        version: Option<i64>,
-        event_id: Option<&str>,
+        observation: PostureObservation<'_>,
     ) -> Result<Option<Vec<String>>, StoreError> {
+        let PostureObservation {
+            event_id,
+            observed_at,
+            version,
+        } = observation;
+        let observed_at = observed_at.unwrap_or_else(|| crate::locks::unix_now() as i64);
+        let posture_status = posture.status();
+        let reason = posture.quarantine_reason();
         let mut tx = self.pool()?.begin().await?;
         if let Some(eid) = event_id {
             let inserted = sqlx::query(
@@ -82,7 +87,7 @@ impl Store {
         .bind(observed_at as f64)
         .fetch_all(&mut *tx)
         .await?;
-        if posture_status == "quarantined" {
+        if reason.is_some() {
             for (_, sub) in &rows {
                 sqlx::query("SELECT pg_notify($1,$2)")
                     .bind(LOCKS_CHANNEL)

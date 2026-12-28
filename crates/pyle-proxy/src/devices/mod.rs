@@ -7,6 +7,7 @@ mod policy;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use enrollment::Enrollment;
 pub use enrollment::{bind, challenge};
 pub use inventory::{decide, inventory, unavailable};
 pub use policy::{DeviceSettings, EffectiveRequirements, Mode, Requirement, Rule, valid_id};

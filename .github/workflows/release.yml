@@ -144,7 +144,9 @@ jobs:
     name: pyle macOS installer (.pkg)
     needs: [cli, restore]
     if: ${{ !cancelled() && (needs.cli.result == 'success' || needs.restore.result == 'success') }}
-    runs-on: macos-15
+    # Packaging never compiles or runs the ARM64 binaries. Use a separate
+    # runner pool for recovery when ARM hosts are at capacity.
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && 'macos-15-intel' || 'macos-latest' }}
     env:
       RELEASE_TAG: ${{ needs.restore.outputs.tag || github.ref_name }}
     steps:
@@ -206,6 +208,8 @@ jobs:
           else
             sh scripts/build-macos-pkg.sh --unsigned "$version" arm64 "$package-unsigned.pkg"
           fi
+          pkgutil --expand dist/*.pkg "$RUNNER_TEMP/expanded"
+          grep -q 'hostArchitectures="arm64"' "$RUNNER_TEMP/expanded/Distribution"
 
       - name: Clean up ephemeral keychain and keys
         if: always()

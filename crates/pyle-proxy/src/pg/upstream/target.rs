@@ -14,7 +14,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
 use tokio_rustls::TlsConnector;
 
-use super::{DatabaseCa, Io, Issuers, UpstreamAuth, UpstreamError};
+use super::{DatabaseCa, Io, Issuers, PasswordSource, UpstreamAuth, UpstreamError};
 use crate::config::{DatabaseSettings, KeyExchange, UpstreamTls};
 use crate::pg::kx;
 use crate::pg::tls::ALPN_POSTGRESQL;
@@ -95,6 +95,19 @@ impl Target {
         settings: &DatabaseSettings,
         tls_ca_pem: Option<&str>,
         issuers: &Issuers,
+    ) -> Result<Self, String> {
+        Self::with_live_issuers(name, settings, tls_ca_pem, issuers, None)
+    }
+
+    /// [`with_issuers`](Self::with_issuers) backed by `r2e`'s
+    /// [`LiveConfigRegistry`](r2e::config::LiveConfigRegistry) so role passwords
+    /// resolved from secret providers rotate without restarting `pyled`.
+    pub fn with_live_issuers(
+        name: &DatabaseName,
+        settings: &DatabaseSettings,
+        tls_ca_pem: Option<&str>,
+        issuers: &Issuers,
+        live: Option<&r2e::config::LiveConfigRegistry>,
     ) -> Result<Self, String> {
         if settings.engine == pyle_common::Engine::Mysql && settings.tls != UpstreamTls::VerifyFull
         {
@@ -201,7 +214,20 @@ impl Target {
                         ));
                     }
                     (Some(auth), None) => auth.clone(),
-                    (None, Some(password)) => UpstreamAuth::Password(password.clone()),
+                    (None, Some(password)) => {
+                        let source = live
+                            .map(|registry| {
+                                registry.live_config::<r2e::config::SecretString>(format!(
+                                    "pyle.databases.{name}.roles.{role}.password"
+                                ))
+                            })
+                            .filter(|handle| handle.get().is_ok())
+                            .map_or_else(
+                                || PasswordSource::Static(password.clone()),
+                                PasswordSource::Live,
+                            );
+                        UpstreamAuth::Password(source)
+                    }
                     (None, None) if engine != pyle_common::Engine::Postgres => {
                         return Err(format!("roles.{role}: password required"));
                     }

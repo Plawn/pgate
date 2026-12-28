@@ -27,7 +27,7 @@ use r2e::rt::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use self::auth::{Authentication, Step};
 pub use self::catalog::{LoadTargets, Targets, load_targets};
 pub use self::client_cert::DatabaseCa;
-pub use self::credentials::UpstreamAuth;
+pub use self::credentials::{PasswordSource, UpstreamAuth};
 pub use self::error::UpstreamError;
 pub use self::issuers::Issuers;
 pub use self::rds_iam::RdsIam;
@@ -151,6 +151,41 @@ pub async fn connect(
     auth: &UpstreamAuth,
     startup: &Startup,
 ) -> Result<Upstream, UpstreamError> {
+    let password = match auth {
+        UpstreamAuth::Password(source) => Some(source.current().map_err(UpstreamError::Auth)?),
+        _ => None,
+    };
+    match connect_once(target, role, auth, password.clone(), startup).await {
+        Ok(upstream) => Ok(upstream),
+        Err(UpstreamError::Refused {
+            authenticated: false,
+            code,
+            message,
+            raw,
+        }) if matches!(code.as_str(), "28P01" | "28000") => {
+            if let (UpstreamAuth::Password(source), Some(previous)) = (auth, password.as_ref())
+                && let Some(refreshed) = source.refresh_if_changed(previous).await
+            {
+                return connect_once(target, role, auth, Some(refreshed), startup).await;
+            }
+            Err(UpstreamError::Refused {
+                authenticated: false,
+                code,
+                message,
+                raw,
+            })
+        }
+        Err(err) => Err(err),
+    }
+}
+
+async fn connect_once(
+    target: &Target,
+    role: &RoleName,
+    auth: &UpstreamAuth,
+    password: Option<secrecy::SecretString>,
+    startup: &Startup,
+) -> Result<Upstream, UpstreamError> {
     let certificate = match auth {
         UpstreamAuth::Certificate(ca) => Some((role, ca.as_ref())),
         UpstreamAuth::Password(_) | UpstreamAuth::Token(_) | UpstreamAuth::None => None,
@@ -176,7 +211,7 @@ pub async fn connect(
         backend_key: None,
         ready: Vec::new(),
     };
-    let mut authentication = Authentication::new(role, auth, token);
+    let mut authentication = Authentication::new(role, auth, password, token);
     let mut authenticated = false;
     loop {
         let message = read_message(&mut upstream.stream).await?;

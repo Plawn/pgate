@@ -27,6 +27,7 @@
 - [Déploiement](deploy/deployment.md)
   - [Rotation de la CA utilisateurs](deploy/ca-rotation.md)
   - [Signataires CA distants (Vault & AWS KMS)](deploy/kms-signers.md)
+  - [Fournisseurs de secrets externes (Infisical & HTTP)](deploy/secrets.md)
 - [Configuration de référence](deploy/configuration.md)
 - [Runbook](deploy/runbook.md)
 - [Capacité et reprise après panne](deploy/resilience.md)

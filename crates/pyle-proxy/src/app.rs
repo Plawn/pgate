@@ -31,6 +31,7 @@ pub mod proxy;
 pub mod rate_limit;
 pub mod recording;
 pub mod revocation;
+pub mod secrets;
 pub mod security;
 pub mod sessions;
 pub mod ssh;
@@ -66,7 +67,10 @@ impl App for PyledApp {
         let auth_failures = rate_limit::AuthFailures::default();
         let console = console::Console::default();
         let pages = console.clone();
-        Ok(b.load_config::<RootConfig>()
+        Ok(b.with_secret_provider(secrets::infisical())
+            .with_secret_provider(secrets::http())
+            .with_secret_refresh_cooldown(secrets::REFRESH_COOLDOWN)
+            .load_config::<RootConfig>()
             // Audit events go to the logs like the rest and, through this
             // layer, to the state store.
             .tracing_layer(audit::AuditLayer::default())

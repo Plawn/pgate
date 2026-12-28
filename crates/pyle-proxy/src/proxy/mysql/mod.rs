@@ -112,12 +112,13 @@ async fn connect(a: &Access, charset: u8) -> io::Result<Box<dyn Io>> {
     let UpstreamAuth::Password(pass) = &a.auth else {
         return Err(invalid());
     };
+    let pass = pass.current().map_err(|_| invalid())?;
     let msg = response(
         f,
         charset,
         &a.role,
         &t.dbname,
-        &scramble(secrecy::ExposeSecret::expose_secret(pass), &salt),
+        &scramble(secrecy::ExposeSecret::expose_secret(&pass), &salt),
         "pyled",
     );
     send(&mut db, seq, &msg).await?;
@@ -127,7 +128,7 @@ async fn connect(a: &Access, charset: u8) -> io::Result<Box<dyn Io>> {
         send(
             &mut db,
             seq + 2,
-            &scramble(secrecy::ExposeSecret::expose_secret(pass), salt),
+            &scramble(secrecy::ExposeSecret::expose_secret(&pass), salt),
         )
         .await?;
         reply = read(&mut db, seq + 3).await?;

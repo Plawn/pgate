@@ -35,6 +35,7 @@ pub(super) async fn connect(
     let UpstreamAuth::Password(pass) = &a.auth else {
         return Err(invalid());
     };
+    let pass = pass.current().map_err(|_| invalid())?;
     let password = pass.expose_secret();
     if !a.target.secure() || password.is_empty() || password.contains('\0') {
         return Err(invalid());

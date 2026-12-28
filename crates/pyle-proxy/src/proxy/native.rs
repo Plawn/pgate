@@ -30,12 +30,13 @@ pub async fn serve(peer: Arc<Peer>, mut client: TlsStream<TcpStream>) {
         let UpstreamAuth::Password(password) = &a.auth else {
             return None;
         };
+        let password = password.current().ok()?;
         hello
             .send(
                 &mut db,
                 &a.target.dbname,
                 &a.role,
-                secrecy::ExposeSecret::expose_secret(password),
+                secrecy::ExposeSecret::expose_secret(&password),
             )
             .await
             .ok()?;

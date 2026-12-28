@@ -27,6 +27,8 @@ Dans ces fichiers :
 | `${VAR}` | une variable ; absente, le démarrage s'arrête en la nommant |
 | `${VAR:défaut}` | une variable, avec une valeur de repli |
 | `${file:/chemin}` | le contenu d'un fichier (un secret monté) |
+| `${infisical:<clé>}` | un secret Infisical (voir [Fournisseurs de secrets externes](secrets.md)) |
+| `${http:<clé>}` | un secret via le fournisseur HTTP/JSON générique (Vault KV, API interne… — voir [Fournisseurs de secrets externes](secrets.md)) |
 
 Toutes les clés qui désignent un certificat ou une clé PEM
 (`listener.tls_cert`, `listener.tls_key`, `listener.tls_ca`, `ca.cert`,

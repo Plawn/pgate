@@ -339,7 +339,8 @@ where
         .header("x-clickhouse-user", role.as_str());
     out = match auth {
         UpstreamAuth::Password(p) => {
-            out.header("x-clickhouse-key", secrecy::ExposeSecret::expose_secret(p))
+            let secret = p.current().map_err(|_| ())?;
+            out.header("x-clickhouse-key", secrecy::ExposeSecret::expose_secret(&secret))
         }
         UpstreamAuth::Certificate(_) => out.header("x-clickhouse-ssl-certificate-auth", "on"),
         _ => return Err(()),

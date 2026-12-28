@@ -34,7 +34,10 @@ impl Targets {
 }
 
 #[producer]
-pub async fn load_targets(settings: PyleSettings) -> Result<Targets, BootError> {
+pub async fn load_targets(
+    settings: PyleSettings,
+    live: r2e::config::LiveConfigRegistry,
+) -> Result<Targets, BootError> {
     let issuers = Issuers::from_settings(&settings).await?;
     let mut targets = Vec::new();
     for (name, database) in &settings.databases {
@@ -45,7 +48,7 @@ pub async fn load_targets(settings: PyleSettings) -> Result<Targets, BootError> 
             )?),
             _ => None,
         };
-        let target = Target::with_issuers(name, database, ca.as_deref(), &issuers)
+        let target = Target::with_live_issuers(name, database, ca.as_deref(), &issuers, Some(&live))
             .map_err(|e| format!("pyle.databases.{name}: {e}"))?;
         targets.push(target);
     }

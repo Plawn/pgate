@@ -24,6 +24,8 @@ pub(super) enum Step {
 pub(super) struct Authentication<'a> {
     role: &'a str,
     auth: &'a UpstreamAuth,
+    /// Resolved password for this handshake (supports live secret rotation).
+    password: Option<secrecy::SecretString>,
     /// The token signed for this session, until it is sent.
     token: Option<SessionToken>,
     scram: Option<ScramSha256>,
@@ -33,10 +35,16 @@ pub(super) struct Authentication<'a> {
 }
 
 impl<'a> Authentication<'a> {
-    pub(super) fn new(role: &'a str, auth: &'a UpstreamAuth, token: Option<SessionToken>) -> Self {
+    pub(super) fn new(
+        role: &'a str,
+        auth: &'a UpstreamAuth,
+        password: Option<secrecy::SecretString>,
+        token: Option<SessionToken>,
+    ) -> Self {
         Self {
             role,
             auth,
+            password,
             token,
             scram: None,
             scram_pending: false,
@@ -103,7 +111,11 @@ impl<'a> Authentication<'a> {
             return Err(refused("the target offers no SCRAM-SHA-256"));
         }
         let password = match self.auth {
-            UpstreamAuth::Password(password) => secrecy::ExposeSecret::expose_secret(password),
+            UpstreamAuth::Password(_) => self
+                .password
+                .as_ref()
+                .map(secrecy::ExposeSecret::expose_secret)
+                .ok_or_else(|| UpstreamError::Auth("password unavailable".into()))?,
             UpstreamAuth::Certificate(_) => {
                 return Err(UpstreamError::Auth(format!(
                     "the target asks role `{}` for a password: its pg_hba.conf does not \

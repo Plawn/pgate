@@ -98,7 +98,7 @@ impl Shared {
             return Ok(Authorized::Access(Access {
                 delegated,
                 databases: filtered(&snapshot.databases, &grants, delegated),
-                username: who.username.to_string(),
+                username: who.username.clone(),
                 device: who.device.clone(),
                 expires: snapshot.expires(),
                 key_store: self.store,

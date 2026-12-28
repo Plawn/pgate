@@ -66,7 +66,7 @@ pub(super) async fn prepare(
             subject: identity.sub.to_string(),
             database: grant.database.to_string(),
             role: grant.role.to_string(),
-            device: identity.device.as_ref().map(|d| d.id.clone()),
+            device: identity.device.as_ref().map(|d| d.id.to_string()),
             request: grant.request.as_ref().map(|r| r.id.to_string()),
         };
         let writer = crate::pg::strict::start(destination.clone(), id.to_string(), start).await

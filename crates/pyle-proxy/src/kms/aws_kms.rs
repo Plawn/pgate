@@ -7,9 +7,36 @@ use aws_sigv4::http_request::{
 use aws_sigv4::sign::v4;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use pyle_ca::{CaSigner, ca_public_key_info};
-use serde_json::json;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256, Sha384};
 use std::time::{Duration, SystemTime};
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct GetPublicKey<'a> {
+    key_id: &'a str,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct PublicKeyResponse {
+    public_key: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Sign<'a> {
+    key_id: &'a str,
+    message: String,
+    message_type: &'static str,
+    signing_algorithm: &'static str,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct SignatureResponse {
+    signature: String,
+}
 
 pub struct AwsKmsSigner {
     alg: &'static rcgen::SignatureAlgorithm,
@@ -54,9 +81,9 @@ impl AwsKmsSigner {
             .map_err(|e| format!("AWS KMS HTTP client: {e}"))?;
 
         // Fetch the real KMS public key at boot so `from_signer` proves key match.
-        let body = serde_json::to_vec(&json!({ "KeyId": key_id }))
+        let body = serde_json::to_vec(&GetPublicKey { key_id })
             .map_err(|e| format!("AWS KMS GetPublicKey body: {e}"))?;
-        let payload = kms_call(
+        let payload: PublicKeyResponse = kms_call(
             &http,
             &identity,
             &region,
@@ -65,12 +92,8 @@ impl AwsKmsSigner {
             body,
         )
         .await?;
-        let spki_b64 = payload
-            .get("PublicKey")
-            .and_then(serde_json::Value::as_str)
-            .ok_or("AWS KMS GetPublicKey response missing PublicKey")?;
         let spki_der = STANDARD
-            .decode(spki_b64)
+            .decode(payload.public_key)
             .map_err(|_| "invalid base64 in AWS KMS PublicKey")?;
         let public_key = spki_der_to_raw_key(&spki_der)?;
 
@@ -88,14 +111,14 @@ impl AwsKmsSigner {
     }
 }
 
-async fn kms_call(
+async fn kms_call<T: serde::de::DeserializeOwned>(
     http: &reqwest::Client,
     identity: &AwsIdentity,
     region: &str,
     endpoint: &str,
     target: &str,
     body: Vec<u8>,
-) -> Result<serde_json::Value, String> {
+) -> Result<T, String> {
     let creds = identity
         .credentials
         .provide_credentials()
@@ -165,16 +188,16 @@ impl CaSigner for AwsKmsSigner {
         } else {
             Sha256::digest(message).to_vec()
         };
-        let body = serde_json::to_vec(&json!({
-            "KeyId": self.key_id,
-            "Message": STANDARD.encode(&digest),
-            "MessageType": "DIGEST",
-            "SigningAlgorithm": self.kms_alg,
-        }))
+        let body = serde_json::to_vec(&Sign {
+            key_id: &self.key_id,
+            message: STANDARD.encode(digest),
+            message_type: "DIGEST",
+            signing_algorithm: self.kms_alg,
+        })
         .map_err(|e| CaError::Signing(e.to_string()))?;
 
         sign_remote(&self.handle, "AWS KMS", async {
-            let payload = kms_call(
+            let payload: SignatureResponse = kms_call(
                 &self.http,
                 &self.identity,
                 &self.region,
@@ -184,13 +207,25 @@ impl CaSigner for AwsKmsSigner {
             )
             .await
             .map_err(CaError::Signing)?;
-            let b64 = payload
-                .get("Signature")
-                .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| CaError::Signing("AWS KMS response missing Signature".into()))?;
             STANDARD
-                .decode(b64)
+                .decode(payload.signature)
                 .map_err(|_| CaError::Signing("invalid base64 in AWS KMS signature".into()))
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn sign_uses_aws_field_names() {
+    let body = serde_json::to_value(Sign {
+        key_id: "key",
+        message: "AA==".into(),
+        message_type: "DIGEST",
+        signing_algorithm: "ECDSA_SHA_256",
+    })
+    .unwrap();
+    assert_eq!(body["KeyId"], "key");
+    assert_eq!(body["MessageType"], "DIGEST");
+    assert_eq!(body["SigningAlgorithm"], "ECDSA_SHA_256");
+    assert!(serde_json::from_str::<SignatureResponse>(r#"{"signature":"AA=="}"#).is_err());
 }

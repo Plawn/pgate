@@ -69,13 +69,14 @@ fn policies_use_the_granted_role_and_reject_misconfiguration() {
     let mut s = settings();
     s.devices.mode = Mode::Preapproved;
     assert!(s.devices.validate(&s).is_err());
-    s.devices
-        .preapproved
-        .insert("alice".into(), vec!["dev_short".into()]);
-    assert!(s.devices.validate(&s).is_err());
-    s.devices
-        .preapproved
-        .insert("alice".into(), vec![format!("dev_{}", "a".repeat(64))]);
+    assert!(
+        serde_json::from_str::<DeviceSettings>(r#"{"preapproved":{"alice":["dev_short"]}}"#)
+            .is_err()
+    );
+    s.devices.preapproved.insert(
+        pyle_common::Sub::of("alice"),
+        vec![pyle_common::DeviceId::from_digest([0xaa; 32])],
+    );
     s.devices.validate(&s).unwrap();
 }
 
@@ -88,7 +89,7 @@ async fn legacy_certificates_and_store_outages() {
     assert!(!store.device_allowed(&user, "demo", "reader").await);
     assert!(store.device_allowed(&user, "other", "reader").await);
     user.device = Some(DeviceBinding {
-        id: format!("dev_{}", "b".repeat(64)),
+        id: pyle_common::DeviceId::from_digest([0xbb; 32]),
         tpm_attested: true,
         mdm_verified: false,
         mdm_serial: None,

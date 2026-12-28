@@ -62,7 +62,7 @@ impl Store {
         mdm: Option<&VerifiedMdmProof>,
     ) -> Result<Enrollment, StoreError> {
         let sub = user.sub.as_str();
-        let id = &binding.id;
+        let id = binding.id.as_str();
         let mdm_serial = mdm.map(|m| m.serial.as_str());
         let mdm_fp = mdm.map(|m| m.cert_fingerprint.as_str());
         let mut tx = self.pool()?.begin().await?;
@@ -93,7 +93,7 @@ impl Store {
             return Ok(Enrollment::Quarantined);
         }
 
-        let preapproved = self.devices.is_preapproved(sub, id);
+        let preapproved = self.devices.is_preapproved(&user.sub, &binding.id);
         let unlisted = self.devices.mode == Mode::Preapproved && !preapproved;
         if let Some((owner, mut status, existing_serial, quarantined)) = existing {
             if owner != sub || status == Status::Revoked {

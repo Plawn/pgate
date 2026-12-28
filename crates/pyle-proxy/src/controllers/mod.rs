@@ -15,6 +15,11 @@ pub mod ssh;
 pub mod sync;
 mod webhook;
 
+#[derive(serde::Serialize)]
+pub(crate) struct ErrorBody {
+    pub error: &'static str,
+}
+
 fn store_error(error: crate::store::StoreError) -> r2e::prelude::HttpError {
     use r2e::prelude::*;
     tracing::error!(%error, "state store request failed");

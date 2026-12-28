@@ -68,7 +68,7 @@ pub fn asking(ttl_secs: u64) -> NewAccessRequest {
     NewAccessRequest {
         database: DatabaseName::of("demo"),
         role: RoleName::of("demo_rw"),
-        reason: "incident 42".into(),
+        reason: "incident 42".parse().unwrap(),
         ttl_secs: NonZeroU64::new(ttl_secs).unwrap(),
     }
 }

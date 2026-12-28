@@ -4,7 +4,8 @@
 
 use std::io::{self, BufRead, Write};
 
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 use super::calls::Calls;
 use super::tools;
@@ -25,10 +26,13 @@ pub fn serve(profile: Option<String>) -> Result<()> {
     let mut output = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let Ok(line) = line else { break };
-        let Some(answer) = server.handle(&line) else {
+        let Some(answer) = server.reply(&line) else {
             continue;
         };
-        let written = writeln!(output, "{answer}").and_then(|()| output.flush());
+        let written = serde_json::to_writer(&mut output, &answer)
+            .map_err(io::Error::other)
+            .and_then(|()| writeln!(output))
+            .and_then(|()| output.flush());
         if written.is_err() {
             // Nobody reads any more.
             break;
@@ -52,85 +56,209 @@ impl Server {
         })
     }
 
-    /// The answer to one line, if it calls for one.
-    fn handle(&mut self, line: &str) -> Option<Value> {
+    #[cfg(test)]
+    fn handle(&mut self, line: &str) -> Option<serde_json::Value> {
+        self.reply(line)
+            .map(|answer| serde_json::to_value(answer).unwrap())
+    }
+
+    fn reply(&mut self, line: &str) -> Option<Reply> {
         if line.trim().is_empty() {
             return None;
         }
-        let Ok(message) = serde_json::from_str::<Value>(line) else {
-            return Some(error(Value::Null, PARSE_ERROR, "this line is not JSON"));
+        let message = match serde_json::from_str::<Message>(line) {
+            Ok(msg) if line.trim_start().starts_with('{') => msg,
+            Err(e) if !e.is_data() => {
+                return Some(error(None, PARSE_ERROR, "this line is not JSON"));
+            }
+            _ => return Some(error(None, INVALID_REQUEST, "expected a JSON-RPC request")),
         };
-        let Some(method) = message.get("method").and_then(Value::as_str) else {
-            // An answer to something we never asked, or not a request.
-            return match message.is_object() && message.get("result").is_some() {
-                true => None,
-                false => Some(error(
-                    message.get("id").cloned().unwrap_or(Value::Null),
-                    INVALID_REQUEST,
-                    "one request per line, with its `method`",
-                )),
-            };
+        let Some(method) = message.method else {
+            if message.result.is_some() || message.error.is_some() {
+                return None;
+            }
+            return Some(error(
+                message.id,
+                INVALID_REQUEST,
+                "one request per line, with its `method`",
+            ));
         };
-        // Without an id it is a notification: nothing is answered.
-        let id = message.get("id").filter(|id| !id.is_null())?.clone();
-        let params = message.get("params").cloned().unwrap_or(Value::Null);
-        let answered = match method {
-            "initialize" => Ok(self.initialize(&params)),
-            "ping" => Ok(json!({})),
-            "tools/list" => Ok(tools::list()),
+        if message.jsonrpc.as_deref() != Some("2.0") {
+            return Some(error(message.id, INVALID_REQUEST, "expected JSON-RPC 2.0"));
+        }
+        let id = message.id?;
+        let params = message.params.map_or("{}", RawValue::get);
+        let answered = match method.as_str() {
+            "initialize" => self.initialize(params),
+            "ping" => Ok(Answer::Pong {}),
+            "tools/list" => Ok(Answer::Tools(tools::list())),
             "tools/call" => self.call(params),
             _ => Err((METHOD_NOT_FOUND, format!("no method `{method}`"))),
         };
         Some(match answered {
-            Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-            Err((code, message)) => error(id, code, &message),
+            Ok(result) => Reply {
+                jsonrpc: "2.0",
+                body: Body::Success { id, result },
+            },
+            Err((code, message)) => error(Some(id), code, &message),
         })
     }
 
-    fn initialize(&mut self, params: &Value) -> Value {
-        let client = params["clientInfo"]["name"].as_str();
+    fn initialize(&mut self, params: &str) -> RpcResult {
+        let init: Initialize = parse_params(params)?;
+        let client = init
+            .client_info
+            .as_ref()
+            .and_then(|info| info.name.as_deref());
         if let Ok(application) = application(client) {
             self.application = application;
         }
-        let asked = params["protocolVersion"].as_str();
-        let version = asked
-            .and_then(|asked| VERSIONS.into_iter().find(|ours| *ours == asked))
+        let version = VERSIONS
+            .into_iter()
+            .find(|v| Some(*v) == init.protocol_version.as_deref())
             .unwrap_or(VERSIONS[0]);
-        json!({
-            "protocolVersion": version,
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": "pyle", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": tools::INSTRUCTIONS,
+        Ok(Answer::Initialized {
+            protocol_version: version,
+            capabilities: Capabilities { tools: Empty {} },
+            server_info: ServerInfo {
+                name: "pyle",
+                version: env!("CARGO_PKG_VERSION"),
+            },
+            instructions: tools::INSTRUCTIONS,
         })
     }
 
-    fn call(&mut self, params: Value) -> std::result::Result<Value, (i64, String)> {
-        let Some(name) = params["name"].as_str() else {
-            return Err((INVALID_PARAMS, "`name`: which tool?".to_owned()));
-        };
-        let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
-        let Some(done) = self.calls.call(name, arguments, &self.application) else {
-            return Err((INVALID_PARAMS, format!("no tool `{name}`")));
-        };
-        // A tool that fails is an answer the agent reads, not an error of
-        // the protocol.
-        let (text, failed) = match done {
-            Ok(document) => (document.to_string(), false),
+    fn call(&mut self, params: &str) -> RpcResult {
+        let call: Call = parse_params(params)?;
+        let args = call.arguments.map_or("{}", RawValue::get);
+        if !args.starts_with('{') {
+            return Err((INVALID_PARAMS, "expected an arguments object".into()));
+        }
+        let done = self.calls.call(call.name, args, &self.application);
+        let (text, is_error) = match done {
+            Ok(document) => (document, false),
             Err(told) => (told, true),
         };
-        Ok(json!({
-            "content": [{ "type": "text", "text": text }],
-            "isError": failed,
-        }))
+        Ok(Answer::Called {
+            content: [Content::Text { text }],
+            is_error,
+        })
     }
 }
 
-fn error(id: Value, code: i64, message: &str) -> Value {
-    json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "error": { "code": code, "message": message },
-    })
+type RpcResult = std::result::Result<Answer, (i64, String)>;
+
+fn parse_params<'a, T: Deserialize<'a>>(params: &'a str) -> std::result::Result<T, (i64, String)> {
+    if !params.starts_with('{') {
+        return Err((INVALID_PARAMS, "expected a params object".into()));
+    }
+    serde_json::from_str(params).map_err(|e| (INVALID_PARAMS, e.to_string()))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Id {
+    Number(serde_json::Number),
+    Text(String),
+}
+
+// Borrow the method-specific JSON until dispatch. This keeps duplicate keys
+// visible to the deserializer for the selected method and tool.
+#[derive(Deserialize)]
+struct Message<'a> {
+    jsonrpc: Option<String>,
+    id: Option<Id>,
+    method: Option<String>,
+    #[serde(borrow)]
+    params: Option<&'a RawValue>,
+    result: Option<serde::de::IgnoredAny>,
+    error: Option<serde::de::IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct Call<'a> {
+    name: tools::Tool,
+    #[serde(borrow)]
+    arguments: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Initialize {
+    client_info: Option<ClientInfo>,
+    protocol_version: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ClientInfo {
+    name: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Reply {
+    jsonrpc: &'static str,
+    #[serde(flatten)]
+    body: Body,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Body {
+    Success { id: Id, result: Answer },
+    Failure { id: Option<Id>, error: RpcError },
+}
+
+#[derive(Serialize)]
+struct RpcError {
+    code: i64,
+    message: String,
+}
+
+#[derive(Serialize)]
+#[serde(untagged, rename_all_fields = "camelCase")]
+enum Answer {
+    Pong {},
+    Tools(tools::Listed),
+    Initialized {
+        protocol_version: &'static str,
+        capabilities: Capabilities,
+        server_info: ServerInfo,
+        instructions: &'static str,
+    },
+    Called {
+        content: [Content; 1],
+        is_error: bool,
+    },
+}
+
+#[derive(Serialize)]
+struct Capabilities {
+    tools: Empty,
+}
+#[derive(Serialize)]
+struct Empty {}
+#[derive(Serialize)]
+struct ServerInfo {
+    name: &'static str,
+    version: &'static str,
+}
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+enum Content {
+    Text { text: String },
+}
+
+fn error(id: Option<Id>, code: i64, message: &str) -> Reply {
+    Reply {
+        jsonrpc: "2.0",
+        body: Body::Failure {
+            id,
+            error: RpcError {
+                code,
+                message: message.to_owned(),
+            },
+        },
+    }
 }
 
 /// `pyle-mcp/<client>`, the name of the client made of what an application
@@ -150,60 +278,4 @@ fn application(client: Option<&str>) -> std::result::Result<ApplicationName, Str
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_client_names_the_sessions() {
-        let named = |client| application(client).unwrap().to_string();
-        assert_eq!(named(Some("claude-code")), "pyle-mcp/claude-code");
-        assert_eq!(named(Some("Claude Code é")), "pyle-mcp/Claude-Code--");
-        assert_eq!(named(None), "pyle-mcp/unknown");
-        assert_eq!(named(Some("  ")), "pyle-mcp/unknown");
-        assert_eq!(named(Some(&"x".repeat(200))).len(), 63);
-    }
-
-    #[test]
-    fn the_protocol_is_answered_line_by_line() {
-        let mut server = Server::new(None).unwrap();
-        let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":
-            {"protocolVersion":"2025-03-26","clientInfo":{"name":"tester"}}}"#;
-        let answer = server.handle(&hello.replace('\n', " ")).unwrap();
-        assert_eq!(answer["id"], 1);
-        assert_eq!(answer["result"]["protocolVersion"], "2025-03-26");
-        assert_eq!(answer["result"]["serverInfo"]["name"], "pyle");
-        assert_eq!(server.application.to_string(), "pyle-mcp/tester");
-
-        let unknown = r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}"#;
-        let answer = server.handle(unknown).unwrap();
-        assert_eq!(answer["result"]["protocolVersion"], VERSIONS[0]);
-
-        let notified = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
-        assert_eq!(server.handle(notified), None);
-        assert_eq!(server.handle("  "), None);
-        assert_eq!(
-            server.handle(r#"{"jsonrpc":"2.0","id":7,"result":{}}"#),
-            None
-        );
-
-        let mut code = |line: &str| server.handle(line).unwrap()["error"]["code"].clone();
-        assert_eq!(code("{not json"), PARSE_ERROR);
-        assert_eq!(code("[]"), INVALID_REQUEST);
-        assert_eq!(
-            code(r#"{"jsonrpc":"2.0","id":3,"method":"resources/list"}"#),
-            METHOD_NOT_FOUND
-        );
-        let no_tool =
-            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"drop_everything"}}"#;
-        assert_eq!(code(no_tool), INVALID_PARAMS);
-
-        let ping = server
-            .handle(r#"{"jsonrpc":"2.0","id":"a","method":"ping"}"#)
-            .unwrap();
-        assert_eq!(ping, json!({ "jsonrpc": "2.0", "id": "a", "result": {} }));
-        let listed = server
-            .handle(r#"{"jsonrpc":"2.0","id":5,"method":"tools/list"}"#)
-            .unwrap();
-        assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 5);
-    }
-}
+mod tests;

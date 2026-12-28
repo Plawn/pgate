@@ -1,6 +1,6 @@
 use super::{Admin, Format, Result, accepted, output};
 use crate::cli::DeviceAction;
-use pyle_common::devices::{DeviceDecision, Inventory};
+use pyle_common::devices::{Decision, DeviceDecision, DeviceDecisionResponse, Inventory};
 
 pub fn devices(
     profile: Option<String>,
@@ -9,9 +9,9 @@ pub fn devices(
     action: Option<DeviceAction>,
 ) -> Result<()> {
     let admin = Admin::open(profile)?;
-    let (verb, id, reason) = match action {
-        Some(DeviceAction::Approve { id, reason }) => ("approve", id, reason),
-        Some(DeviceAction::Revoke { id, reason }) => ("revoke", id, reason),
+    let (verb, expected, id, reason) = match action {
+        Some(DeviceAction::Approve { id, reason }) => ("approve", Decision::Approved, id, reason),
+        Some(DeviceAction::Revoke { id, reason }) => ("revoke", Decision::Revoked, id, reason),
         Some(DeviceAction::Ls) | None => {
             let url = if all {
                 admin.url(&["devices"])?
@@ -20,27 +20,27 @@ pub fn devices(
             };
             let reply = admin.http.get_auth(&url, admin.token.expose())?;
             let list: Inventory = accepted(reply, "list devices")?.json("device inventory")?;
-            output::show(format, || display(&list), || serde_json::json!(list));
+            output::show(format, || display(&list), || &list);
             return Ok(());
         }
     };
+    let request = DeviceDecision { id, reason };
     let reply = admin.http.post_json(
         &admin.url(&["devices", verb])?,
         admin.token.expose(),
-        &DeviceDecision { id, reason },
+        &request,
     )?;
-    let result: serde_json::Value =
+    let result: DeviceDecisionResponse =
         accepted(reply, &format!("{verb} device"))?.json("device decision")?;
+    if result.id != request.id || result.status != expected {
+        return Err(crate::error::fail(
+            "device decision does not match the request",
+        ));
+    }
     output::show(
         format,
-        || {
-            format!(
-                "{} {}\n",
-                result["id"].as_str().unwrap_or_default(),
-                result["status"].as_str().unwrap_or_default()
-            )
-        },
-        || result.clone(),
+        || format!("{} {}\n", result.id, result.status.as_str()),
+        || &result,
     );
     Ok(())
 }
@@ -58,7 +58,11 @@ fn display(list: &Inventory) -> String {
         let _ = writeln!(
             table,
             "{}  {}  {} ({})  {}",
-            d.id, d.status, d.username, d.sub, d.label
+            d.id,
+            d.status.as_str(),
+            d.username,
+            d.sub,
+            d.label
         );
         let _ = writeln!(
             table,
@@ -69,7 +73,7 @@ fn display(list: &Inventory) -> String {
             d.tpm_attested,
             d.mdm_verified,
             d.mdm_serial.as_deref().unwrap_or("-"),
-            d.posture_status,
+            d.posture_status.as_str(),
             d.last_seen
         );
         if let Some(reason) = &d.posture_reason {

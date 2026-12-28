@@ -108,10 +108,12 @@ impl Key {
                 .and_then(|s| u32::from_str_radix(s, 16).ok())
                 .filter(|h| (0x81000000..=0x81ffffff).contains(h))
                 .ok_or_else(|| fail("PYLE_TPM_AK must be a persistent TPM handle (0x81xxxxxx)"))?;
+            #[derive(serde::Serialize)]
+            struct ChallengeRequest {}
             let reply = http.post_json(
                 &format!("{server}/api/v1/certs/challenge"),
                 token,
-                &serde_json::json!({}),
+                &ChallengeRequest {},
             )?;
             if reply.status != 200 {
                 return Err(fail(format!("TPM challenge refused ({})", reply.status)));

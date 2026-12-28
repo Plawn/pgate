@@ -11,10 +11,10 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::controllers::ErrorBody;
 use r2e::http::extract::ConnectInfo;
 use r2e::http::{Request, Response};
 use r2e::prelude::*;
-use serde_json::json;
 
 use super::{MAX_KEYS, RateLimiter, retry_after_secs};
 use crate::security::client_ip;
@@ -40,7 +40,10 @@ impl AuthFailures {
 
     fn blocked_for(&self, ip: IpAddr, now: Instant) -> Option<Duration> {
         let mut blocked = self.inner.blocked.lock().unwrap_or_else(|e| e.into_inner());
-        match blocked.get(&ip).map(|until| until.checked_duration_since(now)) {
+        match blocked
+            .get(&ip)
+            .map(|until| until.checked_duration_since(now))
+        {
             Some(Some(left)) if !left.is_zero() => Some(left),
             Some(_) => {
                 blocked.remove(&ip);
@@ -71,7 +74,9 @@ fn too_many(wait: Duration) -> Response {
     (
         StatusCode::TOO_MANY_REQUESTS,
         [("retry-after", retry_after_secs(wait).to_string())],
-        Json(json!({ "error": "too many refused tokens from this address, retry later" })),
+        Json(ErrorBody {
+            error: "too many refused tokens from this address, retry later",
+        }),
     )
         .into_response()
 }

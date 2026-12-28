@@ -44,10 +44,11 @@ pub struct Limits {
     pub rows: NonZeroU32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Column {
     pub name: String,
     /// As SQL writes it: `int4`, `text[]`.
+    #[serde(rename = "type")]
     pub type_name: String,
 }
 

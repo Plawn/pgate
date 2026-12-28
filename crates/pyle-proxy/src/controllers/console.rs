@@ -1,5 +1,49 @@
 use pyle_common::api::{ConsoleConfigResponse, ConsoleSessionResponse};
+use pyle_common::{
+    DatabaseName, Engine, HostName, RoleName,
+    api::{RequestableRole, TemporaryRole},
+    ssh::SshHostAccess,
+};
 use r2e::prelude::*;
+use serde::Serialize;
+
+#[derive(Serialize)]
+struct SimulationResult {
+    lock: LockStatus,
+    databases: Vec<Database>,
+    hosts: Vec<SshHostAccess>,
+    inventory: Vec<Resource>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum LockStatus {
+    Free,
+    Locked,
+    Unknown,
+}
+
+#[derive(Serialize)]
+struct Database {
+    name: DatabaseName,
+    engine: Engine,
+    roles: Vec<RoleName>,
+    requestable: Vec<RequestableRole>,
+    temporary: Vec<TemporaryRole>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Resource {
+    Database {
+        name: DatabaseName,
+        engine: Engine,
+    },
+    Host {
+        name: HostName,
+        engine: &'static str,
+    },
+}
 
 use crate::console::ConsoleAccess;
 use crate::controllers::admin::admin;
@@ -42,7 +86,7 @@ impl ConsoleController {
     async fn simulate(
         &self,
         Json(body): Json<Simulation>,
-    ) -> Result<Json<serde_json::Value>, HttpError> {
+    ) -> Result<Json<SimulationResult>, HttpError> {
         let author = admin(&self.user, &self.locks)?;
         self.user
             .check_action(&self.locks, crate::console::Action::Simulate)?;
@@ -52,9 +96,9 @@ impl ConsoleController {
         // This is a hypothetical policy input only. Never mint a session or change membership.
         let subject = pyle_common::Identity::new(body.sub, body.username, body.groups);
         let lock = match self.locks.check(&subject.sub) {
-            crate::locks::LockState::Free => "free",
-            crate::locks::LockState::Locked(_) => "locked",
-            crate::locks::LockState::Unknown => "unknown",
+            crate::locks::LockState::Free => LockStatus::Free,
+            crate::locks::LockState::Locked(_) => LockStatus::Locked,
+            crate::locks::LockState::Unknown => LockStatus::Unknown,
         };
         let databases = self
             .policy
@@ -62,25 +106,35 @@ impl ConsoleController {
             .into_iter()
             .filter_map(|a| {
                 let target = self.targets.get(&a.database)?;
-                Some(serde_json::json!({"name":a.database,"engine":target.engine,
-                "roles":a.roles,"requestable":a.requestable,"temporary":a.temporary}))
+                Some(Database {
+                    name: a.database,
+                    engine: target.engine,
+                    roles: a.roles,
+                    requestable: a.requestable,
+                    temporary: a.temporary,
+                })
             })
             .collect::<Vec<_>>();
         let hosts = self.ssh.hosts_for(&subject, &self.catalog);
         let inventory = self
             .targets
             .iter()
-            .map(|t| serde_json::json!({"name":t.name,"engine":t.engine}))
-            .chain(
-                self.catalog
-                    .iter()
-                    .map(|h| serde_json::json!({"name":h.name,"engine":"ssh"})),
-            )
+            .map(|t| Resource::Database {
+                name: t.name.clone(),
+                engine: t.engine,
+            })
+            .chain(self.catalog.iter().map(|h| Resource::Host {
+                name: h.name.clone(),
+                engine: "ssh",
+            }))
             .collect::<Vec<_>>();
         tracing::info!(target:"pyle::audit",event="policy_simulated",%author,subject=%subject.sub,"simulated policy grants");
-        Ok(Json(
-            serde_json::json!({"lock":lock,"databases":databases,"hosts":hosts,"inventory":inventory}),
-        ))
+        Ok(Json(SimulationResult {
+            lock,
+            databases,
+            hosts,
+            inventory,
+        }))
     }
 
     /// Where the console logs in. Public, like `GET /api/v1/auth`; 404 when

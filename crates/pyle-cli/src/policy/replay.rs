@@ -111,6 +111,12 @@ pub(super) fn run(file: &Path, audit: &Path, groups: Option<&Path>, format: Form
         })
         .filter(|pair| !seen.contains(pair))
         .collect();
+    #[derive(serde::Serialize)]
+    struct Replay<'a> {
+        persisted: bool,
+        sessions: &'a [Impact],
+        unobserved_roles: &'a BTreeSet<(DatabaseName, RoleName)>,
+    }
     output::show(
         format,
         || {
@@ -130,7 +136,11 @@ pub(super) fn run(file: &Path, audit: &Path, groups: Option<&Path>, format: Form
             }
             text
         },
-        || json!({"persisted":export.persisted, "sessions":results, "unobserved_roles":unobserved}),
+        || Replay {
+            persisted: export.persisted,
+            sessions: &results,
+            unobserved_roles: &unobserved,
+        },
     );
     Ok(())
 }

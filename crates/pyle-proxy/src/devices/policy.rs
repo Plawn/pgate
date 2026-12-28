@@ -1,5 +1,5 @@
 use crate::config::PyleSettings;
-use pyle_common::{DatabaseName, RoleName};
+use pyle_common::{DatabaseName, DeviceId, RoleName, Sub};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -38,20 +38,12 @@ pub struct DeviceSettings {
     pub mode: Mode,
     pub default: Requirement,
     pub databases: BTreeMap<DatabaseName, Rule>,
-    pub preapproved: BTreeMap<String, Vec<String>>,
+    pub preapproved: BTreeMap<Sub, Vec<DeviceId>>,
     pub max_per_user: Option<std::num::NonZeroU32>,
     /// Optional AK registry for deployments with mixed device trust.
     pub tpm_enrollment: Option<String>,
     /// Generic MDM machine-certificate trust and posture synchronization.
     pub mdm: crate::mdm::MdmSettings,
-}
-
-pub fn valid_id(id: &str) -> bool {
-    id.strip_prefix("dev_").is_some_and(|s| {
-        s.len() == 64
-            && s.bytes()
-                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
-    })
 }
 
 /// Cumulative device trust requirements for a `(database, role)` pair.
@@ -104,10 +96,10 @@ impl DeviceSettings {
         req
     }
 
-    pub(crate) fn is_preapproved(&self, sub: &str, device_id: &str) -> bool {
+    pub(crate) fn is_preapproved(&self, sub: &Sub, device_id: &DeviceId) -> bool {
         self.preapproved
             .get(sub)
-            .is_some_and(|ids| ids.iter().any(|id| id == device_id))
+            .is_some_and(|ids| ids.contains(device_id))
     }
 
     pub fn enabled(&self) -> bool {
@@ -141,7 +133,7 @@ impl DeviceSettings {
             return Err("preapproved mode requires device fingerprints".into());
         }
         for (sub, ids) in &self.preapproved {
-            if sub.trim().is_empty() || ids.is_empty() || !ids.iter().all(|id| valid_id(id)) {
+            if sub.trim().is_empty() || ids.is_empty() {
                 return Err("invalid device preapproval".into());
             }
         }

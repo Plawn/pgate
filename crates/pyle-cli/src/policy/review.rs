@@ -118,6 +118,11 @@ pub(super) fn run(history: &Path, ledger: Option<&Path>, format: Format) -> Resu
         .iter()
         .filter(|item| matches!(item.status, "review_required" | "invalid_review"))
         .count();
+    #[derive(serde::Serialize)]
+    struct Assessment<'a> {
+        grants: &'a [Finding],
+        outstanding: usize,
+    }
     output::show(
         format,
         || {
@@ -130,7 +135,10 @@ pub(super) fn run(history: &Path, ledger: Option<&Path>, format: Format) -> Resu
             }
             table
         },
-        || json!({"grants":items,"outstanding":missing}),
+        || Assessment {
+            grants: &items,
+            outstanding: missing,
+        },
     );
     if missing != 0 {
         return Err(fail(format!(

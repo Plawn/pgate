@@ -27,7 +27,7 @@ db-catalog.workspace = true
 pyle-common = { workspace = true }
 clap = { workspace = true, features = ["env"] }
 serde = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 open = "5"
 time = "0.3"
 url = "2"

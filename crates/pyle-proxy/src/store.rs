@@ -57,6 +57,14 @@ fn name<T: TryFrom<String, Error = InvalidName>>(raw: String) -> Result<T, Store
     T::try_from(raw).map_err(|error| sqlx::Error::Decode(Box::new(error)))
 }
 
+/// Decode a text column using the same enum variants as the wire format.
+fn decode_text<T: serde::de::DeserializeOwned>(raw: String) -> Result<T, StoreError> {
+    T::deserialize(serde::de::value::StringDeserializer::<
+        serde::de::value::Error,
+    >::new(raw))
+    .map_err(|error| sqlx::Error::Decode(Box::new(error)))
+}
+
 fn names<T: TryFrom<String, Error = InvalidName>>(raw: Vec<String>) -> Result<Vec<T>, StoreError> {
     raw.into_iter().map(name).collect()
 }

@@ -169,7 +169,7 @@ fn rows_are_a_table_or_a_document() {
         "(2 rows shown, the first ones: there are more. Raise --limit, or narrow the query)\n"
     ));
     assert_eq!(
-        cut.json(),
+        serde_json::to_value(cut.json()).unwrap(),
         json!({
             "database": "demo",
             "role": "demo_ro",
@@ -208,7 +208,10 @@ fn the_database_of_a_query_may_be_left_out() {
     else {
         panic!("not a query");
     };
-    assert_eq!(database_and_sql(arguments), (None, "select 1".to_owned()));
+    assert_eq!(
+        database_and_sql(arguments).unwrap(),
+        (None, "select 1".to_owned())
+    );
     assert!(!write);
     assert_eq!((timeout, limit.get()), (NonZeroU64::new(30).unwrap(), 500));
 
@@ -232,8 +235,8 @@ fn the_database_of_a_query_may_be_left_out() {
     else {
         panic!("not a query");
     };
-    let expected = (Some("demo".to_owned()), "select 1".to_owned());
-    assert_eq!(database_and_sql(arguments), expected);
+    let expected = (Some(DatabaseName::of("demo")), "select 1".to_owned());
+    assert_eq!(database_and_sql(arguments).unwrap(), expected);
     assert!(write);
     assert_eq!((timeout.get(), limit.get()), (120, 10));
 

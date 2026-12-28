@@ -59,7 +59,7 @@ fn request(sub: &str, groups: &[&str], role: &str, ttl: u64) -> AccessRequest {
         database: DatabaseName::of("demo"),
         role: RoleName::of(role),
         groups: groups.iter().map(|&group| GroupName::of(group)).collect(),
-        reason: "incident".into(),
+        reason: "incident".parse().unwrap(),
         ttl_secs: NonZeroU64::new(ttl).unwrap(),
         requested_at: 0,
         state: RequestState::Pending,

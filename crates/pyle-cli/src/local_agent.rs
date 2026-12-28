@@ -38,11 +38,24 @@ async fn dispatch(action: Action, json: bool) -> Result<()> {
     let (database, role, command, native) = match action {
         Action::Ls => {
             if json {
+                // Keep the private IPC session identifier out of the CLI document.
+                #[derive(serde::Serialize)]
+                struct Listed {
+                    databases: Vec<pyle_common::api::DatabaseAccess>,
+                    username: pyle_common::Username,
+                    expires: u64,
+                    key_store: pyle_client::store::KeyStore,
+                    delegated: bool,
+                }
                 println!(
                     "{}",
-                    crate::output::versioned(
-                        serde_json::json!({"databases":access.databases,"username":access.username,"expires":access.expires,"key_store":access.key_store,"delegated":access.delegated})
-                    )
+                    crate::output::versioned(Listed {
+                        databases: access.databases,
+                        username: access.username,
+                        expires: access.expires,
+                        key_store: access.key_store,
+                        delegated: access.delegated,
+                    })
                 );
             } else {
                 for db in access.databases {

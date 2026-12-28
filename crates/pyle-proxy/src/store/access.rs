@@ -49,42 +49,33 @@ fn undecodable(what: &str) -> StoreError {
 }
 
 fn request(row: RequestRow) -> Result<AccessRequest, StoreError> {
-    let (id, sub, username, database, role, groups, reason, ttl, status, requested_at, by, at, note, end) =
-        row;
-    let decided = || -> Result<(Username, u64), StoreError> {
-        let by = by.clone().ok_or_else(|| undecodable("decided by nobody"))?;
-        let at = at.ok_or_else(|| undecodable("decided at no time"))?;
-        Ok((name(by)?, secs(at)))
-    };
-    let ends = || end.map(secs).ok_or_else(|| undecodable("approved without an end"));
-    let state = match status.as_str() {
-        "pending" => RequestState::Pending,
-        "approved" => {
-            let (decided_by, decided_at) = decided()?;
-            RequestState::Approved {
-                decided_by,
-                decided_at,
-                expires_at: ends()?,
-            }
-        }
-        "expired" => {
-            let (decided_by, decided_at) = decided()?;
-            RequestState::Expired {
-                decided_by,
-                decided_at,
-                expires_at: ends()?,
-            }
-        }
-        "denied" => {
-            let (decided_by, decided_at) = decided()?;
-            RequestState::Denied {
-                decided_by,
-                decided_at,
-                note: note.clone(),
-            }
-        }
-        _ => return Err(undecodable("unknown status")),
-    };
+    let (
+        id,
+        sub,
+        username,
+        database,
+        role,
+        groups,
+        reason,
+        ttl,
+        status,
+        requested_at,
+        by,
+        at,
+        note,
+        end,
+    ) = row;
+    let timestamp = |value| u64::try_from(value).map_err(|_| undecodable("negative timestamp"));
+    let parse_reason =
+        |raw: String| pyle_common::Reason::try_from(raw).map_err(|e| undecodable(&e.to_string()));
+    let state = RequestState::try_from(pyle_common::access::StateFields {
+        status,
+        decided_by: by.map(name).transpose()?,
+        decided_at: at.map(timestamp).transpose()?,
+        expires_at: end.map(timestamp).transpose()?,
+        note: note.map(parse_reason).transpose()?,
+    })
+    .map_err(undecodable)?;
     Ok(AccessRequest {
         id: name(id)?,
         sub: name(sub)?,
@@ -92,9 +83,9 @@ fn request(row: RequestRow) -> Result<AccessRequest, StoreError> {
         database: name(database)?,
         role: name(role)?,
         groups: names(groups)?,
-        reason,
+        reason: parse_reason(reason)?,
         ttl_secs: NonZeroU64::new(secs(ttl)).ok_or_else(|| undecodable("no lifetime"))?,
-        requested_at: secs(requested_at),
+        requested_at: timestamp(requested_at)?,
         state,
     })
 }
@@ -118,7 +109,8 @@ impl Store {
                  (id, sub, username, database, role, groups, reason, ttl_secs) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
              ON CONFLICT (sub, resource_kind, database, role) WHERE status = 'pending' DO NOTHING \
-             RETURNING ", columns!()
+             RETURNING ",
+            columns!()
         ))
         .bind(id.as_str())
         .bind(requester.sub.as_str())
@@ -126,18 +118,20 @@ impl Store {
         .bind(new.database.as_str())
         .bind(new.role.as_str())
         .bind(texts(groups))
-        .bind(&new.reason)
+        .bind(new.reason.as_str())
         .bind(stamp(new.ttl_secs.get()))
         .fetch_optional(self.pool()?)
         .await?;
         row.map(request).transpose()
     }
 
-    pub async fn request(&self, id: &str) -> Result<Option<AccessRequest>, StoreError> {
+    pub async fn request(&self, id: &RequestId) -> Result<Option<AccessRequest>, StoreError> {
         let row: Option<RequestRow> = sqlx::query_as(concat!(
-            "SELECT ", columns!(), " FROM pgate_access_requests WHERE resource_kind = 'database' AND id = $1"
+            "SELECT ",
+            columns!(),
+            " FROM pgate_access_requests WHERE resource_kind = 'database' AND id = $1"
         ))
-        .bind(id)
+        .bind(id.as_str())
         .fetch_optional(self.pool()?)
         .await?;
         row.map(request).transpose()
@@ -146,7 +140,9 @@ impl Store {
     /// The requests of one identity, newest first.
     pub async fn requests_of(&self, sub: &str) -> Result<Vec<AccessRequest>, StoreError> {
         let rows = sqlx::query_as(concat!(
-            "SELECT ", columns!(), " FROM pgate_access_requests WHERE resource_kind = 'database' AND sub = $1 \
+            "SELECT ",
+            columns!(),
+            " FROM pgate_access_requests WHERE resource_kind = 'database' AND sub = $1 \
              ORDER BY requested_at DESC, id LIMIT $2"
         ))
         .bind(sub)
@@ -175,7 +171,7 @@ impl Store {
     /// which the statement itself refuses. The other instances are told.
     pub async fn approve_request(
         &self,
-        id: &str,
+        id: &RequestId,
         approver: &Identity,
     ) -> Result<Option<AccessRequest>, StoreError> {
         let mut tx = self.pool()?.begin().await?;
@@ -185,7 +181,7 @@ impl Store {
                  expires_at = now() + ttl_secs * interval '1 second' \
              WHERE resource_kind = 'database' AND id = $1 AND status = 'pending' AND sub <> $3 RETURNING ", columns!()
         ))
-        .bind(id)
+        .bind(id.as_str())
         .bind(approver.username.as_str())
         .bind(approver.sub.as_str())
         .fetch_optional(&mut *tx)
@@ -193,7 +189,7 @@ impl Store {
         // Delivered at commit: a listener never sees the news before the row.
         sqlx::query("SELECT pg_notify($1, $2)")
             .bind(ACCESS_CHANNEL)
-            .bind(id)
+            .bind(id.as_str())
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -203,19 +199,19 @@ impl Store {
     /// Refuses a pending request. `None`: as for an approval.
     pub async fn deny_request(
         &self,
-        id: &str,
+        id: &RequestId,
         approver: &Identity,
-        note: Option<&str>,
+        note: Option<&pyle_common::Reason>,
     ) -> Result<Option<AccessRequest>, StoreError> {
         let row: Option<RequestRow> = sqlx::query_as(concat!(
             "UPDATE pgate_access_requests SET status = 'denied', decided_by = $2, \
                  decided_by_sub = $3, decided_at = now(), decision_note = $4 \
              WHERE resource_kind = 'database' AND id = $1 AND status = 'pending' AND sub <> $3 RETURNING ", columns!()
         ))
-        .bind(id)
+        .bind(id.as_str())
         .bind(approver.username.as_str())
         .bind(approver.sub.as_str())
-        .bind(note)
+        .bind(note.map(pyle_common::Reason::as_str))
         .fetch_optional(self.pool()?)
         .await?;
         row.map(request).transpose()

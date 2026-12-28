@@ -134,7 +134,7 @@ async fn enrollment_and_selective_revocation(
             .assert_forbidden();
         let mine: Inventory = app.get("/api/v1/devices").bearer(&user).send().await.json();
         let d = mine.devices.iter().find(|d| d.label == label).unwrap();
-        assert_eq!(d.status, "pending");
+        assert_eq!(d.status, pyle_common::devices::DeviceStatus::Pending);
         let decision = json!({"id":d.id,"reason":"verified with owner"});
         app.post("/api/v1/admin/devices/approve")
             .bearer(&user)

@@ -185,7 +185,7 @@ pub async fn exercise(store: &Store, ca: &UserCa, cert: &ClientCert) {
         let open = matching("pg_session_start");
         let close = matching("pg_session_end");
         assert_eq!(open.sub.as_deref(), Some(alice.sub.as_str()));
-        assert_eq!(open.detail["device_id"], *device);
+        assert_eq!(open.detail["device_id"], device.as_str());
         assert_eq!(open.detail["request"], request.id.as_str());
         assert_eq!(open.detail["application_name"], "pyle-cli/run");
         assert!(

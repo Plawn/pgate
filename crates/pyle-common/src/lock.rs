@@ -34,7 +34,7 @@ impl fmt::Display for LockTarget {
 pub struct LockRequest {
     #[serde(flatten)]
     pub target: LockTarget,
-    pub reason: String,
+    pub reason: crate::Reason,
     /// Lifetime of the lock; absent: until unlocked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ttl_secs: Option<NonZeroU64>,
@@ -57,6 +57,8 @@ pub struct LockBody {
 pub enum InvalidLockRequest {
     #[error("give either `user` or `sub`")]
     Target,
+    #[error(transparent)]
+    Reason(#[from] crate::reason::InvalidReason),
     #[error("ttl_secs must be greater than 0")]
     Ttl,
     #[error(transparent)]
@@ -83,7 +85,7 @@ impl TryFrom<LockBody> for LockRequest {
         };
         Ok(Self {
             target,
-            reason: body.reason,
+            reason: body.reason.parse()?,
             ttl_secs,
         })
     }
@@ -102,7 +104,7 @@ mod tests {
     fn a_request_names_the_identity_one_way() {
         let request = LockRequest {
             target: LockTarget::User(Username::of("bob")),
-            reason: "stolen laptop".into(),
+            reason: "stolen laptop".parse().unwrap(),
             ttl_secs: NonZeroU64::new(3600),
         };
         let json = serde_json::to_string(&request).unwrap();
@@ -120,6 +122,10 @@ mod tests {
     #[test]
     fn a_body_that_makes_no_sense_is_not_a_request() {
         for (json, error) in [
+            (
+                r#"{"user":"bob","reason":"  "}"#,
+                InvalidLockRequest::Reason(crate::reason::InvalidReason::Empty),
+            ),
             (r#"{"reason":"x"}"#, InvalidLockRequest::Target),
             (r#"{"user":"  ","reason":"x"}"#, InvalidLockRequest::Target),
             (

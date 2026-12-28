@@ -4,6 +4,7 @@ use std::net::IpAddr;
 use std::num::{NonZeroU32, NonZeroU64};
 
 use clap::Subcommand;
+use pyle_common::{DatabaseName, RoleName};
 
 use crate::admin;
 
@@ -15,11 +16,11 @@ pub enum DbCommand {
     Connect {
         /// Database, or its alias in the project file. Defaults to
         /// `PYLE_DATABASE`, then to the default of the project file.
-        database: Option<String>,
+        database: Option<DatabaseName>,
         /// Database role to use. Defaults to `PYLE_ROLE`, then to the role
         /// of the project file; else the server picks it.
         #[arg(long)]
-        role: Option<String>,
+        role: Option<RoleName>,
         /// Passed to psql or mysql as they are, after `--`.
         #[arg(last = true)]
         psql_args: Vec<String>,
@@ -28,21 +29,21 @@ pub enum DbCommand {
     Env {
         /// Database, or its alias in the project file. Defaults to
         /// `PYLE_DATABASE`, then to the default of the project file.
-        database: Option<String>,
+        database: Option<DatabaseName>,
         /// Database role to use. Defaults to `PYLE_ROLE`, then to the role
         /// of the project file; else the server picks it.
         #[arg(long)]
-        role: Option<String>,
+        role: Option<RoleName>,
     },
     /// Open a local tunnel for other clients (DBeaver, DataGrip, apps).
     Proxy {
         /// Database, or its alias in the project file. Defaults to
         /// `PYLE_DATABASE`, then to the default of the project file.
-        database: Option<String>,
+        database: Option<DatabaseName>,
         /// Database role to use. Defaults to `PYLE_ROLE`, then to the role
         /// of the project file; else the server picks it.
         #[arg(long)]
-        role: Option<String>,
+        role: Option<RoleName>,
         /// Local port (5433, 8123 or 3306). 0 picks a free port.
         #[arg(long, value_name = "PORT")]
         port: Option<u16>,
@@ -71,7 +72,7 @@ pub enum DbCommand {
         /// Database role to use. Defaults to `PYLE_ROLE`, then to the role
         /// of the project file; else your only role, or the one that reads.
         #[arg(long)]
-        role: Option<String>,
+        role: Option<RoleName>,
         /// Permit writes. The default uses engine-specific read-only controls.
         #[arg(long)]
         write: bool,
@@ -86,20 +87,31 @@ pub enum DbCommand {
     Schema {
         /// Database, or its alias in the project file. Defaults to
         /// `PYLE_DATABASE`, then to the default of the project file.
-        database: Option<String>,
+        database: Option<DatabaseName>,
         /// Only this table or view: `name` or `schema.name`.
         table: Option<String>,
         /// Database role to use. Defaults to `PYLE_ROLE`, then to the role
         /// of the project file; else your only role, or the one that reads.
         #[arg(long)]
-        role: Option<String>,
+        role: Option<RoleName>,
     },
 }
 
 /// The arguments of `pyle db query`: `[DATABASE] SQL`.
-pub fn database_and_sql(mut arguments: Vec<String>) -> (Option<String>, String) {
-    let sql = arguments.pop().unwrap_or_default();
-    (arguments.pop(), sql)
+pub fn database_and_sql(
+    arguments: Vec<String>,
+) -> crate::error::Result<(Option<DatabaseName>, String)> {
+    use crate::error::{ErrorKind, fail_as};
+    let mut args = arguments.into_iter();
+    match (args.next(), args.next(), args.next()) {
+        (Some(sql), None, None) => Ok((None, sql)),
+        (Some(name), Some(sql), None) => {
+            let database = DatabaseName::new(name)
+                .map_err(|_| fail_as(ErrorKind::Usage, "invalid database name"))?;
+            Ok((Some(database), sql))
+        }
+        _ => Err(fail_as(ErrorKind::Usage, "expected [DATABASE] SQL")),
+    }
 }
 
 /// At most a million rows.

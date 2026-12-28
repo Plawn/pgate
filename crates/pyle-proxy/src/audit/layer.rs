@@ -44,64 +44,79 @@ impl<S: tracing::Subscriber> Layer<S> for AuditLayer {
         };
         let mut fields = Fields::default();
         event.record(&mut fields);
-        let mut detail = fields.0;
-        let mut take = |name: &str| match detail.remove(name) {
-            Some(Value::String(value)) => Some(value),
-            Some(other) => Some(other.to_string()),
-            None => None,
-        };
-        let Some(name) = take("event") else { return };
+        let Some(name) = fields.event else { return };
         let at_ms = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|at| at.as_millis() as u64)
             .unwrap_or_default();
-        let (sub, username, session, database) = (
-            take("sub"),
-            take("username"),
-            take("session"),
-            take("database"),
-        );
         audit.record(AuditEvent {
             at_ms,
             instance: audit.inner.instance.clone(),
             event: name,
-            sub,
-            username,
-            session,
-            database,
-            detail,
+            sub: fields.sub,
+            username: fields.username,
+            session: fields.session,
+            database: fields.database,
+            detail: fields.detail,
         });
     }
 }
 
-/// The fields of one event, as JSON values.
+/// Only event-specific details have an open schema. Keep the standard
+/// attributes as text even for malformed identities reported by the proxy.
 #[derive(Default)]
-struct Fields(Map<String, Value>);
+struct Fields {
+    event: Option<String>,
+    sub: Option<String>,
+    username: Option<String>,
+    session: Option<String>,
+    database: Option<String>,
+    detail: Map<String, Value>,
+}
+
+impl Fields {
+    fn record(&mut self, field: &Field, value: Value) {
+        let slot = match field.name() {
+            "event" => &mut self.event,
+            "sub" => &mut self.sub,
+            "username" => &mut self.username,
+            "session" => &mut self.session,
+            "database" => &mut self.database,
+            other => {
+                self.detail.insert(other.to_owned(), value);
+                return;
+            }
+        };
+        *slot = Some(match value {
+            Value::String(text) => text,
+            other => other.to_string(),
+        });
+    }
+}
 
 impl Visit for Fields {
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
         // `%value` fields come here too: their `Debug` is their `Display`.
-        self.0
-            .insert(field.name().to_owned(), format!("{value:?}").into());
+        self.record(field, format!("{value:?}").into());
     }
 
     fn record_str(&mut self, field: &Field, value: &str) {
-        self.0.insert(field.name().to_owned(), value.into());
+        self.record(field, value.into());
     }
 
     fn record_u64(&mut self, field: &Field, value: u64) {
-        self.0.insert(field.name().to_owned(), value.into());
+        self.record(field, value.into());
     }
 
     fn record_i64(&mut self, field: &Field, value: i64) {
-        self.0.insert(field.name().to_owned(), value.into());
+        self.record(field, value.into());
     }
 
     fn record_bool(&mut self, field: &Field, value: bool) {
-        self.0.insert(field.name().to_owned(), value.into());
+        self.record(field, value.into());
     }
 
     fn record_f64(&mut self, field: &Field, value: f64) {
-        self.0.insert(field.name().to_owned(), value.into());
+        self.record(field, value.into());
     }
 }

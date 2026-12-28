@@ -60,7 +60,7 @@ pub struct Access {
     pub delegated: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<pyle_common::devices::DeviceBinding>,
-    pub username: String,
+    pub username: pyle_common::Username,
     pub expires: u64,
     pub key_store: KeyStore,
     pub databases: Vec<DatabaseAccess>,

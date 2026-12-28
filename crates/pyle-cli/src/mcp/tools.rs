@@ -3,8 +3,8 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 
-use serde::Deserialize;
-use serde_json::{Value, json};
+use pyle_common::{DatabaseName, RoleName};
+use serde::{Deserialize, Serialize};
 
 /// Rows of `query` when `limit` is not given, and at most.
 pub const DEFAULT_ROWS: u32 = 100;
@@ -28,17 +28,17 @@ pub struct Nothing {}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DescribeSchema {
-    pub database: Option<String>,
+    pub database: Option<DatabaseName>,
     pub table: Option<String>,
-    pub role: Option<String>,
+    pub role: Option<RoleName>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Query {
     pub sql: String,
-    pub database: Option<String>,
-    pub role: Option<String>,
+    pub database: Option<DatabaseName>,
+    pub role: Option<RoleName>,
     pub limit: Option<NonZeroU32>,
     pub timeout_secs: Option<NonZeroU64>,
 }
@@ -46,142 +46,221 @@ pub struct Query {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RequestAccess {
-    pub database: String,
-    pub role: String,
-    pub reason: String,
+    pub database: DatabaseName,
+    pub role: RoleName,
+    pub reason: pyle_common::Reason,
     pub ttl: String,
 }
 
-/// The answer to `tools/list`.
-pub fn list() -> Value {
-    let database = json!({
-        "type": "string",
-        "description": "A database name or an alias of the project file, as `list_databases` \
-                        gives them. Without it, the default database of the project.",
-    });
-    let role = json!({
-        "type": "string",
-        "description": "The PostgreSQL role to connect as, one of the roles `list_databases` \
-                        gives for the database. Without it, the role of the project file, \
-                        else the role of the user that reads.",
-    });
-    let reading = json!({ "readOnlyHint": true, "openWorldHint": false });
-    let tool = |name: &str, description: &str, properties: Value, required: &[&str]| {
-        json!({
-            "name": name,
-            "description": description,
-            "inputSchema": {
-                "type": "object",
-                "properties": properties,
-                "required": required,
-                "additionalProperties": false,
-            },
-        })
-    };
-    let mut tools = vec![
-        tool(
-            "list_databases",
-            "The databases open to the user through pyle: for each, the roles they hold, the \
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tool {
+    ListDatabases,
+    DescribeSchema,
+    Query,
+    ListRequests,
+    RequestAccess,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+enum Property {
+    String {
+        description: &'static str,
+    },
+    Integer {
+        description: String,
+        minimum: u64,
+        maximum: u64,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Properties {
+    Empty {},
+    Describe {
+        database: Property,
+        table: Property,
+        role: Property,
+    },
+    Query {
+        sql: Property,
+        database: Property,
+        role: Property,
+        limit: Property,
+        timeout_secs: Property,
+    },
+    Request {
+        database: Property,
+        role: Property,
+        reason: Property,
+        ttl: Property,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Schema {
+    r#type: &'static str,
+    properties: Properties,
+    required: &'static [&'static str],
+    additional_properties: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Annotations {
+    read_only_hint: bool,
+    open_world_hint: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    destructive_hint: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    idempotent_hint: Option<bool>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Definition {
+    name: &'static str,
+    description: &'static str,
+    input_schema: Schema,
+    annotations: Annotations,
+}
+
+impl Tool {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ListDatabases => "list_databases",
+            Self::DescribeSchema => "describe_schema",
+            Self::Query => "query",
+            Self::ListRequests => "list_requests",
+            Self::RequestAccess => "request_access",
+        }
+    }
+
+    fn definition(self) -> Definition {
+        let text = |description| Property::String { description };
+        let database = text(
+            "A database name or an alias of the project file, as `list_databases` gives them. Without it, the default database of the project.",
+        );
+        let role = text(
+            "The PostgreSQL role to connect as, one of the roles `list_databases` gives for the database. Without it, the role of the project file, else the role of the user that reads.",
+        );
+        let (description, properties, required): (_, _, &'static [&'static str]) = match self {
+            Self::ListDatabases => (
+                "The databases open to the user through pyle: for each, the roles they hold, the \
              roles they could ask for with `request_access`, and whether it asks for a stronger \
              login. Also the databases of the project file of this repository, with their \
              aliases and the default one.",
-            json!({}),
-            &[],
-        ),
-        tool(
-            "describe_schema",
-            "The tables and views of a database: columns and their types, primary key, \
+                Properties::Empty {},
+                &[],
+            ),
+            Self::DescribeSchema => (
+                "The tables and views of a database: columns and their types, primary key, \
              indexes, foreign keys. With `table`, one table or view only. Call it before \
              writing a query.",
-            json!({
-                "database": database,
-                "table": {
-                    "type": "string",
-                    "description": "One table or view: `name`, or `schema.name`.",
+                Properties::Describe {
+                    database,
+                    role,
+                    table: text("One table or view: `name`, or `schema.name`."),
                 },
-                "role": role,
-            }),
-            &[],
-        ),
-        tool(
-            "query",
-            "Runs one SQL statement in a READ ONLY transaction and returns its rows as JSON. \
+                &[],
+            ),
+            Self::Query => (
+                "Runs one SQL statement in a READ ONLY transaction and returns its rows as JSON. \
              A statement that writes is refused by PostgreSQL. One statement per call.",
-            json!({
-                "sql": { "type": "string", "description": "One SQL statement." },
-                "database": database,
-                "role": role,
-                "limit": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": MAX_ROWS,
-                    "description": format!(
-                        "Rows returned at most ({DEFAULT_ROWS} by default); `truncated` says \
-                         when there were more."
-                    ),
+                Properties::Query {
+                    database,
+                    limit: Property::Integer {
+                        description: format!(
+                            "Rows returned at most ({DEFAULT_ROWS} by default); `truncated` says when there were more."
+                        ),
+                        minimum: 1,
+                        maximum: MAX_ROWS.into(),
+                    },
+                    role,
+                    sql: text("One SQL statement."),
+                    timeout_secs: Property::Integer {
+                        description: format!(
+                            "Seconds the statement may run ({DEFAULT_TIMEOUT_SECS} by default)."
+                        ),
+                        minimum: 1,
+                        maximum: MAX_TIMEOUT_SECS,
+                    },
                 },
-                "timeout_secs": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": MAX_TIMEOUT_SECS,
-                    "description": format!(
-                        "Seconds the statement may run ({DEFAULT_TIMEOUT_SECS} by default)."
-                    ),
-                },
-            }),
-            &["sql"],
-        ),
-        tool(
-            "list_requests",
-            "The access requests of the user and where each stands: pending, approved, \
+                &["sql"],
+            ),
+            Self::ListRequests => (
+                "The access requests of the user and where each stands: pending, approved, \
              denied, expired.",
-            json!({}),
-            &[],
-        ),
-    ];
-    for tool in &mut tools {
-        tool["annotations"] = reading.clone();
-    }
-    let mut request = tool(
-        "request_access",
-        "Asks, in the name of the user, for a role `list_databases` gives as requestable on a \
+                Properties::Empty {},
+                &[],
+            ),
+            Self::RequestAccess => (
+                "Asks, in the name of the user, for a role `list_databases` gives as requestable on a \
          database, for a limited time. An approver has to accept it: nothing is open until \
          then. Call it only with the agreement of the user, and with their reason.",
-        json!({
-            "database": {
-                "type": "string",
-                "description": "A database name or an alias of the project file.",
+                Properties::Request {
+                    database: text("A database name or an alias of the project file."),
+                    reason: text("Why; shown to the approvers and kept in the audit trail."),
+                    role: text("The role asked for."),
+                    ttl: text(
+                        "For how long, from the approval: `30m`, `8h`, `2d`. At most what `list_databases` gives for the role.",
+                    ),
+                },
+                &["database", "role", "reason", "ttl"],
+            ),
+        };
+        let writes = matches!(self, Self::RequestAccess);
+        Definition {
+            name: self.name(),
+            description,
+            input_schema: Schema {
+                r#type: "object",
+                properties,
+                required,
+                additional_properties: false,
             },
-            "role": { "type": "string", "description": "The role asked for." },
-            "reason": {
-                "type": "string",
-                "description": "Why; shown to the approvers and kept in the audit trail.",
+            annotations: Annotations {
+                read_only_hint: !writes,
+                open_world_hint: false,
+                destructive_hint: writes.then_some(false),
+                idempotent_hint: writes.then_some(false),
             },
-            "ttl": {
-                "type": "string",
-                "description": "For how long, from the approval: `30m`, `8h`, `2d`. At most \
-                                what `list_databases` gives for the role.",
-            },
-        }),
-        &["database", "role", "reason", "ttl"],
-    );
-    request["annotations"] = json!({
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": false,
-    });
-    tools.push(request);
-    json!({ "tools": tools })
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct Listed {
+    tools: Vec<Definition>,
+}
+
+pub fn list() -> Listed {
+    use Tool::*;
+    Listed {
+        tools: [
+            ListDatabases,
+            DescribeSchema,
+            Query,
+            ListRequests,
+            RequestAccess,
+        ]
+        .into_iter()
+        .map(Tool::definition)
+        .collect(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn the_five_tools_are_declared_with_their_arguments() {
-        let listed = list();
+        let listed = serde_json::to_value(list()).unwrap();
         let tools = listed["tools"].as_array().unwrap();
         let names: Vec<&str> = tools
             .iter()

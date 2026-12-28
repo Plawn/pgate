@@ -9,8 +9,8 @@ use pyle_client::{
     http::Http,
     store::{KeyStore, Profile, ProfileDir, TokenStorePreference},
 };
+use pyle_common::health::{Liveness, Outcome, ReadinessResponse};
 use serde::Serialize;
-use serde_json::{Value, json};
 use std::{
     io::Write,
     path::PathBuf,
@@ -134,9 +134,10 @@ impl Report {
             return;
         }
         let http = Http::with_timeout(Duration::from_secs(4));
-        let alive = http.get(&format!("{base}/healthz")).ok().is_some_and(|r| {
-            r.status == 200 && r.json::<Value>("health").is_ok_and(|v| v["status"] == "ok")
-        });
+        let alive = http
+            .get(&format!("{base}/healthz"))
+            .ok()
+            .is_some_and(|r| r.status == 200 && r.json::<Liveness>("health").is_ok());
         self.check(
             "healthz",
             alive,
@@ -145,23 +146,23 @@ impl Report {
         let ready = http
             .get(&format!("{base}/readyz"))
             .ok()
-            .and_then(|r| Some((r.status, r.json::<Value>("readiness").ok()?)));
+            .and_then(|r| Some((r.status, r.json::<ReadinessResponse>("readiness").ok()?)));
         let good = ready
             .as_ref()
-            .is_some_and(|(status, v)| *status == 200 && v["status"] == "ok");
+            .is_some_and(|(status, v)| *status == 200 && v.checks.ready());
         self.check("readyz", good, "Inspect /readyz on each pyled instance.");
         if let Some((_, body)) = ready {
             self.check(
                 "keycloak",
-                body["checks"]["keycloak"] == "ok",
+                body.checks.keycloak == Outcome::Ok,
                 "Check Keycloak availability and the configured JWKS URL from pyled.",
             );
-            if body["checks"]["store"] == "disabled" {
+            if body.checks.store == Outcome::Disabled {
                 self.skip("state_store", "This instance uses in-memory state.");
             } else {
                 self.check(
                     "state_store",
-                    body["checks"]["store"] == "ok",
+                    body.checks.store == Outcome::Ok,
                     "Check the pyled PostgreSQL state store.",
                 );
             }
@@ -218,15 +219,33 @@ pub fn execute(
         );
     }
     let passed = report.0.iter().all(|c| c.status != "failed");
-    let data = json!({"ok":passed,"cli_version":env!("CARGO_PKG_VERSION"),"os":std::env::consts::OS,
-        "architecture":std::env::consts::ARCH,"checks":report.0});
+    #[derive(Serialize)]
+    struct Diagnostics<'a> {
+        ok: bool,
+        cli_version: &'static str,
+        os: &'static str,
+        architecture: &'static str,
+        checks: &'a [Check],
+    }
+    #[derive(Serialize)]
+    struct Written {
+        written: bool,
+        ok: bool,
+    }
+    let data = Diagnostics {
+        ok: passed,
+        cli_version: env!("CARGO_PKG_VERSION"),
+        os: std::env::consts::OS,
+        architecture: std::env::consts::ARCH,
+        checks: &report.0,
+    };
     match mode {
         Mode::Doctor => {
             output::show(
                 format,
                 || {
                     let mut text = String::new();
-                    for c in report.0 {
+                    for c in &report.0 {
                         text.push_str(&format!("{:<8} {}", c.status, c.name));
                         if let Some(hint) = c.hint {
                             text.push_str("  ");
@@ -264,7 +283,10 @@ pub fn execute(
                 output::show(
                     format,
                     || "Support report written.\n".into(),
-                    || json!({"written":true,"ok":passed}),
+                    || Written {
+                        written: true,
+                        ok: passed,
+                    },
                 );
             } else {
                 println!("{json}")

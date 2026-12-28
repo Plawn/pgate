@@ -142,7 +142,7 @@ impl Render for Databases {
         databases_table(&self.databases, self.now)
     }
 
-    fn json(&self) -> serde_json::Value {
+    fn json(&self) -> impl serde::Serialize {
         json::databases(&self.databases)
     }
 }
@@ -224,6 +224,13 @@ pub fn explain(
     role: Option<pyle_common::RoleName>,
     format: Format,
 ) -> Result<()> {
+    #[derive(serde::Serialize)]
+    struct Explanation<'a> {
+        database: &'a pyle_common::DatabaseName,
+        role: Option<&'a pyle_common::RoleName>,
+        status: &'static str,
+        access: Option<&'a DatabaseAccess>,
+    }
     let visible = databases(profile)?
         .into_iter()
         .find(|db| db.name == database);
@@ -256,7 +263,12 @@ pub fn explain(
             }
             text
         },
-        || serde_json::json!({"database":database,"role":role,"status":status,"access":visible}),
+        || Explanation {
+            database: &database,
+            role: role.as_ref(),
+            status,
+            access: visible.as_ref(),
+        },
     );
     Ok(())
 }

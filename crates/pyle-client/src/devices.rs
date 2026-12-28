@@ -4,6 +4,7 @@ use crate::{
     store::{Home, KeyStore},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use pyle_common::DeviceId;
 use pyle_common::devices::{DeviceChallenge, DeviceProof};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use sha2::{Digest, Sha256};
@@ -50,13 +51,13 @@ fn signing_key(server: &str, sub: &str) -> Result<Ed25519KeyPair> {
         .map_err(|_| fail("invalid device identity in system keyring"))
 }
 
-fn fingerprint(key: &Ed25519KeyPair) -> String {
-    pyle_common::devices::device_fingerprint(Sha256::digest(key.public_key().as_ref()).into())
+fn fingerprint(key: &Ed25519KeyPair) -> DeviceId {
+    DeviceId::from_digest(Sha256::digest(key.public_key().as_ref()).into())
 }
 
 /// Create or recover this OS account's device identity before preapproval.
 /// The private key remains in the OS credential store between calls.
-pub fn device_id(server: &str, sub: &str) -> Result<String> {
+pub fn device_id(server: &str, sub: &str) -> Result<DeviceId> {
     signing_key(server, sub).map(|key| fingerprint(&key))
 }
 
@@ -65,7 +66,7 @@ pub(crate) fn prove(
     challenge: DeviceChallenge,
     csr: &str,
     store: KeyStore,
-) -> Result<(String, DeviceProof)> {
+) -> Result<(DeviceId, DeviceProof)> {
     if challenge.nonce.len() != 44
         || !STANDARD
             .decode(&challenge.nonce)
@@ -122,7 +123,7 @@ mod tests {
             server,
             DeviceChallenge {
                 nonce: STANDARD.encode([1; 32]),
-                sub: sub.clone(),
+                sub: pyle_common::Sub::of(&sub),
             },
             "test CSR",
             KeyStore::Memory,

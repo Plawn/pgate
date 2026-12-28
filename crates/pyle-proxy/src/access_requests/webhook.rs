@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use pyle_common::api::AccessRequest;
 use r2e::rt;
-use serde_json::{Value, json};
+mod payload;
+pub use payload::payload;
 
 use crate::config::WebhookFormat;
 
@@ -32,15 +33,13 @@ impl Webhook {
     /// Announces `request` without waiting for the answer: the request
     /// exists whether or not anybody could be told.
     pub fn announce(&self, request: &AccessRequest) {
-        let (http, url) = (self.http.clone(), self.url.clone());
-        let body = payload(request, self.format);
+        let notification = self
+            .http
+            .post(secrecy::ExposeSecret::expose_secret(&self.url))
+            .json(&payload(request, self.format));
         let id = request.id.clone();
         drop(rt::spawn(async move {
-            let sent = http
-                .post(secrecy::ExposeSecret::expose_secret(&url))
-                .json(&body)
-                .send()
-                .await;
+            let sent = notification.send().await;
             match sent.and_then(|answer| answer.error_for_status()) {
                 Ok(_) => tracing::debug!(request = %id, "access request announced"),
                 // Without the URL: it is the secret of the webhook.
@@ -78,64 +77,9 @@ pub fn text(request: &AccessRequest) -> String {
         escape_slack(&request.role),
         escape_slack(&request.database),
         lifetime(request.ttl_secs.get()),
-        escape_slack(&request.reason),
+        escape_slack(request.reason.as_str()),
         id = request.id,
     )
-}
-
-/// Formats the webhook body according to [`WebhookFormat`].
-pub fn payload(request: &AccessRequest, format: WebhookFormat) -> Value {
-    let summary = text(request);
-    match format {
-        WebhookFormat::Generic => json!({ "text": summary }),
-        WebhookFormat::SlackBlocks => json!({
-            "text": summary,
-            "blocks": [
-                {
-                    "type": "section",
-                    "text": { "type": "mrkdwn", "text": summary }
-                },
-                {
-                    "type": "actions",
-                    "elements": [
-                        {
-                            "type": "button",
-                            "text": { "type": "plain_text", "text": "Approve" },
-                            "style": "primary",
-                            "action_id": "pyle_approve",
-                            "value": request.id.as_str(),
-                        },
-                        {
-                            "type": "button",
-                            "text": { "type": "plain_text", "text": "Deny" },
-                            "style": "danger",
-                            "action_id": "pyle_deny",
-                            "value": request.id.as_str(),
-                        }
-                    ]
-                }
-            ]
-        }),
-        WebhookFormat::TeamsAdaptiveCard => json!({
-            "type": "message",
-            "attachments": [{
-                "contentType": "application/vnd.microsoft.card.adaptive",
-                "content": {
-                    "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-                    "type": "AdaptiveCard",
-                    "version": "1.4",
-                    "body": [
-                        { "type": "TextBlock", "text": "pyle Access Request", "weight": "Bolder", "size": "Medium" },
-                        { "type": "TextBlock", "text": summary, "wrap": true }
-                    ],
-                    "actions": [
-                        { "type": "Action.Submit", "title": "Approve", "data": { "action": "approve", "request_id": request.id.as_str() } },
-                        { "type": "Action.Submit", "title": "Deny", "data": { "action": "deny", "request_id": request.id.as_str() } }
-                    ]
-                }
-            }]
-        }),
-    }
 }
 
 /// `5400` → `1h30m`.

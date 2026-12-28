@@ -28,11 +28,16 @@ pub struct RecordingsController {
     recordings: Recordings,
 }
 
+#[derive(serde::Serialize)]
+struct LiveOutput {
+    output: String,
+}
+
 #[routes]
 impl RecordingsController {
     #[post("/sessions/{id}/live")]
     #[guard(ApiRateLimit::spec())]
-    async fn live(&self, Path(id): Path<String>) -> Result<Json<serde_json::Value>, HttpError> {
+    async fn live(&self, Path(id): Path<SessionId>) -> Result<Json<LiveOutput>, HttpError> {
         let author = admin(&self.user, &self.locks)?;
         self.user
             .check_action(&self.locks, crate::console::Action::FollowSsh)?;
@@ -40,7 +45,7 @@ impl RecordingsController {
             HttpError::not_found("no active recorded SSH session on this gateway")
         })?;
         tracing::info!(target:"pyle::audit",event="ssh_live_read",session=%id,%author,"SSH output viewed");
-        Ok(Json(serde_json::json!({"output":output})))
+        Ok(Json(LiveOutput { output }))
     }
 
     /// One segment of the recording of a session, open or closed.

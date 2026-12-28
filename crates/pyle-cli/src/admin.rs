@@ -33,7 +33,7 @@ use crate::store::Home;
 pub struct LockOptions {
     pub profile: Option<String>,
     pub target: LockTarget,
-    pub reason: String,
+    pub reason: pyle_common::Reason,
     pub ttl_secs: Option<NonZeroU64>,
 }
 
@@ -144,11 +144,7 @@ pub fn locks(profile: Option<String>, format: Format) -> Result<()> {
         .http
         .get_auth(&admin.url(&["locks"])?, admin.token.expose())?;
     let listed: LocksResponse = accepted(reply, "list the locks")?.json("list of locks")?;
-    output::show(
-        format,
-        || locks_table(&listed.locks, now()),
-        || json::locks(&listed.locks),
-    );
+    output::show(format, || locks_table(&listed.locks, now()), || &listed);
     Ok(())
 }
 
@@ -167,7 +163,7 @@ pub fn sessions(profile: Option<String>, format: Format) -> Result<()> {
     Ok(())
 }
 
-pub fn kill(profile: Option<String>, id: String) -> Result<()> {
+pub fn kill(profile: Option<String>, id: pyle_common::SessionId) -> Result<()> {
     let admin = Admin::open(profile)?;
     let reply = admin
         .http

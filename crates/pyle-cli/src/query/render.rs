@@ -2,7 +2,7 @@
 //! a person, one document with `--json` (docs/usage/cli-json.md).
 
 use pyle_common::{DatabaseName, RoleName};
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use super::schema::{Relation, Schema};
 use super::session::{Answer, Limits, Mode};
@@ -37,29 +37,30 @@ impl Render for Queried {
         text
     }
 
-    fn json(&self) -> Value {
-        let answer = &self.answer;
-        let columns: Vec<Value> = answer
-            .columns
-            .iter()
-            .map(|column| json!({ "name": column.name, "type": column.type_name }))
-            .collect();
-        let rows: Vec<Value> = answer
-            .rows
-            .iter()
-            .map(|row| row.iter().map(|cell| cell.json()).collect())
-            .collect();
-        json!({
-            "database": self.database.as_str(),
-            "role": self.role.as_ref().map(RoleName::as_str),
-            "read_only": self.limits.mode == Mode::ReadOnly,
-            "columns": columns,
-            "rows": rows,
-            "row_count": answer.rows.len(),
-            "truncated": answer.truncated,
-            "limit": self.limits.rows.get(),
-            "rows_affected": answer.affected,
-        })
+    fn json(&self) -> impl Serialize {
+        #[derive(Serialize)]
+        struct Rows<'a> {
+            database: &'a DatabaseName,
+            role: Option<&'a RoleName>,
+            read_only: bool,
+            columns: &'a [super::session::Column],
+            rows: &'a [Vec<super::cell::Cell>],
+            row_count: usize,
+            truncated: bool,
+            limit: std::num::NonZeroU32,
+            rows_affected: Option<u64>,
+        }
+        Rows {
+            database: &self.database,
+            role: self.role.as_ref(),
+            read_only: self.limits.mode == Mode::ReadOnly,
+            columns: &self.answer.columns,
+            rows: &self.answer.rows,
+            row_count: self.answer.rows.len(),
+            truncated: self.answer.truncated,
+            limit: self.limits.rows,
+            rows_affected: self.answer.affected,
+        }
     }
 }
 
@@ -133,20 +134,8 @@ impl Render for Described {
         text
     }
 
-    fn json(&self) -> Value {
-        let schemas: Vec<Value> = self
-            .schemas
-            .iter()
-            .map(|schema| {
-                let relations: Vec<Value> = schema.relations.iter().map(relation_json).collect();
-                json!({ "name": schema.name, "tables": relations })
-            })
-            .collect();
-        json!({
-            "database": self.database.as_str(),
-            "role": self.role.as_ref().map(RoleName::as_str),
-            "schemas": schemas,
-        })
+    fn json(&self) -> impl Serialize {
+        super::catalog_json::describe(self)
     }
 }
 
@@ -192,54 +181,4 @@ fn describe(relation: &Relation) -> String {
         text.push_str(&format!("    INDEX {}\n", index.definition));
     }
     text
-}
-
-fn relation_json(relation: &Relation) -> Value {
-    let columns: Vec<Value> = relation
-        .columns
-        .iter()
-        .map(|column| {
-            json!({
-                "name": column.name,
-                "type": column.type_name,
-                "nullable": column.nullable,
-                "default": column.default,
-            })
-        })
-        .collect();
-    let indexes: Vec<Value> = relation
-        .indexes
-        .iter()
-        .map(|index| {
-            json!({
-                "name": index.name,
-                "unique": index.unique,
-                "primary": index.primary,
-                "definition": index.definition,
-            })
-        })
-        .collect();
-    let foreign_keys: Vec<Value> = relation
-        .foreign_keys
-        .iter()
-        .map(|key| {
-            json!({
-                "name": key.name,
-                "columns": key.columns,
-                "references": {
-                    "schema": key.schema,
-                    "table": key.table,
-                    "columns": key.references,
-                },
-            })
-        })
-        .collect();
-    json!({
-        "name": relation.name,
-        "kind": relation.kind.code(),
-        "columns": columns,
-        "primary_key": relation.primary_key,
-        "indexes": indexes,
-        "foreign_keys": foreign_keys,
-    })
 }

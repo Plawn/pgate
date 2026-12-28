@@ -221,7 +221,7 @@ pub struct SessionInfo {
     #[serde(default)]
     pub resource_kind: crate::ResourceKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device_id: Option<String>,
+    pub device_id: Option<crate::DeviceId>,
     #[serde(default = "postgres")]
     pub engine: crate::Engine,
     #[serde(default = "pg_protocol")]
@@ -317,9 +317,27 @@ pub struct EndpointInfo {
     pub ca: Option<String>,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RevokeDelegation {
-    pub id: String,
-    pub reason: String,
+pub type RevokeDelegation = crate::decision::DecisionRequest<crate::CertificateSerial>;
+
+/// A delegated certificate has a single subject, database and role.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lease {
+    pub serial: String,
+    pub subject: Sub,
+    pub database_name: DatabaseName,
+    pub role_name: RoleName,
+    pub device_id: Option<crate::DeviceId>,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct DelegationsResponse {
+    pub shared: bool,
+    pub delegations: Vec<Lease>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
+pub enum RevocationResponse {
+    Revoked { id: crate::CertificateSerial },
 }

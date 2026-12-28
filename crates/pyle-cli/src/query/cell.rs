@@ -4,6 +4,7 @@
 
 use std::error::Error;
 
+use serde::Serialize;
 use serde_json::Value;
 use tokio_postgres::types::{FromSql, Kind, Type};
 
@@ -41,22 +42,26 @@ impl<'a> FromSql<'a> for Cell {
     }
 }
 
-impl Cell {
-    /// The value in a JSON document: numbers as numbers, `numeric` as a
-    /// string, `json` as itself, `bytea` as `\x` and hex digits.
-    pub fn json(&self) -> Value {
+impl Serialize for Cell {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
-            Self::Null => Value::Null,
-            Self::Bool(value) => Value::Bool(*value),
-            Self::Int(value) => Value::from(*value),
-            // NaN and the infinities have no JSON number.
-            Self::Float(value) => serde_json::Number::from_f64(*value)
-                .map_or_else(|| Value::String(float_text(*value)), Value::Number),
-            Self::Decimal(text) | Self::Text(text) => Value::String(text.clone()),
-            Self::Json(value) => value.clone(),
-            Self::Bytes(bytes) => Value::String(hex(bytes)),
-            Self::Array(cells) => Value::Array(cells.iter().map(Self::json).collect()),
+            Self::Null => serializer.serialize_none(),
+            Self::Bool(value) => serializer.serialize_bool(*value),
+            Self::Int(value) => serializer.serialize_i64(*value),
+            Self::Float(value) if value.is_finite() => serializer.serialize_f64(*value),
+            Self::Float(value) => serializer.serialize_str(&float_text(*value)),
+            Self::Decimal(text) | Self::Text(text) => serializer.serialize_str(text),
+            Self::Json(value) => value.serialize(serializer),
+            Self::Bytes(bytes) => serializer.serialize_str(&hex(bytes)),
+            Self::Array(cells) => cells.serialize(serializer),
         }
+    }
+}
+
+impl Cell {
+    #[cfg(test)]
+    pub fn json(&self) -> Value {
+        serde_json::to_value(self).unwrap()
     }
 
     /// The value in the table: empty for NULL, as psql shows it.

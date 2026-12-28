@@ -8,13 +8,13 @@
 //! those.
 
 use crate::metrics::METRICS;
-use std::collections::BTreeMap;
+use pyle_common::health::{Checks, Liveness, Outcome, ReadinessResponse};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
 use r2e::prelude::*;
-use serde::Serialize;
+use serde::Deserialize;
 
 use crate::config::PyleSettings;
 use crate::locks::Locks;
@@ -25,23 +25,13 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 /// should not hear about each of them.
 const FRESH: Duration = Duration::from_secs(5);
 
-#[derive(Serialize, Clone, PartialEq, Eq, Debug)]
-pub struct Health {
-    /// `ok`, or `unavailable` when a check failed.
-    pub status: &'static str,
-    /// Each dependency: `ok`, `failed`, or `disabled` when this instance runs
-    /// without it.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub checks: BTreeMap<&'static str, &'static str>,
-}
-
 /// What `/readyz` looks at: the state store and the keys of Keycloak.
 #[derive(Clone)]
 pub struct Readiness {
     locks: Locks,
     jwks_url: secrecy::SecretString,
     http: reqwest::Client,
-    last: Arc<Mutex<Option<(Instant, Health)>>>,
+    last: Arc<Mutex<Option<(Instant, ReadinessResponse)>>>,
 }
 
 impl Readiness {
@@ -57,65 +47,61 @@ impl Readiness {
         }
     }
 
-    pub async fn check(&self) -> Health {
-        let recent = |last: &Option<(Instant, Health)>| {
+    pub async fn check(&self) -> ReadinessResponse {
+        let recent = |last: &Option<(Instant, ReadinessResponse)>| {
             last.as_ref()
                 .filter(|(at, _)| at.elapsed() < FRESH)
-                .map(|(_, health)| health.clone())
+                .map(|(_, health)| *health)
         };
         // One refresh in flight per instance. Waiting callers reuse its result,
         // including failures. Cancellation drops the async guard.
         let mut last = self.last.lock().await;
         if let Some(health) = recent(&last)
-            && (health.checks.get("store") != Some(&"ok") || self.locks.is_fresh())
+            && (health.checks.store != Outcome::Ok || self.locks.is_fresh())
         {
             return health;
         }
         let (store, keycloak) = tokio::join!(self.store(), self.keycloak());
-        let checks = BTreeMap::from([("store", store), ("keycloak", keycloak)]);
-        let status = if checks.values().any(|check| *check == "failed") {
-            "unavailable"
-        } else {
-            "ok"
+        let health = ReadinessResponse {
+            checks: Checks { store, keycloak },
         };
-        let health = Health { status, checks };
-        for (&dependency, &outcome) in &health.checks {
+        let previous = last.as_ref().map(|(_, response)| response.checks);
+        for (dependency, current, prior) in [
+            ("store", store, previous.map(|p| p.store)),
+            ("keycloak", keycloak, previous.map(|p| p.keycloak)),
+        ] {
+            let outcome = current.as_str();
             METRICS
                 .readiness_checks
                 .with_label_values(&[dependency, outcome])
                 .inc();
-            if last
-                .as_ref()
-                .and_then(|(_, prev)| prev.checks.get(dependency))
-                .copied()
-                != Some(outcome)
-            {
-                if outcome == "failed" {
+            if prior != Some(current) {
+                if current == Outcome::Failed {
                     tracing::warn!(dependency, "readiness check failed")
-                } else if last.is_some() {
+                } else if prior.is_some() {
                     tracing::info!(dependency, outcome, "readiness check recovered")
                 }
             }
         }
-        *last = Some((Instant::now(), health.clone()));
+        *last = Some((Instant::now(), health));
         health
     }
 
-    async fn store(&self) -> &'static str {
+    async fn store(&self) -> Outcome {
         if !self.locks.store().is_shared() {
-            return "disabled";
+            return Outcome::Disabled;
         }
         match tokio::time::timeout(CHECK_TIMEOUT, self.locks.store().ping()).await {
-            Ok(Ok(())) if self.locks.is_fresh() => "ok",
-            _ => "failed",
+            Ok(Ok(())) if self.locks.is_fresh() => Outcome::Ok,
+            _ => Outcome::Failed,
         }
     }
 
     /// The keys tokens are verified with: without them nobody logs in.
-    async fn keycloak(&self) -> &'static str {
+    async fn keycloak(&self) -> Outcome {
         match tokio::time::timeout(CHECK_TIMEOUT, self.has_keys()).await {
-            Ok(Some(true)) => "ok",
-            _ => "failed",
+            Ok(Some(true)) => Outcome::Ok,
+            _ => Outcome::Failed,
         }
     }
 
@@ -140,13 +126,25 @@ impl Readiness {
             }
             body.extend_from_slice(&chunk);
         }
-        let jwks: serde_json::Value = serde_json::from_slice(&body).ok()?;
-        Some(jwks.get("keys")?.as_array()?.iter().any(|key| {
-            key.get("kty")
-                .and_then(|v| v.as_str())
-                .is_some_and(|k| !k.is_empty())
-                && key.get("use").is_none_or(|u| u == "sig")
-        }))
+        #[derive(Deserialize)]
+        struct Jwks {
+            keys: Vec<Key>,
+        }
+        #[derive(Deserialize)]
+        struct Key {
+            kty: String,
+            #[serde(rename = "use", default = "signing")]
+            usage: String,
+        }
+        fn signing() -> String {
+            "sig".into()
+        }
+        let jwks: Jwks = serde_json::from_slice(&body).ok()?;
+        Some(
+            jwks.keys
+                .iter()
+                .any(|key| !key.kty.is_empty() && key.usage == "sig"),
+        )
     }
 }
 
@@ -166,18 +164,14 @@ pub struct HealthController {
 impl HealthController {
     /// The process answers. Nothing else is looked at.
     #[get("/healthz")]
-    async fn healthz(&self) -> Json<Health> {
-        Json(Health {
-            status: "ok",
-            checks: BTreeMap::new(),
-        })
+    async fn healthz(&self) -> Json<Liveness> {
+        Json(Liveness::Ok)
     }
 
-    /// New logins and new connections can be served: `503` otherwise.
     #[get("/readyz")]
-    async fn readyz(&self) -> (StatusCode, Json<Health>) {
+    async fn readyz(&self) -> (StatusCode, Json<ReadinessResponse>) {
         let health = self.readiness.check().await;
-        let status = if health.status == "ok" {
+        let status = if health.checks.ready() {
             StatusCode::OK
         } else {
             StatusCode::SERVICE_UNAVAILABLE

@@ -129,7 +129,7 @@ impl Recordings {
         ))
     }
 
-    pub(crate) fn live_output(&self, id: &str) -> Option<String> {
+    pub(crate) fn live_output(&self, id: &SessionId) -> Option<String> {
         self.0.as_ref()?.live.as_ref()?.read(id)
     }
 

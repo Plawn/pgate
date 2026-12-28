@@ -4,7 +4,7 @@
 
 use std::process::ExitCode;
 
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use crate::error::CliError;
 use crate::output::Format;
@@ -29,19 +29,30 @@ pub fn report(error: &CliError, format: Format) -> ExitCode {
 
 /// `{"error": {"code", "message", "hint"}}`, with `detail` and `sqlstate`
 /// when PostgreSQL gave them.
-pub fn error_json(error: &CliError) -> Value {
-    let mut body = json!({
-        "code": error.kind.code(),
-        "message": error.message,
-        "hint": error.hint,
-    });
-    if let Some(detail) = &error.detail {
-        body["detail"] = json!(detail);
+fn error_json(error: &CliError) -> impl std::fmt::Display {
+    #[derive(Serialize)]
+    struct Failure<'a> {
+        error: ErrorBody<'a>,
     }
-    if let Some(sqlstate) = &error.sqlstate {
-        body["sqlstate"] = json!(sqlstate);
+    #[derive(Serialize)]
+    struct ErrorBody<'a> {
+        code: &'static str,
+        message: &'a str,
+        hint: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail: Option<&'a str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sqlstate: Option<&'a str>,
     }
-    json!({ "version": crate::output::VERSION, "error": body })
+    crate::output::versioned(Failure {
+        error: ErrorBody {
+            code: error.kind.code(),
+            message: &error.message,
+            hint: error.hint.as_deref(),
+            detail: error.detail.as_deref(),
+            sqlstate: error.sqlstate.as_deref(),
+        },
+    })
 }
 
 /// A command line clap refused, or `--help` and `--version`, which are not

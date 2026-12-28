@@ -5,8 +5,6 @@ pub(super) const SCHEMA_USER: &str = "urn:ietf:params:scim:schemas:core:2.0:User
 pub(super) const SCHEMA_GROUP: &str = "urn:ietf:params:scim:schemas:core:2.0:Group";
 pub(super) const SCHEMA_PATCH: &str = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 
-const SCHEMA_LIST: &str = "urn:ietf:params:scim:api:messages:2.0:ListResponse";
-
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ListParams {
@@ -47,9 +45,64 @@ pub(super) struct ScimGroupInput {
     members: Vec<ScimMemberRef>,
 }
 
+#[derive(Debug)]
+pub(super) struct ScimMemberRef {
+    pub(super) value: MemberId,
+}
+
+// Derived struct deserialization also accepts positional arrays. In a PATCH
+// that would turn ["alice"] into one valid member instead of a bad list.
+impl<'de> Deserialize<'de> for ScimMemberRef {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Object;
+
+        impl<'de> serde::de::Visitor<'de> for Object {
+            type Value = ScimMemberRef;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a SCIM member object")
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                map: M,
+            ) -> Result<Self::Value, M::Error> {
+                #[derive(Deserialize)]
+                struct Member {
+                    value: MemberId,
+                }
+                let member =
+                    Member::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
+                Ok(ScimMemberRef {
+                    value: member.value,
+                })
+            }
+        }
+
+        d.deserialize_map(Object)
+    }
+}
+
 #[derive(Debug, Deserialize)]
-struct ScimMemberRef {
-    value: String,
+#[serde(try_from = "String")]
+pub(super) struct MemberId(String);
+
+impl TryFrom<String> for MemberId {
+    type Error = &'static str;
+
+    fn try_from(raw: String) -> Result<Self, Self::Error> {
+        let id = raw.trim();
+        if id.is_empty() || id.contains('\0') {
+            return Err("each SCIM member entry must have a non-empty string `value`");
+        }
+        Ok(Self(id.to_owned()))
+    }
+}
+
+impl MemberId {
+    pub(super) fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 fn default_true() -> bool {
@@ -63,54 +116,12 @@ pub(super) fn new_id(prefix: &str) -> Result<String, HttpError> {
     Ok(format!("{prefix}_{hex}"))
 }
 
-pub(super) fn user_json(u: &ScimUserRecord) -> Value {
-    let mut emails = Vec::new();
-    if let Some(email) = &u.email {
-        emails.push(json!({"value": email, "primary": true}));
-    }
-    json!({
-        "schemas": [SCHEMA_USER],
-        "id": u.id,
-        "externalId": u.external_id,
-        "userName": u.username,
-        "active": u.active,
-        "emails": emails,
-        "meta": {
-            "resourceType": "User",
-            "location": format!("/scim/v2/Users/{}", u.id),
-        }
-    })
-}
-
-pub(super) fn group_json(g: &ScimGroupRecord) -> Value {
-    let members: Vec<Value> = g.members.iter().map(|id| json!({"value": id})).collect();
-    json!({
-        "schemas": [SCHEMA_GROUP],
-        "id": g.id,
-        "externalId": g.external_id,
-        "displayName": g.display_name,
-        "members": members,
-        "meta": {
-            "resourceType": "Group",
-            "location": format!("/scim/v2/Groups/{}", g.id),
-        }
-    })
-}
-
-pub(super) fn list_response(resources: Vec<Value>, total: i64, start_index: i64) -> Value {
-    let items_per_page = resources.len();
-    json!({
-        "schemas": [SCHEMA_LIST],
-        "totalResults": total,
-        "startIndex": start_index,
-        "itemsPerPage": items_per_page,
-        "Resources": resources,
-    })
-}
-
 pub(super) fn pagination(params: &ListParams) -> (i64, i64, i64) {
     let start_index = params.start_index.unwrap_or(1).max(1);
-    let limit = params.count.unwrap_or(100).clamp(1, 200);
+    let limit = params
+        .count
+        .unwrap_or(100)
+        .clamp(1, i64::from(response::MAX_RESULTS));
     (start_index, start_index - 1, limit)
 }
 
@@ -190,7 +201,7 @@ impl ScimGroupInput {
             id,
             external_id: self.external_id,
             display_name: self.display_name,
-            members: self.members.into_iter().map(|m| m.value).collect(),
+            members: self.members.into_iter().map(|m| m.value.0).collect(),
         }
     }
 }

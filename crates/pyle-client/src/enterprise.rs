@@ -2,7 +2,6 @@
 use crate::{Result, fail, store::KeyStore};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ring::signature::{ED25519, UnparsedPublicKey};
-use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -18,43 +17,11 @@ const PATH: &str = r"C:\Program Files\pyle\policy.json";
 #[cfg(all(unix, not(target_os = "macos")))]
 const PATH: &str = "/etc/pyle/policy.json";
 
-#[derive(Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct Policy {
-    allow_file_credentials: bool,
-    pub require_hardware_key: bool,
-    pub require_user_verification: bool,
-    /// Require a separate scoped certificate for every agent lease.
-    pub require_agent_delegation: bool,
-    pub stop_on_lock: bool,
-    pub max_lifetime_secs: Option<u64>,
-    trusted_signers: Option<Vec<String>>,
-    /// Require an MDM-deployed machine certificate when enrolling or renewing.
-    pub require_mdm_cert: bool,
-    /// Optional subject summary / label substring used to select the MDM machine certificate.
-    pub mdm_cert_label: Option<String>,
-    /// Optional issuer CN substring used to select the MDM machine certificate.
-    pub mdm_cert_issuer_cn: Option<String>,
-}
+mod settings;
+pub(crate) use settings::Policy;
+use settings::Settings;
 
 impl Policy {
-    fn parse(bytes: &[u8]) -> io::Result<Self> {
-        let p: Self = serde_json::from_slice(bytes).map_err(io::Error::other)?;
-        if p.max_lifetime_secs
-            .is_some_and(|s| !(1..=86400).contains(&s))
-        {
-            return Err(io::Error::other("agent lifetime outside 1..86400 seconds"));
-        }
-        if let Some(keys) = &p.trusted_signers
-            && (keys.is_empty() || keys.iter().any(|key| public_key(key).is_none()))
-        {
-            return Err(io::Error::other(
-                "expected Ed25519 signing public keys (base64 SPKI)",
-            ));
-        }
-        Ok(p)
-    }
-
     fn load(path: &Path) -> io::Result<Self> {
         let local_bytes = match path.symlink_metadata() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -91,29 +58,7 @@ impl Policy {
         #[cfg(not(target_os = "macos"))]
         let managed_bytes: Option<Vec<u8>> = None;
 
-        match (local_bytes, managed_bytes) {
-            (None, None) => Ok(Self {
-                allow_file_credentials: true,
-                ..Self::default()
-            }),
-            (Some(local), None) => Self::parse(&local),
-            (None, Some(managed)) => Self::parse(&managed),
-            (Some(local), Some(managed)) => {
-                // Merge MDM managed preferences on top of the local policy so a
-                // partial .mobileconfig never drops existing local restrictions
-                // (such as `trusted_signers`).
-                let mut base: serde_json::Map<String, serde_json::Value> =
-                    serde_json::from_slice(&local).map_err(io::Error::other)?;
-                let overlay: serde_json::Map<String, serde_json::Value> =
-                    serde_json::from_slice(&managed).map_err(io::Error::other)?;
-                for (k, v) in overlay {
-                    base.insert(k, v);
-                }
-                let merged = serde_json::to_vec(&serde_json::Value::Object(base))
-                    .map_err(io::Error::other)?;
-                Self::parse(&merged)
-            }
-        }
+        Settings::resolve(local_bytes.as_deref(), managed_bytes.as_deref())
     }
 
     pub(crate) fn check_token(&self, file: bool) -> Result<()> {
@@ -147,7 +92,7 @@ impl Policy {
         let mut signature = [0; 64];
         fs::File::open(sig)?.read_exact(&mut signature)?;
         let message = signing_message(path, role)?;
-        if !keys.iter().filter_map(|s| public_key(s)).any(|key| {
+        if !keys.iter().any(|key| {
             UnparsedPublicKey::new(&ED25519, key)
                 .verify(&message, &signature)
                 .is_ok()
@@ -295,13 +240,13 @@ mod tests {
     use super::*;
     #[test]
     fn managed_storage_rejects_downgrade_and_invalid_settings() {
-        let p = Policy::parse(br#"{"require_hardware_key":true}"#).unwrap();
+        let p = Settings::parse(br#"{"require_hardware_key":true}"#).unwrap();
         assert!(p.check(KeyStore::Memory, false).is_err());
         assert!(p.check(KeyStore::File, false).is_err());
         assert!(p.check(KeyStore::SecureEnclave, true).is_err());
         assert!(p.check(KeyStore::Tpm, false).is_ok());
         assert!(
-            Policy::parse(b"{}")
+            Settings::parse(b"{}")
                 .unwrap()
                 .check(KeyStore::File, false)
                 .is_err()
@@ -312,7 +257,7 @@ mod tests {
             r#"{"max_lifetime_secs":0}"#,
             r#"{"require_hardware_keys":true}"#,
         ] {
-            assert!(Policy::parse(bad.as_bytes()).is_err())
+            assert!(Settings::parse(bad.as_bytes()).is_err())
         }
     }
 
@@ -322,7 +267,7 @@ mod tests {
         let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
         let mut der = vec![48, 42, 48, 5, 6, 3, 43, 101, 112, 3, 33, 0];
         der.extend_from_slice(key.public_key().as_ref());
-        let policy = Policy::parse(
+        let policy = Settings::parse(
             serde_json::json!({"trusted_signers":[STANDARD.encode(der)]})
                 .to_string()
                 .as_bytes(),

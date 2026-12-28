@@ -38,8 +38,9 @@ impl fmt::Display for Source {
 }
 
 /// A value and where it comes from.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Chosen<T> {
+    #[serde(rename = "name")]
     pub value: T,
     pub source: Source,
 }
@@ -118,30 +119,43 @@ pub struct Target {
     pub entry: Option<Entry>,
 }
 
+/// Parse only the winning source. A valid option overrides a malformed
+/// environment variable just as it overrides any other setting.
+fn named<T: std::str::FromStr>(
+    option: Option<T>,
+    key: &'static str,
+    env: &impl Fn(&str) -> Option<String>,
+    invalid: &'static str,
+) -> Result<Option<Chosen<T>>> {
+    if let Some(value) = option {
+        return Ok(Some(Chosen::new(value, Source::Option)));
+    }
+    env(key)
+        .filter(|v| !v.is_empty())
+        .map(|value| {
+            value
+                .parse()
+                .map(|name| Chosen::new(name, Source::Variable(key)))
+                .map_err(|_| fail_as(ErrorKind::Usage, invalid))
+        })
+        .transpose()
+}
+
 /// What `database` and `role` stand for. A name is looked up in the project
 /// first, as an alias then as a database; one the project does not know is
 /// the name of a database. Without a name, the default of the project.
 pub fn target(
-    database: Option<Chosen<String>>,
-    role: Option<Chosen<String>>,
+    database: Option<Chosen<DatabaseName>>,
+    role: Option<Chosen<RoleName>>,
     project: Option<&Project>,
 ) -> Result<Target> {
-    let role = match role {
-        Some(Chosen { value, source }) => {
-            let role =
-                RoleName::new(value).map_err(|_| fail_as(ErrorKind::Usage, "invalid role name"))?;
-            Some(Chosen::new(role, source))
-        }
-        None => None,
-    };
     let file = |project: &Project| Source::File(project.path().to_owned());
     let (database, entry) = match (database, project) {
         (Some(Chosen { value, source }), project) => {
             let entry = project.and_then(|project| project.lookup(&value));
             let name = match entry {
                 Some(entry) => entry.database.clone(),
-                None => DatabaseName::new(value)
-                    .map_err(|_| fail_as(ErrorKind::Usage, "invalid database name"))?,
+                None => value,
             };
             (Chosen::new(name, source), entry.zip(project))
         }
@@ -260,10 +274,15 @@ impl Context {
     }
 
     /// The database and the role of a command given `database` and `role`.
-    pub fn target(&self, database: Option<String>, role: Option<String>) -> Result<Target> {
+    pub fn target(&self, database: Option<DatabaseName>, role: Option<RoleName>) -> Result<Target> {
         target(
-            asked(database, DATABASE_VARIABLE, &variable),
-            asked(role, ROLE_VARIABLE, &variable),
+            named(
+                database,
+                DATABASE_VARIABLE,
+                &variable,
+                "invalid database name",
+            )?,
+            named(role, ROLE_VARIABLE, &variable, "invalid role name")?,
             self.project(),
         )
     }

@@ -178,14 +178,22 @@ async fn who_may_ask_and_who_may_answer() {
     );
     let missing = pyled
         .requests
-        .decide(&lead, "no-such-request", Verdict::Approve)
+        .decide(
+            &lead,
+            &pyle_common::RequestId::of("no-such-request"),
+            Verdict::Approve,
+        )
         .await;
     assert!(
         matches!(missing, Err(RequestError::NotFound(_))),
         "{missing:?}"
     );
 
-    let note = Some("not during the freeze".to_string());
+    let note = Some(
+        "not during the freeze"
+            .parse::<pyle_common::Reason>()
+            .unwrap(),
+    );
     let denied = pyled
         .requests
         .decide(&lead, &own.id, Verdict::Deny { note: note.clone() })

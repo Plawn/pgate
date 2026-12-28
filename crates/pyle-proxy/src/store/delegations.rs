@@ -1,38 +1,42 @@
 //! An issued certificate alone does not grant delegated access. Its lease
 //! must also exist in the current registry and match the signed claims.
-use super::{Store, StoreError, stamp};
+use super::{Store, StoreError, name, stamp};
 use crate::locks::unix_now;
 use pyle_common::Identity;
+pub use pyle_common::api::Lease;
+use sqlx::Row;
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, sqlx::FromRow)]
-pub struct Lease {
-    serial: String,
-    subject: String,
-    database_name: String,
-    role_name: String,
-    device_id: Option<String>,
-    expires_at: i64,
+fn decode(row: sqlx::postgres::PgRow) -> Result<Lease, StoreError> {
+    Ok(Lease {
+        serial: row.try_get("serial")?,
+        subject: name(row.try_get("subject")?)?,
+        database_name: name(row.try_get("database_name")?)?,
+        role_name: name(row.try_get("role_name")?)?,
+        device_id: row
+            .try_get::<Option<String>, _>("device_id")?
+            .map(name)
+            .transpose()?,
+        expires_at: row.try_get("expires_at")?,
+    })
 }
 
 pub(super) type Registry = Arc<Mutex<BTreeMap<String, Lease>>>;
 
-impl Lease {
-    fn from_certificate(serial: &str, identity: &Identity, expires: u64) -> Option<Self> {
-        let scope = identity.delegation.as_ref()?;
-        Some(Self {
-            serial: serial.into(),
-            subject: identity.sub.to_string(),
-            database_name: scope.database.to_string(),
-            role_name: scope.role.to_string(),
-            device_id: identity.device.as_ref().map(|d| d.id.clone()),
-            expires_at: stamp(expires),
-        })
-    }
+fn from_certificate(serial: &str, identity: &Identity, expires: u64) -> Option<Lease> {
+    let scope = identity.delegation.as_ref()?;
+    Some(Lease {
+        serial: serial.into(),
+        subject: identity.sub.clone(),
+        database_name: scope.database.clone(),
+        role_name: scope.role.clone(),
+        device_id: identity.device.as_ref().map(|d| d.id.clone()),
+        expires_at: stamp(expires),
+    })
 }
 
 impl Store {
@@ -54,7 +58,7 @@ impl Store {
         identity: &Identity,
         expires: u64,
     ) -> Result<(), StoreError> {
-        let entry = Lease::from_certificate(serial, identity, expires)
+        let entry = from_certificate(serial, identity, expires)
             .ok_or_else(|| StoreError::Protocol("missing delegation".into()))?;
         let now = stamp(unix_now());
         if entry.expires_at <= now || entry.expires_at - now > 300 {
@@ -67,7 +71,7 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
             sqlx::query("INSERT INTO pyle_delegations(serial,subject,database_name,role_name,device_id,expires_at) VALUES ($1,$2,$3,$4,$5,$6)")
-                .bind(serial).bind(&entry.subject).bind(&entry.database_name).bind(&entry.role_name).bind(&entry.device_id).bind(entry.expires_at).execute(&mut *tx).await?;
+                .bind(serial).bind(entry.subject.as_str()).bind(entry.database_name.as_str()).bind(entry.role_name.as_str()).bind(entry.device_id.as_deref()).bind(entry.expires_at).execute(&mut *tx).await?;
             tx.commit().await?;
         } else {
             let mut entries = self.local_leases()?;
@@ -81,8 +85,9 @@ impl Store {
 
     pub(crate) async fn delegations(&self) -> Result<Vec<Lease>, StoreError> {
         if let Some(pool) = &self.pool {
-            sqlx::query_as("SELECT * FROM pyle_delegations WHERE expires_at > $1 ORDER BY serial")
+            sqlx::query("SELECT * FROM pyle_delegations WHERE expires_at > $1 ORDER BY serial")
                 .bind(stamp(unix_now()))
+                .try_map(decode)
                 .fetch_all(pool)
                 .await
         } else {
@@ -112,17 +117,17 @@ impl Store {
         identity: &Identity,
         expires: u64,
     ) -> bool {
-        let Some(expected) = Lease::from_certificate(serial, identity, expires) else {
+        let Some(expected) = from_certificate(serial, identity, expires) else {
             return true;
         };
         if expires <= unix_now() {
             return false;
         }
         let found = if let Some(pool) = &self.pool {
-            let lookup =
-                sqlx::query_as::<_, Lease>("SELECT * FROM pyle_delegations WHERE serial=$1")
-                    .bind(serial)
-                    .fetch_optional(pool);
+            let lookup = sqlx::query("SELECT * FROM pyle_delegations WHERE serial=$1")
+                .bind(serial)
+                .try_map(decode)
+                .fetch_optional(pool);
             match tokio::time::timeout(Duration::from_secs(2), lookup).await {
                 Ok(Ok(found)) => found,
                 _ => {

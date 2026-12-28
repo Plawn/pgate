@@ -206,7 +206,7 @@ pub fn serve(stream: TcpStream, addr: SocketAddr, state: &Mutex<State>, ca: &Cer
                 match (method, &path[ADMIN.len()..]) {
                     ("GET", "devices") => (200, json!({"enabled":false,"devices":[]})),
                     ("POST", verb @ ("devices/approve" | "devices/revoke")) => {
-                        let decision: pyle_common::devices::DeviceDecision =
+                        let decision: pyle_common::decision::DecisionBody =
                             serde_json::from_slice(&body).unwrap();
                         let status = if verb == "devices/approve" {
                             "approved"

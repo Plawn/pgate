@@ -62,7 +62,9 @@ pub(super) fn check(file: &Path, cases: &Path, format: Format) -> Result<()> {
     output::show(
         format,
         || format!("{} SSH policy cases passed\n", cases.len()),
-        || json!({"passed":cases.len()}),
+        || Passed {
+            passed: cases.len(),
+        },
     );
     Ok(())
 }

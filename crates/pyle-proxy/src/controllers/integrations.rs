@@ -14,10 +14,10 @@
 use super::webhook::{decode_hex, signature};
 use crate::locks::unix_now;
 
+use pyle_common::{DatabaseName, Reason, RequestId, RoleName, Username};
 use r2e::prelude::*;
 use ring::hmac;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 
 use super::access::ensure_unlocked;
 use crate::access_requests::{AccessRequests, RequestError, Verdict};
@@ -48,19 +48,34 @@ struct SlackUser {
 #[derive(Debug, Deserialize)]
 struct SlackAction {
     action_id: String,
-    value: String,
+    value: RequestId,
 }
 
 #[derive(Debug, Deserialize)]
 struct TeamsAction {
     action: String,
-    request_id: String,
+    request_id: RequestId,
     /// Immutable Entra ID tenant ID (GUID).
     tenant_id: String,
     /// Immutable Entra ID user Object ID (`oid`).
     aad_object_id: String,
     #[serde(default)]
-    note: Option<String>,
+    note: Option<Reason>,
+}
+
+#[derive(Serialize)]
+struct SlackReply {
+    response_type: &'static str,
+    replace_original: bool,
+    text: String,
+}
+
+#[derive(Serialize)]
+struct TeamsReply {
+    id: RequestId,
+    status: &'static str,
+    database: DatabaseName,
+    role: RoleName,
 }
 
 #[controller(path = "/api/v1/integrations")]
@@ -82,7 +97,7 @@ impl IntegrationsController {
         &self,
         headers: HeaderMap,
         body: bytes::Bytes,
-    ) -> Result<Json<Value>, HttpError> {
+    ) -> Result<Json<SlackReply>, HttpError> {
         let secret = self
             .settings
             .access_requests
@@ -102,7 +117,7 @@ impl IntegrationsController {
         let verdict = match action.action_id.as_str() {
             "pyle_approve" => Verdict::Approve,
             "pyle_deny" => Verdict::Deny {
-                note: Some("denied via Slack".into()),
+                note: Some("denied via Slack".parse().expect("fixed denial reason")),
             },
             _ => return Err(HttpError::bad_request("unknown Slack action_id")),
         };
@@ -116,14 +131,18 @@ impl IntegrationsController {
                 verdict,
             )
             .await?;
-        Ok(Json(json!({
-            "response_type": "in_channel",
-            "replace_original": true,
-            "text": format!(
+        Ok(Json(SlackReply {
+            response_type: "in_channel",
+            replace_original: true,
+            text: format!(
                 "pyle request `{}` ({}/{}) is now *{}* (by {}).",
-                decided.id, decided.database, decided.role, decided.state.status(), approver_name
-            )
-        })))
+                decided.id,
+                decided.database,
+                decided.role,
+                decided.state.status(),
+                approver_name
+            ),
+        }))
     }
 
     #[post("/teams/actions")]
@@ -131,7 +150,7 @@ impl IntegrationsController {
         &self,
         headers: HeaderMap,
         body: bytes::Bytes,
-    ) -> Result<Json<Value>, HttpError> {
+    ) -> Result<Json<TeamsReply>, HttpError> {
         let secret = self
             .settings
             .access_requests
@@ -146,7 +165,9 @@ impl IntegrationsController {
         let verdict = match action.action.as_str() {
             "approve" => Verdict::Approve,
             "deny" => Verdict::Deny {
-                note: action.note.or_else(|| Some("denied via Teams".into())),
+                note: action
+                    .note
+                    .or_else(|| Some("denied via Teams".parse().expect("fixed denial reason"))),
             },
             _ => return Err(HttpError::bad_request("action must be approve or deny")),
         };
@@ -159,12 +180,12 @@ impl IntegrationsController {
                 verdict,
             )
             .await?;
-        Ok(Json(json!({
-            "id": decided.id,
-            "status": decided.state.status(),
-            "database": decided.database,
-            "role": decided.role,
-        })))
+        Ok(Json(TeamsReply {
+            id: decided.id,
+            status: decided.state.status(),
+            database: decided.database,
+            role: decided.role,
+        }))
     }
 }
 
@@ -174,9 +195,9 @@ impl IntegrationsController {
         provider: &str,
         tenant_id: &str,
         external_user_id: &str,
-        request_id: &str,
+        request_id: &RequestId,
         verdict: Verdict,
-    ) -> Result<(pyle_common::api::AccessRequest, String), HttpError> {
+    ) -> Result<(pyle_common::api::AccessRequest, Username), HttpError> {
         let approver = self
             .store
             .scim_resolve_external_identity(provider, tenant_id, external_user_id)
@@ -208,13 +229,13 @@ impl IntegrationsController {
             status = decided.state.status(),
             "access request answered interactively"
         );
-        Ok((decided, effective.username.to_string()))
+        Ok((decided, effective.username))
     }
 }
 
 fn map_request_error(err: RequestError) -> HttpError {
     match err {
-        RequestError::NotFound(m) => HttpError::not_found(m),
+        RequestError::NotFound(_) => HttpError::not_found(err.to_string()),
         RequestError::OwnRequest | RequestError::NotApprover | RequestError::NoRequestsToAnswer => {
             HttpError::forbidden(err.to_string())
         }

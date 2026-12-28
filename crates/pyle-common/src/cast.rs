@@ -40,15 +40,22 @@ pub fn to_asciicast_v2(lines: &[RecordingLine]) -> String {
             .unwrap_or(0)
     });
 
-    let header = serde_json::json!({
-        "version": 2,
-        "width": width,
-        "height": height,
-        "timestamp": base_ms / 1000,
-        "title": title,
-    });
-    let mut out = String::new();
-    out.push_str(&header.to_string());
+    #[derive(serde::Serialize)]
+    struct Header {
+        version: u8,
+        width: u32,
+        height: u32,
+        timestamp: u64,
+        title: String,
+    }
+    let header = Header {
+        version: 2,
+        width,
+        height,
+        timestamp: base_ms / 1000,
+        title,
+    };
+    let mut out = serde_json::to_string(&header).expect("asciicast header");
     out.push('\n');
 
     for line in lines {
@@ -57,21 +64,17 @@ pub fn to_asciicast_v2(lines: &[RecordingLine]) -> String {
         };
         let elapsed = (event_at_ms(ev).saturating_sub(base_ms)) as f64 / 1000.0;
         let entry = match ev {
-            TerminalEvent::Output { data, .. } => {
-                serde_json::json!([elapsed, "o", data])
-            }
-            TerminalEvent::Input { data, .. } => {
-                serde_json::json!([elapsed, "i", data])
-            }
+            TerminalEvent::Output { data, .. } => serde_json::to_string(&(elapsed, "o", data)),
+            TerminalEvent::Input { data, .. } => serde_json::to_string(&(elapsed, "i", data)),
             TerminalEvent::Resize { cols, rows, .. } => {
-                serde_json::json!([elapsed, "r", format!("{cols}x{rows}")])
+                serde_json::to_string(&(elapsed, "r", format!("{cols}x{rows}")))
             }
             TerminalEvent::Exec { command, .. } => {
-                serde_json::json!([elapsed, "m", format!("exec: {command}")])
+                serde_json::to_string(&(elapsed, "m", format!("exec: {command}")))
             }
             TerminalEvent::Pty { .. } | TerminalEvent::PortForward { .. } => continue,
         };
-        out.push_str(&entry.to_string());
+        out.push_str(&entry.expect("asciicast event"));
         out.push('\n');
     }
     out

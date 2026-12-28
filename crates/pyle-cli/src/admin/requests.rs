@@ -18,7 +18,7 @@ pub struct CreateOptions {
     pub profile: Option<String>,
     pub database: DatabaseName,
     pub role: RoleName,
-    pub reason: String,
+    pub reason: pyle_common::Reason,
     pub ttl_secs: NonZeroU64,
     pub format: Format,
 }
@@ -75,7 +75,10 @@ pub fn create(options: CreateOptions) -> Result<()> {
     };
     let asked = ask(options.profile, &new)?;
     if options.format == Format::Json {
-        let document = serde_json::json!({ "request": super::json::request(&asked) });
+        let document = super::json::Created {
+            request: super::json::request(&asked),
+            next: None,
+        };
         println!("{}", output::versioned(document));
         return Ok(());
     }
@@ -121,9 +124,11 @@ pub fn to_answer(profile: Option<String>, all: bool, format: Format) -> Result<(
 pub fn approve(profile: Option<String>, id: RequestId) -> Result<()> {
     let client = Admin::open(profile)?;
     let url = client.url(&["requests", &id, "approve"])?;
+    #[derive(serde::Serialize)]
+    struct Approve {}
     let reply = client
         .http
-        .post_json(&url, client.token.expose(), &serde_json::json!({}))?;
+        .post_json(&url, client.token.expose(), &Approve {})?;
     let approved: AccessRequest =
         answered(reply, &format!("approve request {id}"))?.json("the request")?;
     let left = approved
@@ -202,7 +207,7 @@ pub(super) fn requests_table(requests: &[AccessRequest], with_user: bool, now: u
                 status,
                 ago(request.requested_at, now),
                 answer,
-                request.reason.clone(),
+                request.reason.to_string(),
             ];
             if with_user {
                 row.insert(1, request.username.to_string());

@@ -133,11 +133,11 @@ async fn simultaneous_probes_share_a_negative_result_then_recover() {
         tasks.spawn(async move { probe.check().await });
     }
     while let Some(done) = tasks.join_next().await {
-        assert_eq!(done.unwrap().status, "unavailable");
+        assert!(!done.unwrap().checks.ready());
     }
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     tokio::time::sleep(Duration::from_millis(5050)).await;
-    assert_eq!(readiness.check().await.status, "ok");
+    assert!(readiness.check().await.checks.ready());
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     stub.abort();
 }

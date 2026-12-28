@@ -13,15 +13,18 @@ use crate::output::{self, Format, Render};
 use crate::session;
 use crate::store::Home;
 
-struct SshHostsView<'a>(&'a [SshHostAccess]);
+#[derive(serde::Serialize)]
+struct SshHostsView<'a> {
+    hosts: &'a [SshHostAccess],
+}
 
 impl Render for SshHostsView<'_> {
     fn human(&self) -> String {
-        hosts_table(self.0)
+        hosts_table(self.hosts)
     }
 
-    fn json(&self) -> serde_json::Value {
-        serde_json::json!({ "hosts": self.0 })
+    fn json(&self) -> impl serde::Serialize {
+        self
     }
 }
 
@@ -32,7 +35,7 @@ pub fn ls(profile_name: Option<String>, format: Format) -> Result<()> {
     let http = Http::new();
     let token = session::access_token(&http, &dir, &mut profile)?;
     let hosts = pyle_client::ssh::list_hosts(&http, &profile.server, token.expose())?;
-    output::emit(&SshHostsView(&hosts), format);
+    output::emit(&SshHostsView { hosts: &hosts }, format);
     Ok(())
 }
 

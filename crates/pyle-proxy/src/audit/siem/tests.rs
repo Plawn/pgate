@@ -28,7 +28,7 @@ fn formats_rfc5424_splunk_hec_and_otlp_with_severity() {
     assert_eq!(parsed["source"], "pyled");
     assert_eq!(parsed["event"]["sub"], "sub-alice");
 
-    let otlp = format_otlp_logs("pyled", &[info, warn]);
+    let otlp = serde_json::to_value(format_otlp_logs("pyled", &[info, warn])).unwrap();
     assert_eq!(
         otlp.pointer("/resourceLogs/0/scopeLogs/0/logRecords/0/severityText")
             .and_then(Value::as_str),

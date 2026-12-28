@@ -16,13 +16,17 @@ pub enum InvalidName {
     Empty(&'static str),
     #[error("{0} holds a NUL byte")]
     Nul(&'static str),
+    #[error("expected a full device ID")]
+    DeviceId,
+    #[error("expected a hexadecimal certificate serial of at most 128 characters")]
+    CertificateSerial,
 }
 
 macro_rules! name_type {
-    ($(#[$doc:meta])* $name:ident, $what:literal) => {
+    ($(#[$doc:meta])* $name:ident, $what:literal $(, $check:expr)?) => {
         $(#[$doc])*
         #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-        #[serde(try_from = "String", into = "String")]
+        #[serde(try_from = "String")]
         pub struct $name(String);
 
         impl $name {
@@ -34,6 +38,7 @@ macro_rules! name_type {
                 if text.contains('\0') {
                     return Err(InvalidName::Nul($what));
                 }
+                $(($check)(&text)?;)?
                 Ok(Self(text))
             }
 
@@ -178,6 +183,39 @@ name_type!(
     "the OS user name"
 );
 
+name_type!(
+    /// SHA-256 fingerprint of an enrolled device's Ed25519 public key.
+    DeviceId,
+    "the device ID",
+    |id: &str| match id.strip_prefix("dev_") {
+        Some(hex) if hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')) => Ok(()),
+        _ => Err(InvalidName::DeviceId),
+    }
+);
+
+name_type!(
+    /// A certificate serial accepted by the revocation API.
+    CertificateSerial,
+    "the certificate serial",
+    |id: &str| if id.len() <= 128 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err(InvalidName::CertificateSerial)
+    }
+);
+
+impl DeviceId {
+    pub fn from_digest(digest: [u8; 32]) -> Self {
+        use std::fmt::Write;
+        let mut id = String::with_capacity(68);
+        id.push_str("dev_");
+        for byte in digest {
+            write!(id, "{byte:02x}").expect("writing to a string");
+        }
+        Self(id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +228,25 @@ mod tests {
             Err(InvalidName::Nul("the role name"))
         );
         assert_eq!(DatabaseName::new("app").unwrap(), "app");
+    }
+
+    #[test]
+    fn only_a_full_canonical_device_fingerprint_is_accepted() {
+        let id = DeviceId::from_digest([0xab; 32]);
+        assert_eq!(id.as_str(), format!("dev_{}", "ab".repeat(32)));
+        assert_eq!(
+            serde_json::from_value::<DeviceId>(serde_json::to_value(&id).unwrap()).unwrap(),
+            id
+        );
+        for bad in [
+            "abcd",
+            &id[..67],
+            &id.to_uppercase(),
+            &format!("dev_{}", "A".repeat(64)),
+            &format!("{id}0"),
+        ] {
+            assert!(DeviceId::new(bad).is_err());
+        }
     }
 
     #[test]

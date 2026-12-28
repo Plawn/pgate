@@ -2,13 +2,13 @@
 
 use std::net::SocketAddr;
 
+use crate::controllers::ErrorBody;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use r2e::http::extract::ConnectInfo;
 use r2e::http::header::AUTHORIZATION;
 use r2e::http::{Method, Request, Response};
 use r2e::prelude::*;
-use serde_json::json;
 
 use super::{Action, Console};
 
@@ -53,7 +53,9 @@ pub async fn refuse_writes(console: Console, request: Request, next: Next) -> Re
     );
     (
         StatusCode::FORBIDDEN,
-        Json(json!({ "error": "the web console is read-only: use the pyle CLI" })),
+        Json(ErrorBody {
+            error: "the web console is read-only: use the pyle CLI",
+        }),
     )
         .into_response()
 }
@@ -67,14 +69,18 @@ fn bearer(request: &Request) -> Option<&str> {
 /// The `azp` claim of a JWT: the client the token was issued to.
 fn authorized_party(token: &str) -> Option<String> {
     let payload = token.split('.').nth(1)?;
-    let claims: serde_json::Value =
-        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
-    Some(claims.get("azp")?.as_str()?.to_owned())
+    #[derive(serde::Deserialize)]
+    struct Claims {
+        azp: String,
+    }
+    let claims: Claims = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
+    Some(claims.azp)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn token(claims: serde_json::Value) -> String {
         let part = |value: &[u8]| URL_SAFE_NO_PAD.encode(value);

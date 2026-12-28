@@ -10,8 +10,9 @@ use crate::{
     tunnel::{Connection, Tunnel},
 };
 use pyle_common::Engine;
-use serde_json::Value;
 use std::time::Duration;
+
+mod compact;
 
 pub enum Session {
     Postgres(Pg),
@@ -95,7 +96,7 @@ impl Remote {
             .query(&[
                 ("default_format", "JSONCompact".to_string()),
                 ("max_execution_time", l.timeout.as_secs().max(1).to_string()),
-                ("max_result_rows", (l.rows.get() + 1).to_string()),
+                ("max_result_rows", (u64::from(l.rows.get()) + 1).to_string()),
                 ("result_overflow_mode", "break".into()),
             ]);
         if l.mode == Mode::ReadOnly {
@@ -117,47 +118,7 @@ impl Remote {
                     .collect::<String>(),
             ));
         }
-        let mut answer = Answer {
-            columns: vec![],
-            rows: vec![],
-            affected: None,
-            truncated: false,
-        };
-        if bytes.is_empty() && l.mode == Mode::Write {
-            return Ok(answer);
-        }
-        let mut doc: Value = serde_json::from_slice(&bytes)
-            .map_err(|_| query_error("expected JSONCompact, omit explicit FORMAT"))?;
-        let meta = doc["meta"]
-            .as_array()
-            .ok_or_else(|| query_error("no column metadata"))?;
-        for col in meta {
-            answer.columns.push(Column {
-                name: col["name"].as_str().unwrap_or_default().into(),
-                type_name: col["type"].as_str().unwrap_or_default().into(),
-            })
-        }
-        let rows = doc["data"]
-            .as_array_mut()
-            .ok_or_else(|| query_error("missing rows"))?;
-        answer.truncated = rows.len() > l.rows.get() as usize;
-        for row in rows.iter_mut().take(l.rows.get() as usize) {
-            let row = row
-                .as_array_mut()
-                .filter(|v| v.len() == answer.columns.len())
-                .ok_or_else(|| query_error("unexpected row format"))?;
-            answer.rows.push(
-                row.iter_mut()
-                    .map(|v| match v.take() {
-                        Value::Null => Cell::Null,
-                        Value::Bool(b) => Cell::Bool(b),
-                        Value::String(s) => Cell::Text(s),
-                        v => Cell::Json(v),
-                    })
-                    .collect(),
-            )
-        }
-        Ok(answer)
+        compact::decode(&bytes, l.mode, l.rows)
     }
     async fn mysql(&self, sql: &str, l: &Limits, metadata: bool) -> Result<Answer> {
         use futures_util::TryStreamExt;

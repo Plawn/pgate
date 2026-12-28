@@ -34,7 +34,7 @@ pub struct Options {
     pub delegate: bool,
     /// Aliases or database names; none for those of the project.
     pub databases: Vec<String>,
-    pub role: Option<String>,
+    pub role: Option<RoleName>,
     pub renames: Vec<Rename>,
     pub env_name: Option<EnvName>,
     /// The command and its arguments.
@@ -44,10 +44,12 @@ pub struct Options {
 pub fn run(context: &Context, options: Options) -> Result<()> {
     let usage = |message: String| fail_as(ErrorKind::Usage, message);
     let variable = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
-    let role = options.role.or_else(|| variable(ROLE_VARIABLE));
-    let role = role
-        .map(|role| RoleName::new(role).map_err(|_| usage("invalid role name".to_owned())))
-        .transpose()?;
+    let role = match options.role {
+        Some(role) => Some(role),
+        None => variable(ROLE_VARIABLE)
+            .map(|role| RoleName::new(role).map_err(|_| usage("invalid role name".to_owned())))
+            .transpose()?,
+    };
     let asked = Asked {
         names: options.databases,
         variable: variable(DATABASE_VARIABLE),

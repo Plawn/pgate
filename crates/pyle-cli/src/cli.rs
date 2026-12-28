@@ -108,7 +108,7 @@ pub enum Command {
         /// Role to connect as, with one database. Defaults to PYLE_ROLE,
         /// then to the role of the project file.
         #[arg(long)]
-        role: Option<String>,
+        role: Option<RoleName>,
         /// The variable that receives the URL of one database, for this run.
         #[arg(long = "env", value_name = "DATABASE=VARIABLE")]
         env: Vec<Rename>,
@@ -149,7 +149,7 @@ pub enum RequestCommand {
         role: RoleName,
         /// Why; shown to the approvers and kept in the audit trail.
         #[arg(long)]
-        reason: String,
+        reason: pyle_common::Reason,
         /// For how long, from the approval (30m, 8h…).
         #[arg(long, value_parser = admin::parse_lock_ttl)]
         ttl: NonZeroU64,
@@ -165,7 +165,7 @@ pub enum DeviceCommand {
         #[arg(long)]
         server: String,
         #[arg(long)]
-        sub: String,
+        sub: pyle_common::Sub,
     },
     /// List your enrolled devices.
     Ls,
@@ -176,15 +176,15 @@ pub enum DeviceAction {
     Ls,
     /// Approve a pending device after verifying its fingerprint.
     Approve {
-        id: String,
+        id: pyle_common::DeviceId,
         #[arg(long, default_value = "approved by administrator")]
-        reason: String,
+        reason: pyle_common::decision::DecisionReason,
     },
     /// Permanently revoke a device and close its active database sessions.
     Revoke {
-        id: String,
+        id: pyle_common::DeviceId,
         #[arg(long)]
-        reason: String,
+        reason: pyle_common::decision::DecisionReason,
     },
 }
 
@@ -193,9 +193,9 @@ pub enum AdminCommand {
     /// List active delegations or revoke one certificate without locking its parent.
     Delegations {
         #[arg(long, requires = "reason", value_name = "SERIAL")]
-        revoke: Option<String>,
+        revoke: Option<pyle_common::CertificateSerial>,
         #[arg(long, requires = "revoke")]
-        reason: Option<String>,
+        reason: Option<pyle_common::decision::DecisionReason>,
     },
     /// List devices, approve enrollment or revoke access.
     Devices {
@@ -208,7 +208,7 @@ pub enum AdminCommand {
         user: String,
         /// Why; shown to the user and kept in the audit trail.
         #[arg(long)]
-        reason: String,
+        reason: pyle_common::Reason,
         /// Lift the lock by itself after this long (30m, 8h, 7d…).
         #[arg(long, value_parser = admin::parse_lock_ttl)]
         ttl: Option<NonZeroU64>,
@@ -303,7 +303,7 @@ pub enum SshCommand {
 #[derive(Subcommand)]
 pub enum SessionsCommand {
     /// Close one session, by the id `pyle admin sessions` shows.
-    Kill { id: String },
+    Kill { id: SessionId },
 }
 
 fn env_name(text: &str) -> Result<EnvName, String> {

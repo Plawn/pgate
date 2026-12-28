@@ -1,17 +1,74 @@
 //! Device enrollment wire types. Only the issuer sets a certificate binding.
+use crate::{DeviceId, Sub, Username};
 use serde::{Deserialize, Serialize};
 
 fn is_false(b: &bool) -> bool {
     !*b
 }
 
-fn default_posture() -> String {
-    "unknown".into()
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceStatus {
+    Pending,
+    Approved,
+    Revoked,
+}
+
+impl DeviceStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Approved => "approved",
+            Self::Revoked => "revoked",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PostureStatus {
+    #[default]
+    Unknown,
+    Compliant,
+    Quarantined,
+}
+
+impl PostureStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::Compliant => "compliant",
+            Self::Quarantined => "quarantined",
+        }
+    }
+}
+
+/// A decision can never leave a device pending.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Decision {
+    Approved,
+    Revoked,
+}
+
+impl Decision {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Approved => "approved",
+            Self::Revoked => "revoked",
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct DeviceDecisionResponse {
+    pub id: DeviceId,
+    pub status: Decision,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DeviceBinding {
-    pub id: String,
+    pub id: DeviceId,
     #[serde(default)]
     pub tpm_attested: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -23,7 +80,7 @@ pub struct DeviceBinding {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DeviceChallenge {
     pub nonce: String,
-    pub sub: String,
+    pub sub: Sub,
 }
 
 /// Cryptographic proof that the client holds an MDM-deployed machine certificate
@@ -90,14 +147,14 @@ impl DeviceProof {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Device {
-    pub id: String,
-    pub sub: String,
-    pub username: String,
+    pub id: DeviceId,
+    pub sub: Sub,
+    pub username: Username,
     pub label: String,
     pub os: String,
     pub version: String,
     pub key_store: String,
-    pub status: String,
+    pub status: DeviceStatus,
     pub enrolled_at: i64,
     pub last_seen: i64,
     pub tpm_attested: bool,
@@ -105,13 +162,13 @@ pub struct Device {
     pub mdm_verified: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mdm_serial: Option<String>,
-    #[serde(default = "default_posture")]
-    pub posture_status: String,
+    #[serde(default)]
+    pub posture_status: PostureStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub posture_reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub posture_checked_at: Option<i64>,
-    pub decided_by: Option<String>,
+    pub decided_by: Option<Username>,
     pub decided_at: Option<i64>,
     pub reason: Option<String>,
 }
@@ -153,19 +210,4 @@ pub struct Inventory {
     pub devices: Vec<Device>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeviceDecision {
-    pub id: String,
-    pub reason: String,
-}
-
-/// Stable ID for the SHA-256 digest of the Ed25519 public key.
-pub fn device_fingerprint(digest: [u8; 32]) -> String {
-    use std::fmt::Write;
-    let mut id = String::from("dev_");
-    for byte in digest {
-        write!(id, "{byte:02x}").expect("writing to a string")
-    }
-    id
-}
+pub type DeviceDecision = crate::decision::DecisionRequest<DeviceId>;

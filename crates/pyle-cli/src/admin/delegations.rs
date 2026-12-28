@@ -1,56 +1,57 @@
 use super::{Admin, Format, Result, accepted, output};
 use pyle_common::api::RevokeDelegation;
-use serde_json::Value;
+use pyle_common::api::{DelegationsResponse, RevocationResponse};
 
 pub fn delegations(
     profile: Option<String>,
     format: Format,
-    revoke: Option<String>,
-    reason: Option<String>,
+    revoke: Option<RevokeDelegation>,
 ) -> Result<()> {
     let admin = Admin::open(profile)?;
-    let result: Value = if let Some(id) = revoke {
+    if let Some(request) = revoke {
         let reply = admin.http.post_json(
             &admin.url(&["delegations", "revoke"])?,
             admin.token.expose(),
-            &RevokeDelegation {
-                id,
-                reason: reason.unwrap_or_default(),
-            },
+            &request,
         )?;
-        accepted(reply, "revoke delegation")?.json("revocation")?
+        let result: RevocationResponse =
+            accepted(reply, "revoke delegation")?.json("revocation")?;
+        let RevocationResponse::Revoked { id } = &result;
+        if id != &request.id {
+            return Err(crate::error::fail(
+                "revocation does not match the requested certificate",
+            ));
+        }
+        output::show(format, || format!("{id} revoked\n"), || &result);
     } else {
         let reply = admin
             .http
             .get_auth(&admin.url(&["delegations"])?, admin.token.expose())?;
-        accepted(reply, "list delegations")?.json("delegation registry")?
-    };
-    output::show(format, || render(&result), || result.clone());
+        let result: DelegationsResponse =
+            accepted(reply, "list delegations")?.json("delegation registry")?;
+        output::show(format, || render(&result), || &result);
+    }
     Ok(())
 }
 
-fn render(value: &Value) -> String {
+fn render(value: &DelegationsResponse) -> String {
     use std::fmt::Write;
-    let Some(rows) = value["delegations"].as_array() else {
-        return format!("{} revoked\n", value["id"].as_str().unwrap_or_default());
-    };
-    let mut out = if value["shared"] == true {
+    let mut out = if value.shared {
         "Shared registry\n"
     } else {
         "Local registry\n"
     }
     .to_owned();
-    for row in rows {
-        let text = |key: &str| row[key].as_str().unwrap_or("-");
+    for row in &value.delegations {
         let _ = writeln!(
             out,
             "{}  {}  {}/{}  device={}  expires={}",
-            text("serial"),
-            text("subject"),
-            text("database_name"),
-            text("role_name"),
-            text("device_id"),
-            row["expires_at"]
+            row.serial,
+            row.subject,
+            row.database_name,
+            row.role_name,
+            row.device_id.as_deref().unwrap_or("-"),
+            row.expires_at
         );
     }
     out

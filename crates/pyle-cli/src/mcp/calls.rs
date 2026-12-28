@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use pyle_common::api::NewAccessRequest;
 use pyle_common::{DatabaseName, RoleName};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
 
 use super::errors::{About, told};
 use super::sessions::Sessions;
@@ -37,30 +37,31 @@ impl Calls {
         })
     }
 
-    /// Runs the tool `name`: its document, or the text of its failure. None
-    /// when there is no such tool.
+    /// Runs the tool `name`: its document, or the text of its failure.
     pub fn call(
         &mut self,
-        name: &str,
-        arguments: Value,
+        tool: tools::Tool,
+        arguments: &str,
         application: &ApplicationName,
-    ) -> Option<std::result::Result<Value, String>> {
-        let done = match name {
-            "list_databases" => self.with(name, arguments, |calls, Nothing {}| calls.databases()),
-            "describe_schema" => self.with(name, arguments, |calls, asked| {
+    ) -> std::result::Result<String, String> {
+        use tools::Tool;
+        let done = match tool {
+            Tool::ListDatabases => {
+                self.with(tool, arguments, |calls, Nothing {}| calls.databases())
+            }
+            Tool::DescribeSchema => self.with(tool, arguments, |calls, asked| {
                 calls.describe(asked, application)
             }),
-            "query" => self.with(name, arguments, |calls, asked| {
+            Tool::Query => self.with(tool, arguments, |calls, asked| {
                 calls.query(asked, application)
             }),
-            "list_requests" => self.with(name, arguments, |calls, Nothing {}| calls.requests()),
-            "request_access" => self.with(name, arguments, |calls, asked| calls.request(asked)),
-            _ => return None,
+            Tool::ListRequests => self.with(tool, arguments, |calls, Nothing {}| calls.requests()),
+            Tool::RequestAccess => self.with(tool, arguments, |calls, asked| calls.request(asked)),
         };
-        Some(done.map_err(|failure| {
+        done.map_err(|failure| {
             let (error, database) = *failure;
             self.told(&error, database.as_ref())
-        }))
+        })
     }
 
     /// Ends the sessions: the client is gone.
@@ -70,15 +71,12 @@ impl Calls {
 
     fn with<A: DeserializeOwned>(
         &mut self,
-        name: &str,
-        arguments: Value,
-        run: impl FnOnce(&mut Self, A) -> std::result::Result<Value, Failure>,
-    ) -> std::result::Result<Value, Failure> {
-        let arguments = match arguments {
-            Value::Null => json!({}),
-            given => given,
-        };
-        let asked = serde_json::from_value(arguments).map_err(|error| {
+        tool: tools::Tool,
+        arguments: &str,
+        run: impl FnOnce(&mut Self, A) -> std::result::Result<String, Failure>,
+    ) -> std::result::Result<String, Failure> {
+        let asked = serde_json::from_str(arguments).map_err(|error| {
+            let name = tool.name();
             let message = format!("the arguments of `{name}` are not what it takes: {error}");
             alone(fail_as(ErrorKind::Usage, message))
         })?;
@@ -92,7 +90,7 @@ impl Calls {
         Ok((context, profile))
     }
 
-    fn target(&self, database: Option<String>, role: Option<String>) -> Result<Target> {
+    fn target(&self, database: Option<DatabaseName>, role: Option<RoleName>) -> Result<Target> {
         let (context, profile) = self.context()?;
         let target = context.target(database, role)?;
         Ok(Target {
@@ -102,37 +100,51 @@ impl Calls {
         })
     }
 
-    fn databases(&mut self) -> std::result::Result<Value, Failure> {
+    fn databases(&mut self) -> std::result::Result<String, Failure> {
         let (context, profile) = self.context().map_err(alone)?;
         let databases = commands::databases(profile).map_err(alone)?;
-        let mut document = commands::json::databases(&databases);
-        document["project"] = match context.project() {
-            Some(project) => {
-                let entries: Vec<Value> = (project.databases().iter())
-                    .map(|entry| {
-                        json!({
-                            "alias": entry.alias.as_str(),
-                            "database": entry.database,
-                            "role": entry.role,
-                        })
-                    })
-                    .collect();
-                json!({
-                    "file": project.path().display().to_string(),
-                    "default": project.default().alias.as_str(),
-                    "databases": entries,
+        #[derive(Serialize)]
+        struct Listed<'a> {
+            #[serde(flatten)]
+            access: commands::json::Databases<'a>,
+            project: Option<Project<'a>>,
+        }
+        #[derive(Serialize)]
+        struct Project<'a> {
+            file: String,
+            default: &'a str,
+            databases: Vec<Entry<'a>>,
+        }
+        #[derive(Serialize)]
+        struct Entry<'a> {
+            alias: &'a str,
+            database: &'a DatabaseName,
+            role: Option<&'a RoleName>,
+        }
+        let project = context.project().map(|project| Project {
+            file: project.path().display().to_string(),
+            default: project.default().alias.as_str(),
+            databases: project
+                .databases()
+                .iter()
+                .map(|entry| Entry {
+                    alias: entry.alias.as_str(),
+                    database: &entry.database,
+                    role: entry.role.as_ref(),
                 })
-            }
-            None => Value::Null,
-        };
-        Ok(document)
+                .collect(),
+        });
+        document(Listed {
+            access: commands::json::databases(&databases),
+            project,
+        })
     }
 
     fn describe(
         &mut self,
         asked: DescribeSchema,
         application: &ApplicationName,
-    ) -> std::result::Result<Value, Failure> {
+    ) -> std::result::Result<String, Failure> {
         let target = self.target(asked.database, asked.role).map_err(alone)?;
         let about = |error| on(error, &target.database);
         let table = asked.table.as_deref().map(TableFilter::new);
@@ -150,14 +162,14 @@ impl Calls {
             role,
             schemas,
         };
-        Ok(described.json())
+        document(described.json())
     }
 
     fn query(
         &mut self,
         asked: Query,
         application: &ApplicationName,
-    ) -> std::result::Result<Value, Failure> {
+    ) -> std::result::Result<String, Failure> {
         let target = self.target(asked.database, asked.role).map_err(alone)?;
         let rows = asked.limit.map_or(tools::DEFAULT_ROWS, NonZeroU32::get);
         let seconds = (asked.timeout_secs).map_or(tools::DEFAULT_TIMEOUT_SECS, |secs| secs.get());
@@ -175,23 +187,20 @@ impl Calls {
             limits,
             answer,
         };
-        Ok(queried.json())
+        document(queried.json())
     }
 
-    fn requests(&mut self) -> std::result::Result<Value, Failure> {
+    fn requests(&mut self) -> std::result::Result<String, Failure> {
         let (_, profile) = self.context().map_err(alone)?;
         let asked = requests::asked(profile).map_err(alone)?;
-        Ok(admin::json::requests(&asked))
+        document(admin::json::requests(&asked))
     }
 
-    fn request(&mut self, asked: RequestAccess) -> std::result::Result<Value, Failure> {
+    fn request(&mut self, asked: RequestAccess) -> std::result::Result<String, Failure> {
         let usage = |message: String| alone(fail_as(ErrorKind::Usage, message));
         let (context, profile) = self.context().map_err(alone)?;
-        let database = DatabaseName::new(asked.database.as_str())
-            .map_err(|_| usage(format!("invalid database name `{}`", asked.database)))?;
-        let database = context.database(database);
-        let role = RoleName::new(asked.role.as_str())
-            .map_err(|_| usage(format!("invalid role name `{}`", asked.role)))?;
+        let database = context.database(asked.database);
+        let role = asked.role;
         let ttl_secs =
             admin::parse_lock_ttl(&asked.ttl).map_err(|error| usage(format!("`ttl`: {error}")))?;
         let new = NewAccessRequest {
@@ -201,11 +210,13 @@ impl Calls {
             ttl_secs,
         };
         let recorded = requests::ask(profile, &new).map_err(|error| on(error, &database))?;
-        Ok(json!({
-            "request": admin::json::request(&recorded),
-            "next": "an approver has to accept the request before the role can be used; \
+        document(admin::json::Created {
+            request: admin::json::request(&recorded),
+            next: Some(
+                "an approver has to accept the request before the role can be used; \
                      `list_requests` shows where it stands.",
-        }))
+            ),
+        })
     }
 
     /// The failure as the agent reads it. What the policy gives on request
@@ -229,6 +240,11 @@ impl Calls {
         };
         told(error, Some(&about))
     }
+}
+
+fn document(value: impl Serialize) -> std::result::Result<String, Failure> {
+    serde_json::to_string(&value)
+        .map_err(|e| alone(fail(format!("cannot encode tool result: {e}"))))
 }
 
 fn alone(error: CliError) -> Failure {

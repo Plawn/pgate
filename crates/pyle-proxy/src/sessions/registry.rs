@@ -110,7 +110,7 @@ impl Sessions {
         for s in active {
             if s.device_id
                 .as_ref()
-                .is_some_and(|id| !approved.contains(id))
+                .is_some_and(|id| !approved.contains(id.as_str()))
             {
                 self.close(s.id.as_str(), CloseReason::Killed { author: None });
             }

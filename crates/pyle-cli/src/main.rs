@@ -86,11 +86,15 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
         return local_agent::execute(cmd, cli.json);
     }
     if let Command::Device(cli::DeviceCommand::Id { server, sub }) = &cli.command {
+        #[derive(serde::Serialize)]
+        struct Fingerprint {
+            id: pyle_common::DeviceId,
+        }
         let id = pyle_client::devices::device_id(server, sub)?;
         output::show(
             format,
             || format!("{id}\n"),
-            || serde_json::json!({"id":id}),
+            || Fingerprint { id: id.clone() },
         );
         return Ok(());
     }
@@ -122,7 +126,7 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
                     summary.session, summary.frames
                 )
             },
-            || serde_json::json!(summary),
+            || &summary,
         );
         return Ok(());
     }
@@ -184,7 +188,17 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
         Command::Device(cli::DeviceCommand::Id { .. }) => unreachable!(),
         Command::Device(cli::DeviceCommand::Ls) => admin::devices(profile, format, false, None),
         Command::Admin(AdminCommand::Delegations { revoke, reason }) => {
-            admin::delegations(profile, format, revoke, reason)
+            let revoke = match (revoke, reason) {
+                (Some(id), Some(reason)) => Some(pyle_common::api::RevokeDelegation { id, reason }),
+                (None, None) => None,
+                _ => {
+                    return Err(error::fail_as(
+                        error::ErrorKind::Usage,
+                        "give both --revoke and --reason",
+                    ));
+                }
+            };
+            admin::delegations(profile, format, revoke)
         }
         Command::Admin(AdminCommand::Devices { action }) => {
             admin::devices(profile, format, true, action)
@@ -315,7 +329,7 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
             timeout,
             limit,
         }) => {
-            let (database, sql) = cli::database_and_sql(arguments);
+            let (database, sql) = cli::database_and_sql(arguments)?;
             let limits = query::Limits {
                 mode: if write {
                     query::Mode::Write
@@ -342,8 +356,8 @@ fn run(cli: Cli, format: Format) -> error::Result<()> {
 fn query_target(
     context: &resolve::Context,
     profile: Option<String>,
-    database: Option<String>,
-    role: Option<String>,
+    database: Option<pyle_common::DatabaseName>,
+    role: Option<pyle_common::RoleName>,
 ) -> error::Result<query::Target> {
     let target = context.target(database, role)?;
     Ok(query::Target {

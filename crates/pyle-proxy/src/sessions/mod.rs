@@ -45,7 +45,7 @@ pub enum KillOutcome {
 #[derive(Debug, Clone)]
 pub struct NewSession {
     pub resource_kind: pyle_common::ResourceKind,
-    pub device_id: Option<String>,
+    pub device_id: Option<pyle_common::DeviceId>,
     pub engine: pyle_common::Engine,
     pub protocol: pyle_common::Protocol,
     pub sub: Sub,

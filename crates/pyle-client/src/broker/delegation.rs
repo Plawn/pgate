@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn delegated_identity_cannot_drop_or_change_device_proofs() {
         let binding = DeviceBinding {
-            id: "original".into(),
+            id: pyle_common::DeviceId::from_digest([1; 32]),
             tpm_attested: true,
             mdm_verified: true,
             mdm_serial: Some("mac-1".into()),
@@ -137,7 +137,7 @@ mod tests {
         assert!(!same_parent(&parent, &other));
         for change in [
             DeviceBinding {
-                id: "another".into(),
+                id: pyle_common::DeviceId::from_digest([2; 32]),
                 ..binding.clone()
             },
             DeviceBinding {

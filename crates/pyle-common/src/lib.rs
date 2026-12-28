@@ -7,11 +7,15 @@ pub mod access;
 pub mod api;
 pub mod authentication;
 pub mod cast;
+pub mod decision;
 pub mod devices;
 pub mod error;
+pub mod health;
 pub mod identity;
 pub mod lock;
 pub mod names;
+pub mod reason;
+pub use reason::Reason;
 pub mod recording;
 pub mod ssh;
 
@@ -19,8 +23,8 @@ pub use authentication::{Authentication, StepUp};
 pub use error::Error;
 pub use identity::Identity;
 pub use names::{
-    Acr, DatabaseName, GroupName, HostName, InvalidName, OsUser, RequestId, RoleName, SessionId,
-    Sub, Username,
+    Acr, CertificateSerial, DatabaseName, DeviceId, GroupName, HostName, InvalidName, OsUser,
+    RequestId, RoleName, SessionId, Sub, Username,
 };
 pub use ssh::ResourceKind;
 

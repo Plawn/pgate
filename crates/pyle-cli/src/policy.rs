@@ -10,7 +10,26 @@ use clap::Subcommand;
 use pyle_common::{DatabaseName, GroupName, Identity, RoleName};
 use pyle_policy::{Evaluation, Guidance, Rules};
 use serde::Deserialize;
-use serde_json::json;
+#[derive(serde::Serialize)]
+struct Passed {
+    passed: usize,
+}
+
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum Report {
+    Matching { rules: Vec<Row> },
+    Diff { added: Vec<Row>, removed: Vec<Row> },
+}
+
+impl Report {
+    fn sections(&self) -> Vec<(&'static str, &[Row])> {
+        match self {
+            Self::Matching { rules } => vec![("rules", rules)],
+            Self::Diff { added, removed } => vec![("added", added), ("removed", removed)],
+        }
+    }
+}
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -131,31 +150,24 @@ fn rows(path: &Path) -> Result<BTreeSet<Row>> {
 }
 
 pub fn execute(action: Action, format: Format) -> Result<()> {
-    let mut report = BTreeMap::new();
     let mut review = false;
-    match action {
+    let report = match action {
         Action::Review { history, ledger } => {
             return review::run(&history, ledger.as_deref(), format);
         }
         Action::TestSsh { file, cases } => return ssh::check(&file, &cases, format),
-        Action::WhoCan { file, database } => {
-            report.insert(
-                "rules",
-                rows(&file)?
-                    .into_iter()
-                    .filter(|r| r.database == database)
-                    .collect::<Vec<_>>(),
-            );
-        }
-        Action::WhatCan { file, group } => {
-            report.insert(
-                "rules",
-                rows(&file)?
-                    .into_iter()
-                    .filter(|r| r.group == group)
-                    .collect(),
-            );
-        }
+        Action::WhoCan { file, database } => Report::Matching {
+            rules: rows(&file)?
+                .into_iter()
+                .filter(|r| r.database == database)
+                .collect(),
+        },
+        Action::WhatCan { file, group } => Report::Matching {
+            rules: rows(&file)?
+                .into_iter()
+                .filter(|r| r.group == group)
+                .collect(),
+        },
         Action::Diff {
             before,
             after,
@@ -164,8 +176,10 @@ pub fn execute(action: Action, format: Format) -> Result<()> {
             let old = rows(&before)?;
             let new = rows(&after)?;
             review = require_review && !new.is_subset(&old);
-            report.insert("removed", old.difference(&new).cloned().collect());
-            report.insert("added", new.difference(&old).cloned().collect());
+            Report::Diff {
+                added: new.difference(&old).cloned().collect(),
+                removed: old.difference(&new).cloned().collect(),
+            }
         }
         Action::Replay {
             file,
@@ -214,16 +228,18 @@ pub fn execute(action: Action, format: Format) -> Result<()> {
             output::show(
                 format,
                 || format!("{} policy cases passed\n", cases.len()),
-                || json!({"passed":cases.len()}),
+                || Passed {
+                    passed: cases.len(),
+                },
             );
             return Ok(());
         }
-    }
+    };
     output::show(
         format,
         || {
             let mut text = String::new();
-            for (change, rows) in &report {
+            for (change, rows) in report.sections() {
                 for r in rows {
                     text.push_str(&format!(
                         "{change}  {}  {}  {}  {}",
@@ -241,7 +257,7 @@ pub fn execute(action: Action, format: Format) -> Result<()> {
                 text
             }
         },
-        || json!(report),
+        || &report,
     );
     if review {
         return Err(fail(

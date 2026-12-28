@@ -114,7 +114,7 @@ fn a_project_whose_server_has_no_login_is_not_served_by_another_profile() {
 #[test]
 fn a_database_is_an_alias_a_name_of_the_project_or_a_name() {
     let project = project();
-    let option = |value: &str| Some(Chosen::new(value.to_owned(), Source::Option));
+    let option = |value: &str| Some(Chosen::new(DatabaseName::of(value), Source::Option));
     let names = |target: &Target| {
         let role = target.role.as_ref().map(|role| role.value.to_string());
         (target.database.value.to_string(), role)
@@ -140,7 +140,7 @@ fn a_database_is_an_alias_a_name_of_the_project_or_a_name() {
     assert_eq!(names(&named), ("app_staging".into(), Some("app_rw".into())));
 
     // A role asked for wins over the one of the file.
-    let variable = Chosen::new("app_ro".to_owned(), Source::Variable(ROLE_VARIABLE));
+    let variable = Chosen::new(RoleName::of("app_ro"), Source::Variable(ROLE_VARIABLE));
     let role = target(None, Some(variable), Some(&project)).unwrap();
     assert_eq!(names(&role), ("app_staging".into(), Some("app_ro".into())));
     assert_eq!(role.role.unwrap().source, Source::Variable(ROLE_VARIABLE));
@@ -153,8 +153,13 @@ fn a_database_is_an_alias_a_name_of_the_project_or_a_name() {
 
 #[test]
 fn without_project_a_database_must_be_named() {
-    let option = |value: &str| Some(Chosen::new(value.to_owned(), Source::Option));
-    let named = target(option("demo"), option("demo_ro"), None).unwrap();
+    let option = |value: &str| Some(Chosen::new(DatabaseName::of(value), Source::Option));
+    let named = target(
+        option("demo"),
+        Some(Chosen::new(RoleName::of("demo_ro"), Source::Option)),
+        None,
+    )
+    .unwrap();
     assert_eq!(named.database.value, "demo");
     assert_eq!(named.role.unwrap().value, "demo_ro");
 
@@ -164,14 +169,15 @@ fn without_project_a_database_must_be_named() {
             .message
             .contains("which database?")
     );
+}
+
+#[test]
+fn only_the_selected_environment_name_must_parse() {
+    let bad = env(&[(ROLE_VARIABLE, "bad\0role")]);
+    let role = |given| named::<RoleName>(given, ROLE_VARIABLE, &bad, "invalid role name");
+    assert_eq!(role(None).unwrap_err().message, "invalid role name");
     assert_eq!(
-        target(option(""), None, None).unwrap_err().message,
-        "invalid database name"
-    );
-    assert_eq!(
-        target(option("demo"), option(""), None)
-            .unwrap_err()
-            .message,
-        "invalid role name"
+        role(Some(RoleName::of("reader"))).unwrap().unwrap().source,
+        Source::Option
     );
 }

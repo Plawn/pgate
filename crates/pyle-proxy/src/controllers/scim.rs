@@ -17,11 +17,14 @@ mod enforcement;
 mod patch;
 mod provisioning;
 mod resource;
+mod response;
 
 use patch::PatchRequest;
 use r2e::prelude::*;
 use resource::*;
-use serde_json::{Value, json};
+use response::{Group, List, User, list_response};
+#[cfg(test)]
+use serde_json::json;
 
 use crate::config::PyleSettings;
 use crate::directory_sync::UserState;
@@ -45,43 +48,27 @@ pub struct ScimController {
 #[routes]
 impl ScimController {
     #[get("/ServiceProviderConfig")]
-    async fn service_provider_config(&self, headers: HeaderMap) -> Result<Json<Value>, HttpError> {
+    async fn service_provider_config(
+        &self,
+        headers: HeaderMap,
+    ) -> Result<Json<response::ServiceProvider>, HttpError> {
         self.authorize(&headers)?;
-        Ok(Json(json!({
-            "schemas": ["urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"],
-            "patch": { "supported": true },
-            "bulk": { "supported": false, "maxOperations": 0, "maxPayloadSize": 0 },
-            "filter": { "supported": true, "maxResults": 200 },
-            "changePassword": { "supported": false },
-            "sort": { "supported": false },
-            "etag": { "supported": false },
-            "authenticationSchemes": [{
-                "type": "oauthbearertoken",
-                "name": "OAuth Bearer Token",
-                "description": "Bearer token configured under pyle.scim.bearer_token"
-            }]
-        })))
+        Ok(Json(response::SERVICE_PROVIDER))
     }
 
     #[get("/Schemas")]
-    async fn schemas(&self, headers: HeaderMap) -> Result<Json<Value>, HttpError> {
+    async fn schemas(&self, headers: HeaderMap) -> Result<Json<List<response::Schema>>, HttpError> {
         self.authorize(&headers)?;
-        let items = vec![
-            json!({"id": SCHEMA_USER, "name": "User"}),
-            json!({"id": SCHEMA_GROUP, "name": "Group"}),
-            json!({"id": SCHEMA_PATCH, "name": "PatchOp"}),
-        ];
-        Ok(Json(list_response(items, 3, 1)))
+        Ok(Json(response::schemas()))
     }
 
     #[get("/ResourceTypes")]
-    async fn resource_types(&self, headers: HeaderMap) -> Result<Json<Value>, HttpError> {
+    async fn resource_types(
+        &self,
+        headers: HeaderMap,
+    ) -> Result<Json<List<response::ResourceType>>, HttpError> {
         self.authorize(&headers)?;
-        let items = vec![
-            json!({"id": "User", "name": "User", "endpoint": "/Users", "schema": SCHEMA_USER}),
-            json!({"id": "Group", "name": "Group", "endpoint": "/Groups", "schema": SCHEMA_GROUP}),
-        ];
-        Ok(Json(list_response(items, 2, 1)))
+        Ok(Json(response::resource_types()))
     }
 
     #[get("/Users")]
@@ -89,7 +76,7 @@ impl ScimController {
         &self,
         headers: HeaderMap,
         Query(params): Query<ListParams>,
-    ) -> Result<Json<Value>, HttpError> {
+    ) -> Result<Json<List<User>>, HttpError> {
         self.authorize(&headers)?;
         let username_eq = parse_eq_filter(params.filter.as_deref(), "userName")?;
         let (start_index, offset, limit) = pagination(&params);
@@ -99,7 +86,7 @@ impl ScimController {
             .await
             .map_err(store_error)?;
         Ok(Json(list_response(
-            users.iter().map(user_json).collect(),
+            users.into_iter().map(User::from).collect(),
             total,
             start_index,
         )))
@@ -110,10 +97,10 @@ impl ScimController {
         &self,
         headers: HeaderMap,
         Path(id): Path<String>,
-    ) -> Result<Json<Value>, HttpError> {
+    ) -> Result<Json<User>, HttpError> {
         self.authorize(&headers)?;
         let user = self.require_user(&id).await?;
-        Ok(Json(user_json(&user)))
+        Ok(Json(User::from(user)))
     }
 
     #[post("/Users")]
@@ -121,13 +108,13 @@ impl ScimController {
         &self,
         headers: HeaderMap,
         Json(input): Json<ScimUserInput>,
-    ) -> Result<(StatusCode, Json<Value>), HttpError> {
+    ) -> Result<(StatusCode, Json<User>), HttpError> {
         self.authorize(&headers)?;
         let saved = self.save_user(input, None).await?;
         if !saved.active {
             self.enforce_user(&saved.sub, UserState::Disabled).await?;
         }
-        Ok((StatusCode::CREATED, Json(user_json(&saved))))
+        Ok((StatusCode::CREATED, Json(User::from(saved))))
     }
 
     #[put("/Users/{id}")]
@@ -136,12 +123,12 @@ impl ScimController {
         headers: HeaderMap,
         Path(id): Path<String>,
         Json(input): Json<ScimUserInput>,
-    ) -> Result<Json<Value>, HttpError> {
+    ) -> Result<Json<User>, HttpError> {
         self.authorize(&headers)?;
         let existing = self.require_user(&id).await?;
         let saved = self.save_user(input, Some(existing)).await?;
         self.enforce_user_groups(&saved).await?;
-        Ok(Json(user_json(&saved)))
+        Ok(Json(User::from(saved)))
     }
 
     #[patch("/Users/{id}")]
@@ -150,7 +137,7 @@ impl ScimController {
         headers: HeaderMap,
         Path(id): Path<String>,
         Json(patch): Json<PatchRequest>,
-    ) -> Result<Json<Value>, HttpError> {
+    ) -> Result<Json<User>, HttpError> {
         self.authorize(&headers)?;
         let user = if let Some(active) = patch.user_active()? {
             let user = self
@@ -164,7 +151,7 @@ impl ScimController {
         } else {
             self.require_user(&id).await?
         };
-        Ok(Json(user_json(&user)))
+        Ok(Json(User::from(user)))
     }
 
     #[delete("/Users/{id}")]
@@ -191,7 +178,7 @@ impl ScimController {
         &self,
         headers: HeaderMap,
         Query(params): Query<ListParams>,
-    ) -> Result<Json<Value>, HttpError> {
+    ) -> Result<Json<List<Group>>, HttpError> {
         self.authorize(&headers)?;
         let name_eq = parse_eq_filter(params.filter.as_deref(), "displayName")?;
         let (start_index, offset, limit) = pagination(&params);
@@ -200,7 +187,7 @@ impl ScimController {
             .scim_list_groups(name_eq.as_deref(), offset, limit)
             .await
             .map_err(store_error)?;
-        let out = groups.iter().map(group_json).collect();
+        let out = groups.into_iter().map(Group::from).collect();
         Ok(Json(list_response(out, total, start_index)))
     }
 
@@ -209,7 +196,7 @@ impl ScimController {
         &self,
         headers: HeaderMap,
         Path(id): Path<String>,
-    ) -> Result<Json<Value>, HttpError> {
+    ) -> Result<Json<Group>, HttpError> {
         self.authorize(&headers)?;
         let group = self
             .store
@@ -217,7 +204,7 @@ impl ScimController {
             .await
             .map_err(store_error)?
             .ok_or_else(|| HttpError::not_found("group not found"))?;
-        Ok(Json(group_json(&group)))
+        Ok(Json(Group::from(group)))
     }
 
     #[post("/Groups")]
@@ -225,10 +212,10 @@ impl ScimController {
         &self,
         headers: HeaderMap,
         Json(input): Json<ScimGroupInput>,
-    ) -> Result<(StatusCode, Json<Value>), HttpError> {
+    ) -> Result<(StatusCode, Json<Group>), HttpError> {
         self.authorize(&headers)?;
         let group = self.save_group(input, new_id("grp")?).await?;
-        Ok((StatusCode::CREATED, Json(group_json(&group))))
+        Ok((StatusCode::CREATED, Json(Group::from(group))))
     }
 
     #[put("/Groups/{id}")]
@@ -237,10 +224,10 @@ impl ScimController {
         headers: HeaderMap,
         Path(id): Path<String>,
         Json(input): Json<ScimGroupInput>,
-    ) -> Result<Json<Value>, HttpError> {
+    ) -> Result<Json<Group>, HttpError> {
         self.authorize(&headers)?;
         let group = self.save_group(input, id).await?;
-        Ok(Json(group_json(&group)))
+        Ok(Json(Group::from(group)))
     }
 
     #[patch("/Groups/{id}")]
@@ -249,7 +236,7 @@ impl ScimController {
         headers: HeaderMap,
         Path(id): Path<String>,
         Json(patch): Json<PatchRequest>,
-    ) -> Result<Json<Value>, HttpError> {
+    ) -> Result<Json<Group>, HttpError> {
         self.authorize(&headers)?;
         let ops = patch.group_ops()?;
         let Some((group, removed_users)) = self
@@ -261,7 +248,7 @@ impl ScimController {
             return Err(HttpError::not_found("group not found"));
         };
         self.enforce_removed_members(removed_users).await?;
-        Ok(Json(group_json(&group)))
+        Ok(Json(Group::from(group)))
     }
 
     #[delete("/Groups/{id}")]

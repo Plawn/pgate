@@ -16,7 +16,24 @@ struct PatchOperation {
     #[serde(default)]
     path: Option<String>,
     #[serde(default)]
-    value: Option<Value>,
+    value: PatchValue,
+}
+
+// Only an omitted value can clear the entire group. Invalid inputs are
+// retained until the controller can return a SCIM 400 for the whole patch.
+#[derive(Debug, Default, Deserialize)]
+#[serde(untagged)]
+enum PatchValue {
+    #[default]
+    #[serde(skip)]
+    Missing,
+    Boolean(bool),
+    Active {
+        active: bool,
+    },
+    Members(Vec<ScimMemberRef>),
+    Member(ScimMemberRef),
+    Invalid(serde::de::IgnoredAny),
 }
 
 #[derive(Debug, Deserialize)]
@@ -67,31 +84,25 @@ impl PatchRequest {
                     )));
                 }
             }
-            let value = match op.path.as_deref() {
-                Some(p) if p.eq_ignore_ascii_case("active") => op.value.as_ref(),
-                None | Some("") => {
-                    let obj = op
-                        .value
-                        .as_ref()
-                        .and_then(Value::as_object)
-                        .ok_or_else(|| {
-                            HttpError::bad_request("SCIM PATCH value must be an object")
-                        })?;
-                    let Some(value) = obj.get("active") else {
-                        continue;
-                    };
-                    Some(value)
+            let active = match (op.path.as_deref(), &op.value) {
+                (Some(path), PatchValue::Boolean(active))
+                    if path.eq_ignore_ascii_case("active") =>
+                {
+                    *active
                 }
-                Some(other) => {
+                (None | Some(""), PatchValue::Active { active }) => *active,
+                (Some(path), _) if !path.is_empty() && !path.eq_ignore_ascii_case("active") => {
                     return Err(HttpError::bad_request(format!(
-                        "unsupported SCIM User PATCH path `{other}`"
+                        "unsupported SCIM User PATCH path `{path}`"
                     )));
                 }
+                _ => {
+                    return Err(HttpError::bad_request(
+                        "SCIM `active` value must be a boolean",
+                    ));
+                }
             };
-            result =
-                Some(value.and_then(Value::as_bool).ok_or_else(|| {
-                    HttpError::bad_request("SCIM `active` value must be a boolean")
-                })?);
+            result = Some(active);
         }
         Ok(result)
     }
@@ -108,102 +119,107 @@ impl PatchOperation {
     fn group_op(&self) -> Result<ScimGroupPatchOp, HttpError> {
         let path = self.path.as_deref().unwrap_or("");
         let members = path.eq_ignore_ascii_case("members");
-        let value = self.value.as_ref();
-        match &self.verb {
-            Verb::Add if path.is_empty() || members => {
-                let ids = extract_member_ids(value);
-                if ids.is_empty() {
-                    return Err(HttpError::bad_request(
-                        "SCIM add members requires member values",
-                    ));
+        let ids = |entries: &[ScimMemberRef]| {
+            entries
+                .iter()
+                .map(|entry| entry.value.as_str().to_owned())
+                .collect()
+        };
+        match (&self.verb, &self.value) {
+            (Verb::Remove, PatchValue::Missing) if members => {
+                Ok(ScimGroupPatchOp::Replace(Vec::new()))
+            }
+            (Verb::Remove, PatchValue::Missing) => {
+                let id = parse_member_filter(path).ok_or_else(|| {
+                    HttpError::bad_request(format!("unsupported SCIM Group remove path `{path}`"))
+                })?;
+                Ok(ScimGroupPatchOp::Remove(vec![id]))
+            }
+            (Verb::Replace, PatchValue::Members(entries)) if members => {
+                Ok(ScimGroupPatchOp::Replace(ids(entries)))
+            }
+            (Verb::Add | Verb::Remove, value) if members || path.is_empty() => {
+                let entries = match value {
+                    PatchValue::Members(entries) if !entries.is_empty() => entries.as_slice(),
+                    PatchValue::Member(entry) => std::slice::from_ref(entry),
+                    _ => {
+                        return Err(HttpError::bad_request(
+                            "expected non-empty SCIM member values",
+                        ));
+                    }
+                };
+                if matches!(self.verb, Verb::Add) {
+                    Ok(ScimGroupPatchOp::Add(ids(entries)))
+                } else {
+                    Ok(ScimGroupPatchOp::Remove(ids(entries)))
                 }
-                Ok(ScimGroupPatchOp::Add(ids))
             }
-            // RFC 7644 §3.5.2.2 removes all members when no value is supplied.
-            Verb::Remove if members && value.is_none() => Ok(ScimGroupPatchOp::Replace(Vec::new())),
-            Verb::Remove => {
-                let mut ids = extract_member_ids(value);
-                if ids.is_empty() {
-                    ids.push(parse_member_filter(path).ok_or_else(|| {
-                        HttpError::bad_request(format!(
-                            "unsupported SCIM Group remove path `{path}`"
-                        ))
-                    })?);
-                }
-                Ok(ScimGroupPatchOp::Remove(ids))
-            }
-            Verb::Replace if members => {
-                parse_replace_member_ids(value).map(ScimGroupPatchOp::Replace)
-            }
-            Verb::Unsupported(name) => Err(HttpError::bad_request(format!(
+            (Verb::Unsupported(name), _) => Err(HttpError::bad_request(format!(
                 "unsupported SCIM Group PATCH op `{name}` path `{path}`"
             ))),
-            Verb::Add | Verb::Replace => Err(HttpError::bad_request(format!(
-                "unsupported SCIM Group PATCH path `{path}`"
+            _ => Err(HttpError::bad_request(format!(
+                "unsupported SCIM Group PATCH path or value for `{path}`"
             ))),
         }
     }
 }
 
-/// Strictly validates `replace` on `members`: requires a JSON array where every
-/// entry is an object carrying a non-empty string `"value"`, so a malformed
-/// payload can never silently wipe all group memberships.
-fn parse_replace_member_ids(value: Option<&Value>) -> Result<Vec<String>, HttpError> {
-    let arr = value
-        .and_then(Value::as_array)
-        .ok_or_else(|| HttpError::bad_request("SCIM replace members value must be an array"))?;
-    let mut ids = Vec::with_capacity(arr.len());
-    for entry in arr {
-        let id = entry
-            .get("value")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                HttpError::bad_request(
-                    "each SCIM member entry must have a non-empty string `value`",
-                )
-            })?;
-        ids.push(id.to_owned());
-    }
-    Ok(ids)
-}
-
-fn extract_member_ids(value: Option<&Value>) -> Vec<String> {
-    let Some(val) = value else {
-        return Vec::new();
-    };
-    if let Some(arr) = val.as_array() {
-        return arr
-            .iter()
-            .filter_map(|v| v.get("value").and_then(Value::as_str).map(str::to_owned))
-            .collect();
-    }
-    if let Some(s) = val.get("value").and_then(Value::as_str) {
-        return vec![s.to_owned()];
-    }
-    Vec::new()
-}
-
 /// Parses `members[value eq "usr_123"]` as sent by Okta / Entra ID SCIM PATCH.
 fn parse_member_filter(path: &str) -> Option<String> {
-    let inner = path.split('[').nth(1)?.strip_suffix(']')?;
-    let rhs = inner
-        .split_once("eq")
-        .or_else(|| inner.split_once("EQ"))?
-        .1
-        .trim();
-    let unquoted = rhs
-        .strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-        .or_else(|| rhs.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
-        .unwrap_or(rhs);
-    (!unquoted.is_empty()).then(|| unquoted.to_owned())
+    let (attr, inner) = path.split_once('[')?;
+    if !attr.eq_ignore_ascii_case("members") {
+        return None;
+    }
+    let inner = inner.strip_suffix(']')?.trim();
+    let (field, rest) = inner.split_once(char::is_whitespace)?;
+    let (operator, rhs) = rest.trim_start().split_once(char::is_whitespace)?;
+    if !field.eq_ignore_ascii_case("value") || !operator.eq_ignore_ascii_case("eq") {
+        return None;
+    }
+    let rhs = rhs.trim();
+    let id = match rhs.chars().next()? {
+        '"' => serde_json::from_str::<String>(rhs).ok()?,
+        '\'' => rhs.strip_prefix('\'')?.strip_suffix('\'')?.to_owned(),
+        _ if !rhs.contains(['[', ']', '"', '\'']) && !rhs.contains(char::is_whitespace) => {
+            rhs.to_owned()
+        }
+        _ => return None,
+    };
+    MemberId::try_from(id).ok().map(|id| id.as_str().to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_values_never_clear_or_partially_update_a_group() {
+        for verb in ["add", "remove", "replace"] {
+            for value in [
+                json!(null),
+                json!([{"value":"alice"},{}]),
+                json!([{"value":" "}]),
+                json!([{"value":7}]),
+                json!("alice"),
+                json!(["alice"]),
+                json!([["alice"]]),
+            ] {
+                let patch: PatchRequest = serde_json::from_value(json!({
+                    "Operations": [{"op":verb, "path":"members", "value":value}]
+                }))
+                .unwrap();
+                assert!(patch.group_ops().is_err(), "{verb} {value}");
+            }
+        }
+        for path in [
+            "other[value eq 123]",
+            "members[name eq 123]",
+            "members[value eq 123]junk",
+            "members[value eq 123][other]",
+        ] {
+            assert!(parse_member_filter(path).is_none(), "{path}");
+        }
+    }
 
     #[test]
     fn verbs_are_case_insensitive_and_unknown_operations_reject_the_whole_patch() {

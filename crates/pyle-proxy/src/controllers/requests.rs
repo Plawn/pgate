@@ -1,7 +1,7 @@
-use pyle_common::access::reason;
 use pyle_common::api::{
     AccessRequest, AccessRequestBody, AccessRequestsResponse, DenyBody, NewAccessRequest,
 };
+use pyle_common::{Reason, RequestId};
 use r2e::prelude::*;
 use serde::Deserialize;
 
@@ -78,7 +78,7 @@ impl RequestsController {
     /// Approves a pending request: the access starts now.
     #[post("/admin/requests/{id}/approve")]
     #[guard(ApiRateLimit::spec())]
-    async fn approve(&self, Path(id): Path<String>) -> Result<Json<AccessRequest>, HttpError> {
+    async fn approve(&self, Path(id): Path<RequestId>) -> Result<Json<AccessRequest>, HttpError> {
         self.user
             .check_action(&self.locks, crate::console::Action::Decide)?;
         let approver = caller(&self.user, &self.locks)?;
@@ -95,7 +95,7 @@ impl RequestsController {
     #[guard(ApiRateLimit::spec())]
     async fn deny(
         &self,
-        Path(id): Path<String>,
+        Path(id): Path<RequestId>,
         Json(body): Json<DenyBody>,
     ) -> Result<Json<AccessRequest>, HttpError> {
         self.user
@@ -104,7 +104,10 @@ impl RequestsController {
         // A blank reason is a reason left out.
         let note = match body.reason.as_deref().map(str::trim) {
             None | Some("") => None,
-            Some(text) => Some(reason(text).map_err(|e| HttpError::bad_request(e.to_string()))?),
+            Some(text) => Some(
+                text.parse::<Reason>()
+                    .map_err(|e| HttpError::bad_request(e.to_string()))?,
+            ),
         };
         let decided = self
             .requests

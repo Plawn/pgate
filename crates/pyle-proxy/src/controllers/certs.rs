@@ -89,7 +89,7 @@ impl CertsController {
     async fn devices(&self) -> Result<Json<pyle_common::devices::Inventory>, HttpError> {
         let sub = &self.user.identity().sub;
         ensure_unlocked(&self.locks, sub).map_err(|(_, err)| err)?;
-        crate::devices::inventory(self.locks.store(), Some(sub.as_str()))
+        crate::devices::inventory(self.locks.store(), Some(sub))
             .await
             .map(Json)
     }
@@ -133,7 +133,7 @@ impl CertsController {
             .map_err(|error| HttpError::bad_request(error.to_string()))?;
         let store = self.locks.store();
         if store.devices.enabled() && request.device_capable && request.device.is_none() {
-            let challenge = crate::devices::challenge(store, identity.sub.as_str()).await?;
+            let challenge = crate::devices::challenge(store, &identity.sub).await?;
             return Ok((StatusCode::ACCEPTED, Json(Issuance::Challenge(challenge))));
         }
         if let Err(error) = self

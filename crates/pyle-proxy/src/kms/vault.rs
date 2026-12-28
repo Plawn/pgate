@@ -1,8 +1,39 @@
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use pyle_ca::{CaSigner, ca_public_key_info};
-use serde_json::json;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
+
+#[derive(Deserialize)]
+struct VaultResponse<T> {
+    data: T,
+}
+
+#[derive(Deserialize)]
+struct Metadata {
+    latest_version: Option<u32>,
+    keys: std::collections::BTreeMap<u32, KeyVersion>,
+}
+
+#[derive(Deserialize)]
+struct KeyVersion {
+    public_key: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Sign {
+    input: String,
+    marshaling_algorithm: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hash_algorithm: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key_version: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct Signed {
+    signature: String,
+}
 
 pub struct VaultTransitSigner {
     alg: &'static rcgen::SignatureAlgorithm,
@@ -61,21 +92,18 @@ impl VaultTransitSigner {
                 resp.status().as_u16()
             ));
         }
-        let meta: serde_json::Value = resp
+        let meta: VaultResponse<Metadata> = resp
             .json()
             .await
             .map_err(|e| format!("Vault key metadata JSON: {}", e.without_url()))?;
-        let version_key = match key_version {
-            Some(v) => v.to_string(),
-            None => meta
-                .pointer("/data/latest_version")
-                .and_then(serde_json::Value::as_u64)
-                .ok_or("Vault key metadata missing data.latest_version")?
-                .to_string(),
-        };
+        let version_key = key_version
+            .or(meta.data.latest_version)
+            .ok_or("Vault key metadata missing data.latest_version")?;
         let pub_str = meta
-            .pointer(&format!("/data/keys/{version_key}/public_key"))
-            .and_then(serde_json::Value::as_str)
+            .data
+            .keys
+            .get(&version_key)
+            .and_then(|v| v.public_key.as_deref())
             .ok_or_else(|| format!("Vault key version {version_key} missing public_key"))?;
         let public_key = parse_vault_public_key(pub_str)?;
 
@@ -154,16 +182,12 @@ impl CaSigner for VaultTransitSigner {
     }
 
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, CaError> {
-        let mut body = json!({
-            "input": STANDARD.encode(message),
-            "marshaling_algorithm": "asn1",
-        });
-        if let Some(hash_alg) = self.hash_alg {
-            body["hash_algorithm"] = json!(hash_alg);
-        }
-        if let Some(v) = self.key_version {
-            body["key_version"] = json!(v);
-        }
+        let body = Sign {
+            input: STANDARD.encode(message),
+            marshaling_algorithm: "asn1",
+            hash_algorithm: self.hash_alg,
+            key_version: self.key_version,
+        };
         let req = self
             .auth
             .authorize(self.http.post(self.sign_url.expose_secret()))
@@ -180,14 +204,11 @@ impl CaSigner for VaultTransitSigner {
                     resp.status().as_u16()
                 )));
             }
-            let payload: serde_json::Value = resp
+            let payload: VaultResponse<Signed> = resp
                 .json()
                 .await
                 .map_err(|e| CaError::Signing(format!("Vault JSON: {}", e.without_url())))?;
-            let sig_str = payload
-                .pointer("/data/signature")
-                .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| CaError::Signing("Vault response missing data.signature".into()))?;
+            let sig_str = payload.data.signature.as_str();
             let b64 = sig_str.rsplit_once(':').map_or(sig_str, |(_, value)| value);
             STANDARD
                 .decode(b64)
@@ -199,6 +220,24 @@ impl CaSigner for VaultTransitSigner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vault_uses_numeric_versions_and_omits_unspecified_signing_options() {
+        let reply: VaultResponse<Metadata> = serde_json::from_str(
+            r#"{"data":{"latest_version":2,"keys":{"2":{"public_key":"key"}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(reply.data.keys[&2].public_key.as_deref(), Some("key"));
+        let body = serde_json::to_value(Sign {
+            input: "AA==".into(),
+            marshaling_algorithm: "asn1",
+            hash_algorithm: None,
+            key_version: None,
+        })
+        .unwrap();
+        assert!(body.get("key_version").is_none());
+        assert!(body.get("hash_algorithm").is_none());
+    }
 
     #[test]
     fn token_file_takes_precedence_and_is_reloaded_on_rotation() {

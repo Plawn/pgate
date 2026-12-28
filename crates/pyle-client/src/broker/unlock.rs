@@ -34,7 +34,7 @@ impl Unlock {
             watch,
             verify,
             started: Instant::now(),
-            max: Duration::from_secs(p.max_lifetime_secs.unwrap_or(86400)),
+            max: p.max_lifetime(),
         })
     }
 

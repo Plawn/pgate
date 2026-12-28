@@ -1,5 +1,5 @@
 use super::{format_otlp_logs, format_splunk_hec};
-use serde_json::Value;
+use serde::Deserialize;
 use std::time::Duration;
 
 use crate::metrics::METRICS;
@@ -8,6 +8,33 @@ use secrecy::{ExposeSecret, SecretString};
 use tokio::sync::mpsc;
 
 const MAX_HTTP_ATTEMPTS: usize = 3;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportResponse {
+    partial_success: Option<PartialSuccess>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PartialSuccess {
+    #[serde(default, deserialize_with = "rejected_count")]
+    rejected_log_records: u64,
+}
+
+// Protobuf JSON encodes int64 as a decimal string. Collectors also send numbers.
+fn rejected_count<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u64, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Count {
+        Number(u64),
+        Text(String),
+    }
+    match Count::deserialize(input)? {
+        Count::Number(n) => Ok(n),
+        Count::Text(s) => s.parse().map_err(serde::de::Error::custom),
+    }
+}
 
 pub(super) enum HttpMode {
     JsonArray,
@@ -74,15 +101,23 @@ impl HttpSink {
         if buf.is_empty() {
             return;
         }
-        let body = bytes::Bytes::from(match &self.mode {
-            HttpMode::JsonArray => serde_json::to_vec(buf).unwrap_or_default(),
+        let encoded = match &self.mode {
+            HttpMode::JsonArray => serde_json::to_vec(buf),
             HttpMode::SplunkHec { source, sourcetype } => {
-                format_splunk_hec(source, sourcetype, buf).into_bytes()
+                Ok(format_splunk_hec(source, sourcetype, buf).into_bytes())
             }
             HttpMode::Otlp { service_name } => {
-                serde_json::to_vec(&format_otlp_logs(service_name, buf)).unwrap_or_default()
+                serde_json::to_vec(&format_otlp_logs(service_name, buf))
             }
-        });
+        };
+        let body = match encoded {
+            Ok(bytes) => bytes::Bytes::from(bytes),
+            Err(error) => {
+                tracing::warn!(%error, count=buf.len(), "cannot encode SIEM batch");
+                METRICS.audit_dropped.inc_by(buf.len() as u64);
+                return;
+            }
+        };
 
         for attempt in 0..MAX_HTTP_ATTEMPTS {
             let mut req = self
@@ -95,21 +130,23 @@ impl HttpSink {
             }
             match req.send().await {
                 Ok(resp) if resp.status().is_success() => {
-                    if matches!(self.mode, HttpMode::Otlp { .. })
-                        && let Ok(payload) = resp.json::<Value>().await
-                        && let Some(rejected) = payload
-                            .pointer("/partialSuccess/rejectedLogRecords")
-                            .and_then(|v| {
-                                v.as_u64()
-                                    .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
-                            })
-                        && rejected > 0
-                    {
-                        tracing::warn!(
-                            rejected,
-                            "OTLP collector reported partialSuccess rejections"
-                        );
-                        METRICS.audit_dropped.inc_by(rejected);
+                    if matches!(self.mode, HttpMode::Otlp { .. }) {
+                        match resp.json::<ExportResponse>().await {
+                            Ok(ExportResponse {
+                                partial_success: Some(partial),
+                            }) if partial.rejected_log_records > 0 => {
+                                let rejected = partial.rejected_log_records;
+                                tracing::warn!(
+                                    rejected,
+                                    "OTLP collector reported partialSuccess rejections"
+                                );
+                                METRICS.audit_dropped.inc_by(rejected);
+                            }
+                            Err(error) => {
+                                tracing::warn!(error = %error.without_url(), "invalid OTLP export response")
+                            }
+                            _ => {}
+                        }
                     }
                     return;
                 }
@@ -138,4 +175,15 @@ impl HttpSink {
         }
         METRICS.audit_dropped.inc_by(buf.len() as u64);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn otlp_rejection_counts_are_parsed_at_decode_time() {
+    let parse = |raw| serde_json::from_str::<PartialSuccess>(raw).map(|p| p.rejected_log_records);
+    assert_eq!(parse("{}").unwrap(), 0);
+    assert_eq!(parse(r#"{"rejectedLogRecords":"2"}"#).unwrap(), 2);
+    assert_eq!(parse(r#"{"rejectedLogRecords":3}"#).unwrap(), 3);
+    assert!(parse(r#"{"rejectedLogRecords":"oops"}"#).is_err());
+    assert!(parse(r#"{"rejectedLogRecords":-1}"#).is_err());
 }

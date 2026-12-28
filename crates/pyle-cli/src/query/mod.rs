@@ -4,6 +4,7 @@
 //! `pyle-cli/schema` as its `application_name`.
 
 mod backend;
+mod catalog_json;
 mod cell;
 mod decode;
 mod render;

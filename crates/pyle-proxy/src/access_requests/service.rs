@@ -2,7 +2,7 @@
 //! the state store that holds them.
 
 use pyle_common::api::{AccessRequest, NewAccessRequest, RequestState};
-use pyle_common::{Identity, RequestId};
+use pyle_common::{DatabaseName, Identity, Reason, RequestId, RoleName};
 use r2e::prelude::*;
 
 use super::webhook::{Webhook, lifetime};
@@ -22,21 +22,30 @@ pub enum RequestError {
         "you may not ask for role \"{role}\" on database \"{database}\": \
          `pyle db ls` shows what you may ask for"
     )]
-    NotRequestable { database: String, role: String },
+    NotRequestable {
+        database: DatabaseName,
+        role: RoleName,
+    },
     #[error("an access to role \"{role}\" on database \"{database}\" lasts {max} at most")]
     TooLong {
-        database: String,
-        role: String,
+        database: DatabaseName,
+        role: RoleName,
         max: String,
     },
     #[error("you already hold role \"{role}\" on database \"{database}\"")]
-    AlreadyHeld { database: String, role: String },
+    AlreadyHeld {
+        database: DatabaseName,
+        role: RoleName,
+    },
     #[error("you already have a request waiting for role \"{role}\" on database \"{database}\"")]
-    AlreadyPending { database: String, role: String },
+    AlreadyPending {
+        database: DatabaseName,
+        role: RoleName,
+    },
     #[error("no access request \"{0}\"")]
-    NotFound(String),
+    NotFound(RequestId),
     #[error("request \"{id}\" is not waiting for an answer: it is {status}")]
-    NotPending { id: String, status: &'static str },
+    NotPending { id: RequestId, status: &'static str },
     #[error("nobody answers their own request")]
     OwnRequest,
     #[error("you are not an approver of this request")]
@@ -51,7 +60,7 @@ pub enum RequestError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     Approve,
-    Deny { note: Option<String> },
+    Deny { note: Option<Reason> },
 }
 
 #[derive(Clone)]
@@ -85,7 +94,7 @@ impl AccessRequests {
         new: NewAccessRequest,
     ) -> Result<AccessRequest, RequestError> {
         self.enabled()?;
-        let (database, role) = (new.database.to_string(), new.role.to_string());
+        let (database, role) = (new.database.clone(), new.role.clone());
         // A reload cannot split the standing grant and request checks.
         let rules = self.policy.rules();
         if rules.holds(requester, &new.database, &new.role) {
@@ -158,14 +167,14 @@ impl AccessRequests {
     pub async fn decide(
         &self,
         approver: &Identity,
-        id: &str,
+        id: &RequestId,
         verdict: Verdict,
     ) -> Result<AccessRequest, RequestError> {
         self.enabled()?;
         if !self.policy.is_approver(approver) {
             return Err(RequestError::NotApprover);
         }
-        let not_found = || RequestError::NotFound(id.to_owned());
+        let not_found = || RequestError::NotFound(id.clone());
         let request = self.store.request(id).await?.ok_or_else(not_found)?;
         if request.sub == approver.sub {
             return Err(RequestError::OwnRequest);
@@ -174,7 +183,7 @@ impl AccessRequests {
             return Err(RequestError::NotApprover);
         }
         let not_pending = |state: &RequestState| RequestError::NotPending {
-            id: id.to_owned(),
+            id: id.clone(),
             status: state.status(),
         };
         if request.state != RequestState::Pending {
@@ -182,11 +191,7 @@ impl AccessRequests {
         }
         let decided = match &verdict {
             Verdict::Approve => self.store.approve_request(id, approver).await?,
-            Verdict::Deny { note } => {
-                self.store
-                    .deny_request(id, approver, note.as_deref())
-                    .await?
-            }
+            Verdict::Deny { note } => self.store.deny_request(id, approver, note.as_ref()).await?,
         };
         let Some(decided) = decided else {
             // Somebody else answered in between.

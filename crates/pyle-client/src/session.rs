@@ -265,7 +265,7 @@ pub(crate) fn issue_scoped(
         ));
     }
     if let Some((sub, id)) = expected
-        && (certificate.identity.sub.as_str() != sub
+        && (certificate.identity.sub != sub
             || certificate.identity.device.as_ref().is_none_or(|d| {
                 d.id != id
                     || d.tpm_attested != request.attestation.is_some()

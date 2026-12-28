@@ -1,5 +1,9 @@
-use super::valid_id;
 use crate::store::Store;
+use pyle_common::{
+    Sub,
+    decision::DecisionBody,
+    devices::{Decision, DeviceDecision, DeviceDecisionResponse},
+};
 use r2e::prelude::*;
 
 pub fn unavailable(e: impl std::fmt::Display) -> HttpError {
@@ -12,7 +16,7 @@ pub fn unavailable(e: impl std::fmt::Display) -> HttpError {
 
 pub async fn inventory(
     store: &Store,
-    sub: Option<&str>,
+    sub: Option<&Sub>,
 ) -> Result<pyle_common::devices::Inventory, HttpError> {
     let enabled = store.devices.enabled();
     let devices = if enabled {
@@ -27,25 +31,17 @@ pub async fn decide(
     store: &Store,
     sessions: &crate::sessions::Sessions,
     author: pyle_common::Username,
-    body: pyle_common::devices::DeviceDecision,
-    revoke: bool,
-) -> Result<serde_json::Value, HttpError> {
+    body: DecisionBody,
+    status: Decision,
+) -> Result<DeviceDecisionResponse, HttpError> {
     if !store.devices.enabled() {
         return Err(HttpError::forbidden("device registry disabled"));
     }
-    let id = body.id;
-    let reason = body.reason.trim();
-    if !valid_id(&id)
-        || reason.is_empty()
-        || reason.len() > 500
-        || reason.chars().any(char::is_control)
-    {
-        return Err(HttpError::bad_request(
-            "expected a full device ID and a reason of 1-500 bytes",
-        ));
-    }
+    let DeviceDecision { id, reason } = DeviceDecision::try_from(body).map_err(|_| {
+        HttpError::bad_request("expected a full device ID and a reason of 1-500 bytes")
+    })?;
     let sub = store
-        .decide_device(&id, author.as_str(), reason, revoke)
+        .decide_device(&id, &author, &reason, status)
         .await
         .map_err(unavailable)?
         .ok_or_else(|| {
@@ -54,15 +50,13 @@ pub async fn decide(
                 "unknown device or invalid state transition",
             )
         })?;
-    let status = if revoke { "revoked" } else { "approved" };
-    let event = if revoke {
-        "device_revoked"
-    } else {
-        "device_approved"
+    let event = match status {
+        Decision::Approved => "device_approved",
+        Decision::Revoked => {
+            sessions.close_device(&id, Some(author.clone()));
+            "device_revoked"
+        }
     };
-    if revoke {
-        sessions.close_device(&id, Some(author.clone()));
-    }
-    tracing::info!(target:"pyle::audit",event,sub=%sub,device_id=%id,%author,reason,"device decision");
-    Ok(serde_json::json!({"id":id,"status":status}))
+    tracing::info!(target:"pyle::audit",event,sub=%sub,device_id=%id,%author,reason=reason.as_str(),"device decision");
+    Ok(DeviceDecisionResponse { id, status })
 }

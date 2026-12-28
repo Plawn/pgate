@@ -26,7 +26,7 @@ impl Store {
         .bind(stamp(seq))
         .bind(session.engine.as_str())
         .bind(session.protocol.as_str())
-        .bind(&session.device_id)
+        .bind(session.device_id.as_deref())
         .bind(session.resource_kind.as_str())
         .execute(self.pool()?)
         .await?;
@@ -167,15 +167,10 @@ impl Store {
                     resource_kind,
                 )| {
                     Ok(SessionInfo {
-                        resource_kind: serde_json::from_value(serde_json::Value::String(
-                            resource_kind,
-                        ))
-                        .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
-                        device_id,
-                        engine: serde_json::from_value(serde_json::Value::String(engine))
-                            .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
-                        protocol: serde_json::from_value(serde_json::Value::String(protocol))
-                            .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
+                        resource_kind: decode_text(resource_kind)?,
+                        device_id: device_id.map(name).transpose()?,
+                        engine: decode_text(engine)?,
+                        protocol: decode_text(protocol)?,
                         id: name(id)?,
                         sub: name(sub)?,
                         username: name(username)?,

@@ -1,8 +1,11 @@
-use pyle_common::Username;
+mod lock;
+
 use pyle_common::api::{
-    AuditQuery, AuditResponse, LockBody, LockInfo, LockRequest, LockResponse, LockTarget,
-    LocksResponse, SessionInfo, SessionsResponse,
+    AuditQuery, AuditResponse, DelegationsResponse, LockBody, LockInfo, LockRequest, LockResponse,
+    LockTarget, LocksResponse, RevocationResponse, SessionInfo, SessionsResponse,
 };
+use pyle_common::devices::{Decision, DeviceDecisionResponse};
+use pyle_common::{SessionId, Username, decision::DecisionBody};
 use r2e::prelude::*;
 
 use crate::rate_limit::ApiRateLimit;
@@ -22,9 +25,6 @@ struct ApplicationFilter {
     application: Option<String>,
 }
 
-/// Longest reason kept with a lock.
-const MAX_REASON: usize = 500;
-
 /// Revocation. Every route needs a token carrying the administrator role
 /// (`pyle.auth.admin_role`, on the `pyle.auth.audience` client).
 #[controller(path = "/api/v1/admin")]
@@ -43,34 +43,25 @@ pub struct AdminController {
 impl AdminController {
     #[get("/delegations")]
     #[guard(ApiRateLimit::spec())]
-    async fn delegations(&self) -> Result<Json<serde_json::Value>, HttpError> {
+    async fn delegations(&self) -> Result<Json<DelegationsResponse>, HttpError> {
         admin(&self.user, &self.locks)?;
         let store = self.locks.store();
         let leases = store.delegations().await.map_err(store_error)?;
-        Ok(Json(
-            serde_json::json!({"shared":store.is_shared(),"delegations":leases}),
-        ))
+        Ok(Json(DelegationsResponse {
+            shared: store.is_shared(),
+            delegations: leases,
+        }))
     }
 
     #[post("/delegations/revoke")]
     #[guard(ApiRateLimit::spec())]
     async fn revoke_delegation(
         &self,
-        Json(body): Json<pyle_common::api::RevokeDelegation>,
-    ) -> Result<Json<serde_json::Value>, HttpError> {
+        Json(body): Json<DecisionBody>,
+    ) -> Result<Json<RevocationResponse>, HttpError> {
         let author = admin(&self.user, &self.locks)?;
-        let reason = body.reason.trim();
-        if reason.is_empty()
-            || reason.len() > MAX_REASON
-            || reason.chars().any(char::is_control)
-            || body.id.is_empty()
-            || body.id.len() > 128
-            || !body.id.bytes().all(|b| b.is_ascii_hexdigit())
-        {
-            return Err(HttpError::bad_request(
-                "expected a certificate serial and a reason",
-            ));
-        }
+        let body = pyle_common::api::RevokeDelegation::try_from(body)
+            .map_err(|_| HttpError::bad_request("expected a certificate serial and a reason"))?;
         if !self
             .locks
             .store()
@@ -83,8 +74,8 @@ impl AdminController {
                 "no active delegation",
             ));
         }
-        tracing::warn!(target:"pyle::audit",event="delegation_revoked",serial=%body.id,%author,reason,"delegation revoked");
-        Ok(Json(serde_json::json!({"id":body.id,"status":"revoked"})))
+        tracing::warn!(target:"pyle::audit",event="delegation_revoked",serial=%body.id,%author,reason=body.reason.as_str(),"delegation revoked");
+        Ok(Json(RevocationResponse::Revoked { id: body.id }))
     }
 
     #[get("/devices")]
@@ -100,24 +91,36 @@ impl AdminController {
     #[guard(ApiRateLimit::spec())]
     async fn approve_device(
         &self,
-        Json(body): Json<pyle_common::devices::DeviceDecision>,
-    ) -> Result<Json<serde_json::Value>, HttpError> {
+        Json(body): Json<DecisionBody>,
+    ) -> Result<Json<DeviceDecisionResponse>, HttpError> {
         let author = admin(&self.user, &self.locks)?;
-        crate::devices::decide(self.locks.store(), &self.sessions, author, body, false)
-            .await
-            .map(Json)
+        crate::devices::decide(
+            self.locks.store(),
+            &self.sessions,
+            author,
+            body,
+            Decision::Approved,
+        )
+        .await
+        .map(Json)
     }
 
     #[post("/devices/revoke")]
     #[guard(ApiRateLimit::spec())]
     async fn revoke_device(
         &self,
-        Json(body): Json<pyle_common::devices::DeviceDecision>,
-    ) -> Result<Json<serde_json::Value>, HttpError> {
+        Json(body): Json<DecisionBody>,
+    ) -> Result<Json<DeviceDecisionResponse>, HttpError> {
         let author = admin(&self.user, &self.locks)?;
-        crate::devices::decide(self.locks.store(), &self.sessions, author, body, true)
-            .await
-            .map(Json)
+        crate::devices::decide(
+            self.locks.store(),
+            &self.sessions,
+            author,
+            body,
+            Decision::Revoked,
+        )
+        .await
+        .map(Json)
     }
 
     /// The audit trail, newest first. Every filter is an exact match but
@@ -158,51 +161,7 @@ impl AdminController {
         let author = admin(&self.user, &self.locks)?;
         let request = LockRequest::try_from(body)
             .map_err(|error| HttpError::bad_request(error.to_string()))?;
-        let reason = request.reason.trim();
-        if reason.is_empty() {
-            return Err(HttpError::bad_request("a reason is required"));
-        }
-        if reason.chars().count() > MAX_REASON {
-            return Err(HttpError::bad_request(format!(
-                "the reason is limited to {MAX_REASON} characters"
-            )));
-        }
-        let (sub, username) = match request.target {
-            LockTarget::Sub(sub) => {
-                let username = self.locks.username_of(&sub);
-                (sub, username)
-            }
-            LockTarget::User(user) => {
-                match self.locks.find_sub(&user).await.map_err(store_error)? {
-                    SubLookup::Found(sub) => (sub, Some(user)),
-                    SubLookup::NotFound => {
-                        return Err(HttpError::not_found(format!(
-                            "pyle has never seen a user named \"{user}\": \
-                         lock the identity by its Keycloak id (sub) instead"
-                        )));
-                    }
-                    SubLookup::Ambiguous(subs) => {
-                        return Err(HttpError::from_status(
-                            StatusCode::CONFLICT,
-                            format!(
-                                "multiple identities were seen under \"{user}\" ({}): \
-                             lock the intended identity by its Keycloak id (sub) instead",
-                                subs.join(", ")
-                            ),
-                        ));
-                    }
-                }
-            }
-        };
-        let now = unix_now();
-        let lock = LockInfo {
-            sub,
-            username,
-            reason: reason.to_owned(),
-            author: author.clone(),
-            created_at: now,
-            expires_at: request.ttl_secs.map(|ttl| now.saturating_add(ttl.get())),
-        };
+        let lock = lock::resolve(&self.locks, request, author.clone()).await?;
         self.locks.lock(lock.clone()).await.map_err(store_error)?;
         // The sessions held here; the other instances are told by the store.
         let sessions_closed = self.sessions.close_identity(
@@ -283,14 +242,14 @@ impl AdminController {
     /// Closes one session, whichever instance holds it.
     #[delete("/sessions/{id}")]
     #[guard(ApiRateLimit::spec())]
-    async fn kill(&self, Path(id): Path<String>) -> Result<Json<SessionInfo>, HttpError> {
+    async fn kill(&self, Path(id): Path<SessionId>) -> Result<Json<SessionInfo>, HttpError> {
         self.user
             .check_action(&self.locks, crate::console::Action::CloseSession)?;
         let author = admin(&self.user, &self.locks)?;
         let all = self.sessions.all().await.map_err(store_error)?;
         let session = all
             .into_iter()
-            .find(|session| session.id == id.as_str())
+            .find(|session| session.id == id)
             .ok_or_else(|| HttpError::not_found(format!("no open session \"{id}\"")))?;
         let outcome = self
             .sessions

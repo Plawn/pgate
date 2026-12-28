@@ -2,7 +2,7 @@ use super::{Mode, unavailable};
 use crate::store::Store;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use pyle_common::{
-    Identity,
+    DeviceId, Identity, Sub,
     devices::{DeviceBinding, DeviceChallenge, DeviceProof},
 };
 use r2e::prelude::*;
@@ -29,7 +29,7 @@ impl Enrollment {
     }
 }
 
-pub async fn challenge(store: &Store, sub: &str) -> Result<DeviceChallenge, HttpError> {
+pub async fn challenge(store: &Store, sub: &Sub) -> Result<DeviceChallenge, HttpError> {
     let mut nonce = [0u8; 32];
     getrandom::fill(&mut nonce).map_err(unavailable)?;
     store
@@ -38,11 +38,11 @@ pub async fn challenge(store: &Store, sub: &str) -> Result<DeviceChallenge, Http
         .map_err(unavailable)?;
     Ok(DeviceChallenge {
         nonce: STANDARD.encode(nonce),
-        sub: sub.into(),
+        sub: sub.clone(),
     })
 }
 
-fn verified(proof: &DeviceProof, sub: &str, csr: &str) -> Option<(String, [u8; 32])> {
+fn verified(proof: &DeviceProof, sub: &str, csr: &str) -> Option<(DeviceId, [u8; 32])> {
     for field in [&proof.os, &proof.label, &proof.version, &proof.key_store] {
         if field.trim().is_empty() || field.len() > 96 || field.chars().any(char::is_control) {
             return None;
@@ -57,7 +57,7 @@ fn verified(proof: &DeviceProof, sub: &str, csr: &str) -> Option<(String, [u8; 3
     UnparsedPublicKey::new(&ED25519, key)
         .verify(&proof.message(sub, csr), &signature)
         .ok()?;
-    let id = pyle_common::devices::device_fingerprint(Sha256::digest(key).into());
+    let id = DeviceId::from_digest(Sha256::digest(key).into());
     Some((id, nonce))
 }
 
@@ -175,9 +175,10 @@ mod tests {
             mdm: None,
         };
         proof.signature = STANDARD.encode(key.sign(&proof.message("alice", "csr")).as_ref());
-        assert!(crate::devices::valid_id(
-            &verified(&proof, "alice", "csr").unwrap().0
-        ));
+        assert_eq!(
+            verified(&proof, "alice", "csr").unwrap().0,
+            DeviceId::from_digest(Sha256::digest(key.public_key().as_ref()).into())
+        );
         assert!(verified(&proof, "bob", "csr").is_none());
         assert!(verified(&proof, "alice", "other").is_none());
         let mut changed = proof.clone();

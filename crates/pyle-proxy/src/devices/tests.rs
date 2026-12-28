@@ -1,0 +1,91 @@
+use super::*;
+use crate::{config::PyleSettings, store::Store};
+use pyle_common::{Identity, RoleName, devices::DeviceBinding};
+
+fn settings() -> PyleSettings {
+    serde_yaml::from_str(
+        r#"
+store:
+  url: postgres://localhost/test
+devices:
+  mode: manual
+  default: optional
+  tpm_enrollment: /etc/pyled/aks.json
+  databases:
+    demo:
+      require: approved
+      roles:
+        writer: attested
+databases:
+  demo:
+    host: localhost
+    roles:
+      reader: {}
+      writer: {}
+"#,
+    )
+    .unwrap()
+}
+
+#[test]
+fn policies_use_the_granted_role_and_reject_misconfiguration() {
+    let mut s = settings();
+    s.devices.validate(&s).unwrap();
+    assert!(s.devices.accepts_legacy());
+    assert_eq!(
+        s.devices.requirement("demo", "writer"),
+        Requirement::Attested
+    );
+    assert_eq!(
+        s.devices.requirement("demo", "reader"),
+        Requirement::Approved
+    );
+    assert_eq!(
+        s.devices.requirement("other", "writer"),
+        Requirement::Optional
+    );
+    s.devices.default = Requirement::Approved;
+    assert!(!s.devices.accepts_legacy());
+    s.devices.tpm_enrollment = None;
+    assert!(s.devices.validate(&s).is_err());
+    let mut s = settings();
+    s.devices
+        .databases
+        .get_mut("demo")
+        .unwrap()
+        .roles
+        .insert(RoleName::of("writer"), Requirement::Optional);
+    assert!(s.devices.validate(&s).is_err());
+    let mut s = settings();
+    s.store.url = None;
+    assert!(s.devices.validate(&s).is_err());
+    let mut s = settings();
+    s.devices.mode = Mode::Preapproved;
+    assert!(s.devices.validate(&s).is_err());
+    s.devices
+        .preapproved
+        .insert("alice".into(), vec!["dev_short".into()]);
+    assert!(s.devices.validate(&s).is_err());
+    s.devices
+        .preapproved
+        .insert("alice".into(), vec![format!("dev_{}", "a".repeat(64))]);
+    s.devices.validate(&s).unwrap();
+}
+
+#[tokio::test]
+async fn legacy_certificates_and_store_outages() {
+    let mut store = Store::memory();
+    let mut user = Identity::of("alice", "alice", ["readers"]);
+    assert!(store.device_allowed(&user, "demo", "reader").await);
+    store.devices = settings().devices.into();
+    assert!(!store.device_allowed(&user, "demo", "reader").await);
+    assert!(store.device_allowed(&user, "other", "reader").await);
+    user.device = Some(DeviceBinding {
+        id: format!("dev_{}", "b".repeat(64)),
+        tpm_attested: true,
+        mdm_verified: false,
+        mdm_serial: None,
+    });
+    assert!(!store.device_allowed(&user, "demo", "writer").await);
+    assert!(!store.device_allowed(&user, "other", "reader").await);
+}

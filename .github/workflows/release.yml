@@ -112,6 +112,7 @@ jobs:
       actions: read
     outputs:
       tag: ${{ steps.source.outputs.tag }}
+      rebuild_sha: ${{ steps.source.outputs.rebuild_sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Verify the source run and recover CLI archives
@@ -130,9 +131,16 @@ jobs:
               .path == ".github/workflows/release.yml" and .event == "push" and
               .head_branch == $tag and .head_sha == $commit and
               .status == "completed" and (.conclusion == "failure" or .conclusion == "cancelled")'
-          for target in aarch64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl x86_64-pc-windows-msvc; do
+          for target in aarch64-unknown-linux-musl x86_64-unknown-linux-musl x86_64-pc-windows-msvc; do
             gh run download "$RUN_ID" --name "pyle-$target" --dir dist
           done
+          mac=pyle-aarch64-apple-darwin
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?name=$mac" --jq .total_count)
+          if [[ "$count" == 0 ]]; then
+            echo "rebuild_sha=$commit" >> "$GITHUB_OUTPUT"
+          else
+            gh run download "$RUN_ID" --name "$mac" --dir dist
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -144,8 +152,8 @@ jobs:
     name: pyle macOS installer (.pkg)
     needs: [cli, restore]
     if: ${{ !cancelled() && (needs.cli.result == 'success' || needs.restore.result == 'success') }}
-    # Packaging never compiles or runs the ARM64 binaries. Use a separate
-    # runner pool for recovery when ARM hosts are at capacity.
+    # Recovery can cross-compile for Apple Silicon when the ARM pool is full.
+    # The packaging host never runs the ARM64 binaries.
     runs-on: ${{ github.event_name == 'workflow_dispatch' && 'macos-15-intel' || 'macos-latest' }}
     env:
       RELEASE_TAG: ${{ needs.restore.outputs.tag || github.ref_name }}
@@ -156,6 +164,32 @@ jobs:
         with:
           name: ${{ needs.restore.outputs.tag && 'pyle-archives' || 'pyle-aarch64-apple-darwin' }}
           path: archives
+
+      - name: Check out the verified release commit if the ARM runner never built the CLI
+        if: needs.restore.outputs.rebuild_sha
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.restore.outputs.rebuild_sha }}
+          path: tagged
+          persist-credentials: false
+
+      - name: Cross-compile the missing Apple Silicon archive
+        if: needs.restore.outputs.rebuild_sha
+        working-directory: tagged
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-darwin
+          cargo build --release --locked -p pyle-cli --target aarch64-apple-darwin
+          out=target/aarch64-apple-darwin/release
+          swiftc -O -target arm64-apple-macosx12.0 crates/pyle-cli/native/Session.swift -o "$out/pyle-session"
+          mkdir -p ../dist
+          name="pyle-$RELEASE_TAG-aarch64-apple-darwin.tar.gz"
+          tar -C "$out" -czf "$GITHUB_WORKSPACE/dist/$name" pyle pyle-agent pyle-session
+          cp "../dist/$name" ../archives/
 
       - name: Extract Apple Silicon executables
         run: |
@@ -220,7 +254,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pyle-macos-pkg
-          path: dist/*.pkg
+          path: dist/*
           if-no-files-found: error
 
   publish:
